@@ -91,6 +91,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk VIP-Finance.apk
-          gh release create "$${{ github.ref_name }}" VIP-Finance.apk \
+          gh release create "$GITHUB_REF_NAME" VIP-Finance.apk \
             --title "VIP Finance ${GITHUB_REF_NAME#v}" \
             --generate-notes
