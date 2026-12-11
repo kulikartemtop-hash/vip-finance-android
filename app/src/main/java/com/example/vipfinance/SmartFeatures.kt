@@ -38,20 +38,21 @@ fun SmartCenter(
     val balance=visible.sumOf{conv(it.balance,it.currency,currency,auto,rates)}
     val expenses=tx.filter{!it.income&&it.operationType!="transfer"}
     val incomes=tx.filter{it.income&&it.operationType!="transfer"}
+    val now=System.currentTimeMillis()
     val month=Calendar.getInstance().apply{set(Calendar.DAY_OF_MONTH,1);set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
-    val monthExpenses=expenses.filter{it.timestamp>=month}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
-    val monthIncome=incomes.filter{it.timestamp>=month}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
+    val monthExpenses=expenses.filter{it.timestamp in month..now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
+    val monthIncome=incomes.filter{it.timestamp in month..now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
     val net=monthIncome-monthExpenses
     val recentMonths=(0..2).map{offset->
         val c=Calendar.getInstance().apply{add(Calendar.MONTH,-offset)}
         val start=(c.clone() as Calendar).apply{set(Calendar.DAY_OF_MONTH,1);set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
         val end=(c.clone() as Calendar).apply{add(Calendar.MONTH,1);set(Calendar.DAY_OF_MONTH,1);set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
-        val i=incomes.filter{it.timestamp>=start&&it.timestamp<end}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
-        val e=expenses.filter{it.timestamp>=start&&it.timestamp<end}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
+        val i=incomes.filter{it.timestamp>=start&&it.timestamp<end&&it.timestamp<=now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
+        val e=expenses.filter{it.timestamp>=start&&it.timestamp<end&&it.timestamp<=now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
         i-e
     }
     val avgNet=recentMonths.average()
-    val recurring=expenses.groupBy{it.title.ifBlank{it.category}.trim().lowercase(Locale.getDefault())}.mapNotNull{(name,list)->
+    val recurring=expenses.filter{it.timestamp<=now}.groupBy{it.title.ifBlank{it.category}.trim().lowercase(Locale.getDefault())}.mapNotNull{(name,list)->
         if(list.size<2)null else {
             val sorted=list.sortedBy{it.timestamp}
             val gaps=sorted.zipWithNext().map{(a,b)->(b.timestamp-a.timestamp)/86400000.0}
@@ -59,12 +60,14 @@ fun SmartCenter(
             if(gap in 20.0..100.0) name to list.sumOf{conv(it.amount,it.currency,currency,auto,rates)}/list.size else null
         }
     }.sortedByDescending{it.second}
-    val overspend=expenses.filter{it.timestamp>=month}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{conv(it.amount,it.currency,currency,auto,rates)}}.maxByOrNull{it.value}
-    val debtOutstandingRub=debts.sumOf{d->(d.amount+(if(d.interest)d.amount*d.interestRate/100 else 0.0)-d.paid).coerceAtLeast(0.0)}
+    val overspend=expenses.filter{it.timestamp in month..now}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{conv(it.amount,it.currency,currency,auto,rates)}}.maxByOrNull{it.value}
+    val debtOutstandingRub=debts.filter{it.mine}.sumOf{it.outstanding()}
+    val debtReceivableRub=debts.filter{!it.mine}.sumOf{it.outstanding()}
     val debtOutstanding=conv(debtOutstandingRub,"RUB",currency,auto,rates)
+    val debtReceivable=conv(debtReceivableRub,"RUB",currency,auto,rates)
     val warnings=budgets.mapNotNull{b->
         val bounds=smartBudgetPeriodBounds(b.period)
-        val spent=expenses.asSequence().filter{it.timestamp>=bounds.first&&it.timestamp<bounds.second}
+        val spent=expenses.asSequence().filter{it.timestamp>=bounds.first&&it.timestamp<bounds.second&&it.timestamp<=now}
             .filter{b.category.isBlank()||it.category==b.category}
             .filter{b.accountName.isBlank()||it.accountName==b.accountName}
             .sumOf{conv(it.amount,it.currency,b.currency,auto,rates)}
@@ -103,8 +106,8 @@ fun SmartCenter(
             if(net>=0&&warnings.isEmpty())Text("Критических предупреждений нет.")
         }}
         item{SmartCard("🎯 Цели","Автоматическая оценка достижения целей"){
-            val monthly=avgNet.coerceAtLeast(0.0)
             goals.filter{it.saved<it.target}.take(8).forEach{g->
+                val monthly=conv(avgNet,currency,g.currency,auto,rates).coerceAtLeast(0.0)
                 val left=(g.target-g.saved).coerceAtLeast(0.0)
                 val months=if(monthly>0)max(1.0,left/monthly)else Double.POSITIVE_INFINITY
                 Text("${g.name}: осталось ${money(left,g.currency)} • "+if(months.isFinite())"≈ ${"%.1f".format(months)} мес." else "нужны дополнительные накопления")
@@ -121,7 +124,7 @@ fun SmartCenter(
             Text(when{score>=80->"Отличное состояние";score>=60->"Нормальное состояние";else->"Есть зоны для улучшения"})
         }}
         item{SmartCard("📉 Оптимизатор долгов","Сравнение ускоренного погашения"){
-            val open=debts.map{d->d to (d.amount+(if(d.interest)d.amount*d.interestRate/100 else 0.0)-d.paid).coerceAtLeast(0.0)}.filter{it.second>0}
+            val open=debts.filter{it.mine}.map{d->d to d.outstanding()}.filter{it.second>0}
             if(open.isEmpty()) Text("Активных долгов нет.")
             else {
                 val avalanche=open.sortedByDescending{it.first.interestRate}
@@ -146,9 +149,10 @@ fun SmartCenter(
             if(family)Text("Баланс семьи: ${money(balance,currency)}",fontWeight=FontWeight.Bold)
         }}
         item{SmartCard("💎 Чистый капитал","Активы минус обязательства"){
-            val netWorth=balance-debtOutstanding
+            val netWorth=balance-debtOutstanding+debtReceivable
             Text("Активы: ${money(balance,currency)}")
-            Text("Обязательства: ${money(debtOutstanding,currency)}")
+            Text("Я должен: ${money(debtOutstanding,currency)}")
+            Text("Мне должны: ${money(debtReceivable,currency)}")
             Text("Чистый капитал: ${money(netWorth,currency)}",fontWeight=FontWeight.ExtraBold)
         }}
         item{SmartCard("📊 История капитала","Оценка динамики по денежному потоку"){

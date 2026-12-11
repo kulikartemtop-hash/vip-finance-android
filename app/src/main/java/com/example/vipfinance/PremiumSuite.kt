@@ -18,18 +18,19 @@ fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction
     val incomes=tx.filter{it.income&&it.operationType!="transfer"}
     val cal=Calendar.getInstance().apply{set(Calendar.DAY_OF_MONTH,1);set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}
     val start=cal.timeInMillis
-    val monthExpenses=expenses.filter{it.timestamp>=start}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
-    val monthIncome=incomes.filter{it.timestamp>=start}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
+    val now=System.currentTimeMillis()
+    val monthExpenses=expenses.filter{it.timestamp>=start&&it.timestamp<=now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
+    val monthIncome=incomes.filter{it.timestamp>=start&&it.timestamp<=now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
     val net=monthIncome-monthExpenses
-    val debtRub=debts.sumOf{(it.amount+(if(it.interest)it.amount*it.interestRate/100 else 0.0)-it.paid).coerceAtLeast(0.0)}
-    val debt=conv(debtRub,"RUB",currency,auto,rates)
-    val netWorth=balance-debt
-    val largest=expenses.filter{it.timestamp>=start}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{conv(it.amount,it.currency,currency,auto,rates)}}.maxByOrNull{it.value}
-    val recurring=expenses.groupBy{it.title.ifBlank{it.category}.trim().lowercase(Locale.getDefault())}.mapNotNull{(name,list)->
+    val debtPayable=conv(debts.filter{it.mine}.sumOf{it.outstanding()},"RUB",currency,auto,rates)
+    val debtReceivable=conv(debts.filter{!it.mine}.sumOf{it.outstanding()},"RUB",currency,auto,rates)
+    val netWorth=balance-debtPayable+debtReceivable
+    val largest=expenses.filter{it.timestamp>=start&&it.timestamp<=now}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{conv(it.amount,it.currency,currency,auto,rates)}}.maxByOrNull{it.value}
+    val recurring=expenses.filter{it.timestamp<=now}.groupBy{it.title.ifBlank{it.category}.trim().lowercase(Locale.getDefault())}.mapNotNull{(name,list)->
         if(list.size<2)null else { val s=list.sortedBy{it.timestamp}; val gap=s.zipWithNext().map{(a,b)->(b.timestamp-a.timestamp)/86400000.0}.average(); if(gap in 20.0..100.0) name to list.sumOf{conv(it.amount,it.currency,currency,auto,rates)}/list.size else null }
     }
     val yearly=recurring.sumOf{it.second}*12
-    val score=(100-(if(net<0)30 else 0)-(if(monthIncome>0&&monthExpenses/monthIncome>.8)20 else 0)-(if(debt>balance&&balance>0)15 else 0)).coerceIn(0,100)
+    val score=(100-(if(net<0)30 else 0)-(if(monthIncome>0&&monthExpenses/monthIncome>.8)20 else 0)-(if(debtPayable>balance&&balance>0)15 else 0)).coerceIn(0,100)
     val prefs=context.getSharedPreferences("vip_premium",Context.MODE_PRIVATE)
     var family by remember{mutableStateOf(prefs.getBoolean("family_mode",false))}
     var conservative by remember{mutableStateOf(prefs.getBoolean("conservative",false))}
@@ -53,7 +54,7 @@ fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction
     }
     if(BuildConfig.VERSION_NAME>="5.0"){
         PremiumCard("💰 Чистый капитал","Активы минус обязательства"){
-            Text("Активы: "+money(balance,currency));Text("Долги: "+money(debt,currency));Text("Чистый капитал: "+money(netWorth,currency),fontWeight=FontWeight.ExtraBold)
+            Text("Активы: "+money(balance,currency));Text("Я должен: "+money(debtPayable,currency));Text("Мне должны: "+money(debtReceivable,currency));Text("Чистый капитал: "+money(netWorth,currency),fontWeight=FontWeight.ExtraBold)
             Text(if(net>=0)"Рост текущего месяца: +"+money(net,currency) else "Изменение текущего месяца: "+money(net,currency))
         }
         PremiumCard("📈 История капитала","Динамика по накопленным операциям"){
@@ -68,7 +69,7 @@ fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction
     }
     if(BuildConfig.VERSION_NAME>="5.1"){
         PremiumCard("🎯 Умные цели","Сценарии достижения быстрее"){
-            goals.filter{it.saved<it.target}.take(5).forEach{g->val left=(g.target-g.saved).coerceAtLeast(0.0);val monthly=max(net,0.0);Text(g.name+": осталось "+money(left,g.currency));Text(if(monthly>0)"При текущем темпе ≈ "+("%.1f".format(left/monthly))+" мес." else "Нужен положительный темп накопления.");Text("С дополнительной экономией 10% расходов: "+("%.1f".format(left/max(monthly+monthExpenses*.10,1.0)))+" мес.")}
+            goals.filter{it.saved<it.target}.take(5).forEach{g->val left=(g.target-g.saved).coerceAtLeast(0.0);val monthly=max(conv(net,currency,g.currency,auto,rates),0.0);val monthlyExpenses=conv(monthExpenses,currency,g.currency,auto,rates);Text(g.name+": осталось "+money(left,g.currency));Text(if(monthly>0)"При текущем темпе ≈ "+("%.1f".format(left/monthly))+" мес." else "Нужен положительный темп накопления.");Text("С дополнительной экономией 10% расходов: "+("%.1f".format(left/max(monthly+monthlyExpenses*.10,1.0)))+" мес.")}
             if(goals.none{it.saved<it.target})Text("Добавьте цель для персонального сценария.")
         }
         PremiumCard("🧪 Сценарии «Что если?»","Сократите расходы и увидите эффект"){val a=monthExpenses*.10;val b=monthExpenses*.20;Text("−10%: +"+money(a,currency)+"/мес. • +"+money(a*12,currency)+"/год");Text("−20%: +"+money(b,currency)+"/мес. • +"+money(b*12,currency)+"/год");Text("Консервативный режим");Switch(conservative,{conservative=it;prefs.edit().putBoolean("conservative",it).apply()})}

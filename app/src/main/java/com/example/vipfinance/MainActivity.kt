@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -51,6 +54,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val currencies=listOf("RUB","GBP","EUR","USD","CNY","JPY","CHF","CAD","AUD","PLN","BYN")
 private val currencyCountries=mapOf(
@@ -146,6 +150,18 @@ private fun normalizeCategoryIds(items: List<Category>): List<Category> {
     }
 }
 
+private fun normalizeTransactionIds(items: List<Transaction>): List<Transaction> {
+    val used = mutableSetOf<Long>()
+    var nextId = maxOf(System.currentTimeMillis(), (items.maxOfOrNull { it.id } ?: 0L) + 1L)
+    return items.map { transaction ->
+        if (used.add(transaction.id)) transaction
+        else {
+            while (nextId in used) nextId++
+            transaction.copy(id = nextId++).also { used.add(it.id) }
+        }
+    }
+}
+
 private val iconChoices=listOf("account_balance","credit_card","wallet","savings","shopping_cart","home","directions_car","payments","favorite","phone","school","flight","movie","subscriptions","category")
 private val colorChoices=listOf("#5B35F5","#00A7B5","#007A5A","#E53935","#FB8C00","#1E88E5","#8E24AA","#D81B60","#6D4C41","#757575")
 private fun iconText(icon:String)=when(icon){"account_balance"->"▥";"credit_card"->"▣";"wallet"->"◫";"savings"->"◉";"shopping_cart"->"🛒";"home"->"⌂";"directions_car"->"🚗";"payments"->"₽";"favorite"->"♥";"phone"->"☎";"school"->"◆";"flight"->"✈";"movie"->"▶";"subscriptions"->"◉";"shopping_bag"->"▱";else->"•"}
@@ -174,13 +190,21 @@ class MainActivity:ComponentActivity(){
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceApp(s: FinanceStore) {
-    var unlocked by remember { mutableStateOf(s.loadPin().isBlank()) }
+    var unlocked by remember { mutableStateOf(!s.hasPin()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && s.hasPin()) unlocked = false
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     if (!unlocked) {
-        PinLock(s.loadPin()) { unlocked = it }
+        PinLock { unlocked = s.verifyPin(it) }
         return
     }
     var accounts by remember { mutableStateOf(s.loadAccounts()) }
-    var tx by remember { mutableStateOf(s.loadTransactions()) }
+    var tx by remember { mutableStateOf(normalizeTransactionIds(s.loadTransactions())) }
     var debts by remember { mutableStateOf(s.loadDebts()) }
     var goals by remember { mutableStateOf(s.loadGoals()) }
     var reminders by remember { mutableStateOf(s.loadReminders()) }
@@ -236,11 +260,13 @@ fun FinanceApp(s: FinanceStore) {
     var receiptUri by remember { mutableStateOf<Uri?>(null) }
     var receiptText by remember { mutableStateOf("") }
     var receiptDraft by remember { mutableStateOf<Transaction?>(null) }
+    var statementImportDraft by remember { mutableStateOf<List<Transaction>?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val activity = LocalContext.current as? Activity
     LaunchedEffect(menu) { if (page !in menu && page !in setOf("Расходы", "Доходы") && menu.isNotEmpty()) page = menu.first() }
     LaunchedEffect(Unit) {
+        if (s.loadTransactions() != tx) s.saveTransactions(tx)
         if (s.loadCategories() != categories) s.saveCategories(categories)
         loading = true
         runCatching { ExchangeRates.loadEcbRates() }.onSuccess {
@@ -252,13 +278,19 @@ fun FinanceApp(s: FinanceStore) {
     }
 
     fun add(t: Transaction) {
-        val source = accounts.firstOrNull { it.name == t.accountName }
-        val target = if (t.operationType == "transfer") accounts.firstOrNull { it.name == t.toAccountName } else null
-        val recurring = if (t.repeat != "Не повторять" && t.recurringId == null) t.copy(recurringId = t.id) else t
+        val id = if (tx.any { it.id == t.id }) {
+            var candidate = maxOf(System.currentTimeMillis(), (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
+            while (tx.any { it.id == candidate }) candidate++
+            candidate
+        } else t.id
+        val normalized = t.copy(id = id, balanceApplied = t.timestamp <= System.currentTimeMillis())
+        val source = accounts.firstOrNull { it.name == normalized.accountName }
+        val target = if (normalized.operationType == "transfer") accounts.firstOrNull { it.name == normalized.toAccountName } else null
+        val recurring = if (normalized.repeat != "Не повторять" && normalized.recurringId == null) normalized.copy(recurringId = normalized.id) else normalized
         val stored = if (recurring.operationType == "transfer" && source != null && target != null) recurring.copy(transferTargetAmount = recurring.transferTargetAmount ?: ExchangeRates.convert(recurring.amount, source.currency, target.currency, rates)) else recurring
         tx = tx + stored
         s.saveTransactions(tx)
-        if (stored.operationType == "transfer") {
+        if (stored.balanceApplied && stored.operationType == "transfer") {
             if (source != null && target != null) {
                 val converted = stored.transferTargetAmount ?: ExchangeRates.convert(stored.amount, source.currency, target.currency, rates)
                 accounts = accounts.map { when (it.name) {
@@ -268,9 +300,9 @@ fun FinanceApp(s: FinanceStore) {
                 }}
                 s.saveAccounts(accounts)
             }
-        } else if (source != null) {
-            val delta = if (t.income) t.amount else -t.amount
-            accounts = accounts.map { if (it.name == t.accountName) it.copy(balance = it.balance + delta) else it }
+        } else if (stored.balanceApplied && source != null) {
+            val delta = if (stored.income) stored.amount else -stored.amount
+            accounts = accounts.map { if (it.name == stored.accountName) it.copy(balance = it.balance + delta) else it }
             s.saveAccounts(accounts)
         }
     }
@@ -279,7 +311,7 @@ fun FinanceApp(s: FinanceStore) {
         tx = tx.filterNot { it.id == t.id }
         s.saveTransactions(tx)
         val source = accounts.firstOrNull { it.name == t.accountName }
-        if (t.operationType == "transfer") {
+        if (t.balanceApplied && t.operationType == "transfer") {
             val target = accounts.firstOrNull { it.name == t.toAccountName }
             if (source != null && target != null) {
                 val converted = t.transferTargetAmount ?: ExchangeRates.convert(t.amount, source.currency, target.currency, rates)
@@ -290,7 +322,7 @@ fun FinanceApp(s: FinanceStore) {
                 }}
                 s.saveAccounts(accounts)
             }
-        } else if (source != null) {
+        } else if (t.balanceApplied && source != null) {
             val delta = if (t.income) -t.amount else t.amount
             accounts = accounts.map { if (it.name == t.accountName) it.copy(balance = it.balance + delta) else it }
             s.saveAccounts(accounts)
@@ -303,7 +335,47 @@ fun FinanceApp(s: FinanceStore) {
         add(updated.copy(id = old.id, recurringId = seriesId))
     }
 
+    fun postDueTransactions(): Boolean {
+        val dueTransactions = tx.filter { transaction ->
+            !transaction.balanceApplied && transaction.timestamp <= System.currentTimeMillis() &&
+                accounts.any { it.name == transaction.accountName } &&
+                (transaction.operationType != "transfer" || accounts.any { it.name == transaction.toAccountName })
+        }
+        if (dueTransactions.isEmpty()) return false
+        val dueIds = dueTransactions.mapTo(mutableSetOf()) { it.id }
+        tx = tx.map { if (it.id in dueIds) it.copy(balanceApplied = true) else it }
+        s.saveTransactions(tx)
+        dueTransactions.forEach { due ->
+            val source = accounts.firstOrNull { it.name == due.accountName }
+            if (due.operationType == "transfer") {
+                val target = accounts.firstOrNull { it.name == due.toAccountName }
+                if (source != null && target != null) {
+                    val converted = due.transferTargetAmount ?: ExchangeRates.convert(due.amount, source.currency, target.currency, rates)
+                    accounts = accounts.map { account -> when (account.name) {
+                        source.name -> account.copy(balance = account.balance - due.amount)
+                        target.name -> account.copy(balance = account.balance + converted)
+                        else -> account
+                    } }
+                }
+            } else if (source != null) {
+                val delta = if (due.income) due.amount else -due.amount
+                accounts = accounts.map { if (it.name == due.accountName) it.copy(balance = it.balance + delta) else it }
+            }
+        }
+        s.saveAccounts(accounts)
+        return true
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            postDueTransactions()
+        }
+    }
+
     LaunchedEffect(tx) {
+        if (postDueTransactions()) return@LaunchedEffect
+        val now = System.currentTimeMillis()
         val recurring = tx.filter { it.operationType != "transfer" && it.repeat != "Не повторять" }
         val legacy = recurring.filter { it.recurringId == null }
         if (legacy.isNotEmpty()) {
@@ -316,13 +388,14 @@ fun FinanceApp(s: FinanceStore) {
             var updatedTransactions = tx
             var updatedAccounts = accounts
             var generatedAny = false
-            val now = System.currentTimeMillis()
+            var nextTransactionId = maxOf(now, (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
             recurring.groupBy { it.recurringId!! }.forEach { (seriesId, entries) ->
                 var latest = entries.maxByOrNull { it.timestamp } ?: return@forEach
                 var next = nextRecurringTimestamp(latest.timestamp, latest.repeat)
                 var count = 0
                 while (next <= now && count < 12) {
-                    val occurrence = latest.copy(id = System.currentTimeMillis() + count, timestamp = next, recurringId = seriesId)
+                    while (updatedTransactions.any { it.id == nextTransactionId }) nextTransactionId++
+                    val occurrence = latest.copy(id = nextTransactionId++, timestamp = next, recurringId = seriesId, balanceApplied = true)
                     updatedTransactions = updatedTransactions + occurrence
                     updatedAccounts = updatedAccounts.map { account ->
                         if (account.name == occurrence.accountName) account.copy(balance = account.balance + if (occurrence.income) occurrence.amount else -occurrence.amount) else account
@@ -360,8 +433,8 @@ fun FinanceApp(s: FinanceStore) {
         val dateMatch = (fromMillis == null || t.timestamp >= fromMillis) && (toMillis == null || t.timestamp <= toMillis)
         textMatch && tagMatch && typeMatch && categoryMatch && dateMatch
     }
-    val inc = shown.filter { it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
-    val exp = shown.filter { !it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
+    val inc = shown.filter { it.timestamp <= System.currentTimeMillis() && it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
+    val exp = shown.filter { it.timestamp <= System.currentTimeMillis() && !it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
 
     fun exportCsvText(): String = buildString {
         appendLine("id,title,amount,type,account,category,date,currency")
@@ -579,6 +652,23 @@ fun FinanceApp(s: FinanceStore) {
                         .padding(pad)
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
+                    val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
+                    val missingRates = usedCurrencies.filter { it != currency && it !in rates }
+                    if (auto && missingRates.isNotEmpty()) {
+                        Text(
+                            "Нет актуального курса для ${missingRates.joinToString()}; суммы в этих валютах пока показаны без пересчёта.",
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else if (!auto && usedCurrencies.size > 1) {
+                        Text(
+                            "Автоконвертация выключена: итоги могут объединять суммы в разных валютах.",
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     when (page) {
                         "Главная" -> Home(total, currency, accounts, auto, rates, selected, inc, exp, goals, debts, reminders, categories, budgets, tx, ::add, { page = "Бюджеты" }, { dialog = "account" }, { page = it }) { selected = it }
                         "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
@@ -593,7 +683,7 @@ fun FinanceApp(s: FinanceStore) {
                         "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }
                         "Цели" -> Goals(goals, currency, auto, rates, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
                         "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> reminders = reminders.map { if (it.id == r.id) it.copy(done = !it.done) else it }; s.saveReminders(reminders) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders) })
-                        "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull(), categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> imported.forEach { add(it) } }
+                        "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
                         "VIP Центр" -> SmartCenter(accounts, tx, debts, goals, budgets, categories, currency, auto, rates, { add(it) }, { imported -> imported.forEach { add(it) } }, { s.exportBackupJson() })
                     }
                 }
@@ -644,16 +734,47 @@ fun FinanceApp(s: FinanceStore) {
             }
             "goalProgress" -> GoalProgressDialog(editingGoal, accounts, rates, { dialog = ""; editingGoal = null }) { updated, sourceAccount, debit ->
                 goals = goals.map { if (it.id == updated.id) updated else it }
-                accounts = accounts.map { if (it.name == sourceAccount.name) it.copy(balance = it.balance - debit) else it }
                 s.saveGoals(goals)
-                s.saveAccounts(accounts)
+                add(Transaction(
+                    title = "Пополнение цели: ${updated.name}",
+                    amount = debit,
+                    income = false,
+                    accountName = sourceAccount.name,
+                    category = "Цели",
+                    timestamp = System.currentTimeMillis(),
+                    currency = sourceAccount.currency,
+                    operationType = "expense",
+                    note = "Пополнение цели «${updated.name}»"
+                ))
                 dialog = ""
                 editingGoal = null
             }
             "reminder" -> ReminderDialog({ dialog = "" }) { reminders = reminders + it; s.saveReminders(reminders); dialog = "" }
             "budget" -> BudgetDialog(accounts, categories, currency, editingBudget, { dialog = ""; editingBudget = null }) { value -> budgets = if (editingBudget == null) budgets + value else budgets.map { if (it.id == value.id) value else it }; s.saveBudgets(budgets); dialog = ""; editingBudget = null }
             "receiptExpense" -> TransactionDialog(accounts, categories, false, receiptDraft, { dialog = ""; receiptDraft = null }) { add(it); dialog = ""; receiptDraft = null }
-            "settings" -> SettingsDialog(currency, auto, theme, style, menu, rateTime, s.loadPin(), { c: String, a: Boolean, t: String, st: String, m: List<String> -> saveSettings(c, a, t, st, m) }, { s.savePin(it) }, { s.exportBackupJson() }, { json -> s.importBackupJson(json) }, { s.resetAllData(); dialog = ""; activity?.recreate() }) { dialog = "" }
+            "settings" -> SettingsDialog(currency, auto, theme, style, menu, rateTime, "", { c: String, a: Boolean, t: String, st: String, m: List<String> -> saveSettings(c, a, t, st, m) }, { s.savePin(it) }, { s.exportBackupJson() }, { json -> s.importBackupJson(json) }, { s.resetAllData(); dialog = ""; activity?.recreate() }) { dialog = "" }
+        }
+        statementImportDraft?.let { imported ->
+            AlertDialog(
+                onDismissRequest = { statementImportDraft = null },
+                title = { Text("Проверка выписки") },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Будет добавлено: ${imported.size}. До подтверждения баланс не меняется.")
+                        imported.take(20).forEach { operation ->
+                            Text("${SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(operation.timestamp))} • ${operation.title} • ${if (operation.income) "+" else "−"}${money(operation.amount, operation.currency)}")
+                        }
+                        if (imported.size > 20) Text("И ещё ${imported.size - 20} операций")
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        imported.forEach { add(it) }
+                        statementImportDraft = null
+                    }) { Text("Импортировать") }
+                },
+                dismissButton = { TextButton(onClick = { statementImportDraft = null }) { Text("Отмена") } }
+            )
         }
         deletingAccount?.let { account ->
             AlertDialog(
@@ -1360,7 +1481,7 @@ private fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<St
         parsedCustomFrom == null || parsedCustomTo == null ||
         parsedCustomFrom > parsedCustomTo
     )
-    val periodTx = if (invalidCustomRange) emptyList() else tx.filter { it.timestamp in from..to && it.operationType != "transfer" }
+    val periodTx = if (invalidCustomRange || from > minOf(to, System.currentTimeMillis())) emptyList() else tx.filter { it.timestamp in from..minOf(to, System.currentTimeMillis()) && it.operationType != "transfer" }
     val income = periodTx.filter { it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
     val expense = periodTx.filter { !it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
     val cats = periodTx.filter { !it.income }.groupBy { it.category }.mapValues { (_, values) -> values.sumOf { conv(it.amount, it.currency, c, auto, r) } }.toList().sortedByDescending { it.second }
@@ -1660,7 +1781,7 @@ private fun SmartCalendar(
     val monthBudgetRows = budgets.filter { it.period == "Месяц" || it.period.isBlank() }.map { budget -> val spent=actualMonthTx.asSequence().filter{!it.income && it.timestamp>=start && it.timestamp<=now}.filter{budget.category.isBlank()||it.category==budget.category}.filter{budget.accountName.isBlank()||it.accountName==budget.accountName}.sumOf{conv(it.amount,it.currency,budget.currency,auto,rates)}; Triple(budget,spent,if(budget.limit>0)spent/budget.limit else 0.0) }
     val recurringForecast = recurring.sumOf { t -> var next=nextRecurringTimestamp(t.timestamp,t.repeat); var sum=0.0; var guard=0; while(next!=Long.MAX_VALUE && next<=end && guard++<120){if(next>now)sum+=(if(t.income)1 else -1)*conv(t.amount,t.currency,c,auto,rates);val newer=nextRecurringTimestamp(next,t.repeat);if(newer<=next)break;next=newer};sum }
     val reminderForecast = upcoming.mapNotNull { r0 -> val date=parseCalendarDate(r0.date)?.timeInMillis ?: return@mapNotNull null; if(date>now&&date<=end&&r0.amount>0)-r0.amount else null }.sum()
-    val debtForecast = debts.mapNotNull { debt -> val date=parseCalendarDate(debt.dueDate)?.timeInMillis ?: return@mapNotNull null; if(date>now&&date<=end&&debt.amount>debt.paid){val remaining=(debt.amount-debt.paid).coerceAtLeast(0.0);val amount=remaining+(if(debt.interest)remaining*debt.interestRate/100 else 0.0);(if(debt.mine)-1 else 1)*conv(amount,"RUB",c,auto,rates)}else null }.sum()
+    val debtForecast = debts.mapNotNull { debt -> val date=parseCalendarDate(debt.dueDate)?.timeInMillis ?: return@mapNotNull null; if(date>now&&date<=end&&debt.outstanding()>0){(if(debt.mine)-1 else 1)*conv(debt.outstanding(),"RUB",c,auto,rates)}else null }.sum()
     val projectedEndBalance = visibleBalance + forecastRemaining + recurringForecast + reminderForecast + debtForecast
     fun dayLabel(day:Int):String = SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Calendar.getInstance().apply{set(year,monthIndex,day)}.time).replaceFirstChar{it.uppercase()}
     LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -1750,6 +1871,7 @@ private fun budgetSpent(budget: Budget, transactions: List<Transaction>, auto: B
     val bounds = budgetPeriodBounds(budget.period, now)
     return transactions.asSequence()
         .filter { !it.income && it.operationType != "transfer" }
+        .filter { it.timestamp <= now }
         .filter { it.timestamp >= bounds.start && it.timestamp < bounds.end }
         .filter { budget.category.isBlank() || it.category == budget.category }
         .filter { budget.accountName.isBlank() || it.accountName == budget.accountName }
@@ -1770,6 +1892,7 @@ private fun budgetHistoricalAverage(budget: Budget, transactions: List<Transacti
     }
     val total = transactions.asSequence()
         .filter { !it.income && it.operationType != "transfer" }
+        .filter { it.timestamp <= now }
         .filter { it.timestamp >= historyStart.timeInMillis && it.timestamp < current.start }
         .filter { budget.category.isBlank() || it.category == budget.category }
         .filter { budget.accountName.isBlank() || it.accountName == budget.accountName }
@@ -2035,8 +2158,8 @@ private fun BudgetDialog(accounts: List<Account>, categories: List<Category>, c:
             }
         }
         items.forEach { d ->
-            val interestAmount = if (d.interest) d.amount * d.interestRate / 100.0 else 0.0
-            val total = d.amount + interestAmount
+            val interestAmount = d.interestSurcharge()
+            val total = d.totalDue()
             val remaining = (total - d.paid).coerceAtLeast(0.0)
             val paidRatio = if (total > 0) (d.paid / total).coerceIn(0.0, 1.0) else 0.0
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(3.dp)) {
@@ -2049,7 +2172,7 @@ private fun BudgetDialog(accounts: List<Account>, categories: List<Category>, c:
                         MetricCard("Основной долг", "%.2f RUB".format(d.amount), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                         MetricCard("Итого", "%.2f RUB".format(total), if (d.interest) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                     }
-                    if (d.interest) Text("Проценты за год: %.2f RUB (%.2f%%)".format(interestAmount, d.interestRate), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                    if (d.interest) Text("Разовая надбавка: %.2f RUB (%.2f%% от суммы)".format(interestAmount, d.interestRate), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     Text("Погашено: " + money(d.paid, "RUB") + " • Осталось: " + money(remaining, "RUB"), style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator(progress = { paidRatio.toFloat() }, Modifier.fillMaxWidth().height(7.dp))
                     if (d.dueDate.isNotBlank()) Text("Срок: " + d.dueDate, style = MaterialTheme.typography.bodySmall)
@@ -2260,38 +2383,22 @@ private fun Receipt(
             }
         }
     }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
-        if (u != null) {
+    var pendingStatementImport by remember { mutableStateOf<List<Transaction>>(emptyList()) }
+    var importMessage by remember { mutableStateOf("") }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
             runCatching {
-                val raw = context.contentResolver.openInputStream(u)?.bufferedReader()?.readText().orEmpty()
-                val result = raw.lines().mapNotNull { line ->
-                    val p = line.split(';', ',', '	').map { it.trim().trim('"') }
-                    if (p.size < 2) null else {
-                        val amount = p.mapNotNull { normalizeReceiptAmount(it) }.firstOrNull { it > 0.0 }
-                        val title = p.firstOrNull {
-                            it.isNotBlank() &&
-                            it.toDoubleOrNull() == null &&
-                            !it.matches(Regex("""d{1,2}[./]d{1,2}[./]d{2,4}"""))
-                        }
-                        if (amount != null && title != null && account != null) {
-                            Transaction(
-                                id = System.currentTimeMillis() + p.hashCode(),
-                                title = title.take(80),
-                                amount = amount,
-                                income = false,
-                                accountName = account.name,
-                                category = "Импорт",
-                                timestamp = System.currentTimeMillis(),
-                                currency = account.currency
-                            )
-                        } else null
-                    }
-                }
-                onImportTransactions(result)
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                BankStatementParser.parse(raw, account)
+            }.onSuccess { result ->
+                pendingStatementImport = result.transactions
+                importMessage = result.message
+            }.onFailure {
+                pendingStatementImport = emptyList()
+                importMessage = "Не удалось прочитать файл. Проверьте формат и попробуйте ещё раз."
             }
         }
     }
-
     LazyColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2361,8 +2468,26 @@ private fun Receipt(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Button(onClick = { importLauncher.launch("text/*") }) { Text("Выбрать выписку") }
+                    if (importMessage.isNotBlank()) Text(importMessage, style = MaterialTheme.typography.bodySmall, color = if (pendingStatementImport.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    if (pendingStatementImport.isNotEmpty()) {
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Предварительный просмотр", fontWeight = FontWeight.Bold)
+                                pendingStatementImport.take(5).forEach { row ->
+                                    Text("${SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(row.timestamp))} • ${row.title} • ${if (row.income) "+" else "−"}${money(row.amount, row.currency)}")
+                                }
+                                if (pendingStatementImport.size > 5) Text("И ещё ${pendingStatementImport.size - 5} операций", style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = {
+                                    onImportTransactions(pendingStatementImport)
+                                    pendingStatementImport = emptyList()
+                                    importMessage = "Операции добавлены."
+                                }) { Text("Проверить все и импортировать") }
+                                TextButton(onClick = { pendingStatementImport = emptyList(); importMessage = "Импорт отменён." }) { Text("Отмена") }
+                            }
+                        }
+                    }
                     Text(
-                        "Поддерживается поиск суммы и описания в каждой строке.",
+                        "Импортируются только строки с распознанными колонками даты и суммы. Проверьте предварительный просмотр перед подтверждением.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2565,6 +2690,11 @@ private fun SettingsDialog(
     var confirmReset by remember { mutableStateOf(false) }
     var pinText by remember { mutableStateOf(currentPin) }
     var pinVisible by remember { mutableStateOf(false) }
+    var smsImportEnabled by remember { mutableStateOf(context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).getBoolean("sms_import_enabled", false)) }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        smsImportEnabled = granted
+        context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", granted).apply()
+    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { uri0 ->
             runCatching { context.contentResolver.openInputStream(uri0)?.bufferedReader()?.use { it.readText() } }
@@ -2638,6 +2768,22 @@ private fun SettingsDialog(
                         subtitle = "Автоматически пересчитывать суммы между валютами",
                         checked = auto,
                         onCheckedChange = { save(c, it, theme, style, menu) }
+                    )
+                }
+
+                item {
+                    SettingsToggleRow(
+                        title = "Импорт банковских SMS",
+                        subtitle = "Добавлять операцию только при однозначной сумме и одном подходящем счёте",
+                        checked = smsImportEnabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled) {
+                                smsImportEnabled = false
+                                context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", false).apply()
+                            } else {
+                                smsPermissionLauncher.launch(android.Manifest.permission.RECEIVE_SMS)
+                            }
+                        }
                     )
                 }
 
@@ -3083,8 +3229,8 @@ private fun TransactionDialog(
     }
     val cc = accounts.firstOrNull { it.name == acc }?.currency ?: "RUB"
     val v = a.replace(',', '.').toDoubleOrNull()
-    val parsed = runCatching { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).parse(dateText)?.time }.getOrNull()
-        ?: System.currentTimeMillis()
+    val parsedDate = runCatching { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).apply { isLenient = false }.parse(dateText)?.time }.getOrNull()
+    val parsed = parsedDate ?: System.currentTimeMillis()
     val other = accounts.filter { it.name != acc }
     val availableCategories = categories.filter { it.kind == if (type == "income") "income" else "expense" }
     val title = if (type == "transfer") "Новый перевод" else if (type == "income") "Новый доход" else "Новый расход"
@@ -3256,6 +3402,7 @@ private fun TransactionDialog(
                             value = dateText,
                             onValueChange = { dateText = it }
                         )
+                        if (parsedDate == null) Text("Введите дату и время в формате дд.мм.гггг чч:мм.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 item {
@@ -3297,7 +3444,7 @@ private fun TransactionDialog(
                                     )
                                 )
                             },
-                            enabled = n.isNotBlank() && v != null && v > 0 && acc.isNotBlank() && (type != "transfer" || toAcc.isNotBlank()),
+                            enabled = n.isNotBlank() && v != null && v > 0 && acc.isNotBlank() && parsedDate != null && (type != "transfer" || toAcc.isNotBlank()),
                             modifier = Modifier.weight(1.35f),
                             shape = RoundedCornerShape(16.dp)
                         ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
@@ -3497,7 +3644,7 @@ private fun DebtDialog(close: () -> Unit, save: (Debt) -> Unit) {
                 OutlinedTextField(amountText, { amountText = it }, label = { Text("Сумма RUB") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(mine, { mine = true }, label = { Text("Я должен") }); FilterChip(!mine, { mine = false }, label = { Text("Мне должны") }) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Начислять проценты", Modifier.weight(1f)); Switch(interest, { interest = it }) }
-                if (interest) OutlinedTextField(rate, { rate = it }, label = { Text("Ставка, % годовых") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                if (interest) OutlinedTextField(rate, { rate = it }, label = { Text("Разовая надбавка, % от суммы") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(due, { due = it }, label = { Text("Срок погашения") }, placeholder = { Text("дд.мм.гггг") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(note, { note = it }, label = { Text("Заметка") }, modifier = Modifier.fillMaxWidth())
             }
@@ -3587,8 +3734,7 @@ private fun DebtProgressDialog(debt: Debt?, close: () -> Unit, save: (Debt) -> U
     if (debt == null) { close(); return }
     var amount by remember { mutableStateOf("") }
     val value = amount.replace(',','.').toDoubleOrNull() ?: 0.0
-    val interestAmount = if (debt.interest) debt.amount * debt.interestRate / 100.0 else 0.0
-    val total = debt.amount + interestAmount
+    val total = debt.totalDue()
     val newPaid = (debt.paid + value).coerceAtMost(total)
     AlertDialog(onDismissRequest = close, title = { Text("Погашение долга") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -3600,7 +3746,7 @@ private fun DebtProgressDialog(debt: Debt?, close: () -> Unit, save: (Debt) -> U
     }, confirmButton = { Button(onClick = { save(debt.copy(paid = newPaid)) }, enabled = value > 0) { Text("Погасить") } }, dismissButton = { TextButton(close) { Text("Отмена") } })
 }
 @Composable
-private fun PinLock(pin: String, result: (Boolean) -> Unit) {
+private fun PinLock(result: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -3609,7 +3755,7 @@ private fun PinLock(pin: String, result: (Boolean) -> Unit) {
             Spacer(Modifier.height(18.dp))
             OutlinedTextField(value, { value = it.filter(Char::isDigit).take(6) }, label = { Text("PIN") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), singleLine = true)
             Spacer(Modifier.height(10.dp))
-            Button(onClick = { if (value == pin) result(true) }, enabled = value.length >= 4) { Text("Войти") }
+            Button(onClick = { result(value) }, enabled = value.length >= 4) { Text("Войти") }
         }
     }
 }
