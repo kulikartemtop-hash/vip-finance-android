@@ -39,6 +39,6 @@ class BankSmsReceiver : BroadcastReceiver() {
         store.saveTransactions(tx)
         val updated=accounts.map{if(it.name==account.name)it.copy(balance=it.balance+if(income)amount else -amount)else it}
         store.saveAccounts(updated)
-        prefs.edit().putStringSet("sms_seen",(seen+digest).takeLast(500).toSet()).apply()
+        prefs.edit().putStringSet("sms_seen",(seen+digest).toList().takeLast(500).toSet()).apply()
     }
 }
