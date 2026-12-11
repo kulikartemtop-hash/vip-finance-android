@@ -33,7 +33,9 @@ data class Transaction(
     val repeat: String = "Не повторять",
     val tags: String = "",
     val transferTargetAmount: Double? = null,
-    val recurringId: Long? = null
+    val recurringId: Long? = null,
+    // False only for a future-dated operation that has not changed its account balance yet.
+    val balanceApplied: Boolean = true
 )
 
 data class Budget(
