@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'vip-finance-android-luxury-v3.zip'
+      - '.github/workflows/migrate-luxury-v3.yml'
 permissions:
   contents: write
 jobs:
@@ -46,8 +47,8 @@ jobs:
           test -f "$SRC/app/src/main/AndroidManifest.xml"
           grep -q 'versionName "8.0.0"' "$SRC/app/build.gradle"
           grep -q 'versionCode 750' "$SRC/app/build.gradle"
-          CURRENT_CODE=$(sed -n 's/.*versionCode \\([0-9]*\\).*/\\1/p' app/build.gradle | head -1)
-          NEW_CODE=$(sed -n 's/.*versionCode \\([0-9]*\\).*/\\1/p' "$SRC/app/build.gradle" | head -1)
+          CURRENT_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('app/build.gradle').read()).group(1))")
+          NEW_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('$SRC/app/build.gradle').read()).group(1))")
           test "$NEW_CODE" -gt "$CURRENT_CODE"
           rsync -a --delete "$SRC/app/" app/
           if [ -f "$SRC/ARCHITECTURE.md" ]; then cp "$SRC/ARCHITECTURE.md" ARCHITECTURE.md; fi
