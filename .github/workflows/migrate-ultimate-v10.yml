@@ -1,0 +1,111 @@
+name: Migrate VIP Finance Ultimate v10
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'vip-finance-android-ultimate-v10.zip'
+      - '.github/workflows/migrate-ultimate-v10.yml'
+permissions:
+  contents: write
+  actions: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate and extract Ultimate v10 archive
+        id: source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile, re, os, pathlib
+          archive = "vip-finance-android-ultimate-v10.zip"
+          with zipfile.ZipFile(archive) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              names = z.namelist()
+              roots = {n.split('/')[0] for n in names if '/' in n}
+              if len(roots) != 1:
+                  raise SystemExit(f"Unexpected archive roots: {roots}")
+              root = roots.pop()
+              z.extractall("/tmp/ultimate-v10")
+          src = f"/tmp/ultimate-v10/{root}"
+          gradle_path = f"{src}/app/build.gradle"
+          manifest_path = f"{src}/app/src/main/AndroidManifest.xml"
+          if not os.path.isfile(gradle_path):
+              raise SystemExit("app/build.gradle missing from archive")
+          if not os.path.isfile(manifest_path):
+              raise SystemExit("AndroidManifest.xml missing from archive")
+          gradle = open(gradle_path).read()
+          code_match = re.search(r'versionCode\s+(\d+)', gradle)
+          version_match = re.search(r'versionName\s+"([^"]+)"', gradle)
+          app_match = re.search(r'applicationId\s+"([^"]+)"', gradle)
+          if not code_match or not version_match or not app_match:
+              raise SystemExit("Cannot read versionCode/versionName/applicationId")
+          code, version, app_id = int(code_match.group(1)), version_match.group(1), app_match.group(1)
+          if not version.startswith("10."):
+              raise SystemExit(f"Expected a 10.x release, found {version}")
+          if code < 1000:
+              raise SystemExit(f"versionCode must be at least 1000, found {code}")
+          if app_id != "com.example.vipfinance":
+              raise SystemExit(f"applicationId mismatch: {app_id}")
+          pathlib.Path("/tmp/ultimate-source.txt").write_text(src)
+          pathlib.Path("/tmp/ultimate-version.txt").write_text(f"{version}\n{code}\n")
+          print(f"Validated {len(names)} ZIP entries; VIP Finance {version} ({code})")
+          PY
+          SRC=$(cat /tmp/ultimate-source.txt)
+          CURRENT_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('app/build.gradle').read()).group(1))")
+          NEW_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('$SRC/app/build.gradle').read()).group(1))")
+          test "$NEW_CODE" -gt "$CURRENT_CODE"
+          VERSION=$(python3 -c "import re; print(re.search(r'versionName\\s+\"([^\"]+)\"', open('$SRC/app/build.gradle').read()).group(1))")
+          echo "src=$SRC" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$NEW_CODE" >> "$GITHUB_OUTPUT"
+          rsync -a --delete "$SRC/app/" app/
+          if [ -f "$SRC/ARCHITECTURE.md" ]; then cp "$SRC/ARCHITECTURE.md" ARCHITECTURE.md; fi
+          if [ -f "$SRC/CHANGELOG_V25_V35.md" ]; then cp "$SRC/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
+          echo "Migrated VIP Finance $VERSION ($NEW_CODE)"
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Build migrated debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Verify debug APK and in-app updater
+        run: |
+          set -euo pipefail
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          grep -R -n 'api.github.com/repos/kulikartemtop-hash/vip-finance-android/releases' app/src/main
+          grep -R -n 'com.example.vipfinance' app/src/main
+          echo "Debug APK and updater endpoint verified."
+      - name: Commit migrated source
+        env:
+          VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app ARCHITECTURE.md CHANGELOG_V25_V35.md
+          git commit -m "Release VIP Finance ${VERSION} Ultimate Edition"
+          git push origin HEAD:main
+      - name: Trigger signed release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-apk.yml --ref main
