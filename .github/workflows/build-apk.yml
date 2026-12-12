@@ -1,4 +1,5 @@
 name: Build VIP Finance APK
+# Rebuild on migrated Luxury Edition 8.0.0 source
 
 on:
   push:
