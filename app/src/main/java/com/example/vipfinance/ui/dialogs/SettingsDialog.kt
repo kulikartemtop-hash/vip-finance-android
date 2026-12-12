@@ -45,6 +45,9 @@ internal fun SettingsDialog(
     style: String,
     bgStyle: String,
     hideBalances: Boolean,
+    biometricEnabled: Boolean,
+    biometricAvailable: Boolean,
+    onToggleBiometric: (Boolean) -> Unit,
     menu: List<String>,
     time: Long,
     currentPin: String,
@@ -229,6 +232,17 @@ internal fun SettingsDialog(
                             }
                         }
                     )
+                }
+
+                if (biometricAvailable) {
+                    item {
+                        SettingsToggleRow(
+                            title = "Вход по отпечатку / Face ID",
+                            subtitle = "Быстрая разблокировка при установленном PIN-коде",
+                            checked = biometricEnabled,
+                            onCheckedChange = onToggleBiometric
+                        )
+                    }
                 }
 
                 item {

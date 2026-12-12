@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.vipfinance.*
 import com.example.vipfinance.core.*
@@ -41,6 +43,7 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
     var fromText by remember { mutableStateOf("") }
     var toText by remember { mutableStateOf("") }
     var selectedSlice by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     val now = Calendar.getInstance()
     val from = when (preset) {
@@ -108,8 +111,48 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(bottom = 104.dp)
+        contentPadding = PaddingValues(bottom = 124.dp)
     ) {
+        item {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("ПЕРИОД АНАЛИЗА", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
+                FilledTonalButton(
+                    onClick = {
+                        val report = buildString {
+                            appendLine("📊 VIP Finance — Финансовый отчёт ($preset)")
+                            appendLine("────────────────────")
+                            appendLine("↗ Доходы: ${money(income, c)}")
+                            appendLine("↘ Расходы: ${money(expense, c)}")
+                            appendLine("✦ Чистый поток: ${money(income - expense, c)}")
+                            appendLine("💎 Индекс здоровья: $healthScore/100 (накопления: ${"%.1f".format(savingsRate)}%)")
+                            if (cats.isNotEmpty()) {
+                                appendLine()
+                                appendLine("Топ категорий расходов:")
+                                cats.take(5).forEachIndexed { i, (catName, amount) ->
+                                    val pct = if (expense > 0.0) (amount / expense * 100.0).toInt() else 0
+                                    appendLine("${i + 1}. $catName — ${money(amount, c)} ($pct%)")
+                                }
+                            }
+                        }
+                        context.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, report)
+                                },
+                                "Поделиться финансовым отчётом"
+                            )
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Отчёт", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Сегодня", "7 дней", "14 дней", "Месяц", "Год", "Свои даты").forEach { p ->

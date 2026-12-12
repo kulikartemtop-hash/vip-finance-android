@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -385,6 +387,7 @@ internal fun FloatingVipDock(
     onSelectTab: (String) -> Unit,
     onAddClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val primaryTabs = setOf("Главная", "Операции", "Аналитика", "Хаб")
     val isHubActive = currentPage == "Хаб" || currentPage !in primaryTabs
     val bg = MaterialTheme.colorScheme.background
@@ -419,8 +422,8 @@ internal fun FloatingVipDock(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                DockTabItem("Главная", Icons.Rounded.Dashboard, currentPage == "Главная") { onSelectTab("Главная") }
-                DockTabItem("Операции", Icons.Rounded.ReceiptLong, currentPage == "Операции") { onSelectTab("Операции") }
+                DockTabItem("Главная", Icons.Rounded.Dashboard, currentPage == "Главная") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Главная") }
+                DockTabItem("Операции", Icons.Rounded.ReceiptLong, currentPage == "Операции") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Операции") }
 
                 // Center Luxury Champagne-Gold Metallic Add Button
                 Box(
@@ -438,7 +441,7 @@ internal fun FloatingVipDock(
                             )
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                        .clickable(onClick = onAddClick),
+                        .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAddClick() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -449,8 +452,8 @@ internal fun FloatingVipDock(
                     )
                 }
 
-                DockTabItem("Аналитика", Icons.Rounded.DonutLarge, currentPage == "Аналитика") { onSelectTab("Аналитика") }
-                DockTabItem("Меню", Icons.Rounded.GridView, isHubActive) { onSelectTab("Хаб") }
+                DockTabItem("Аналитика", Icons.Rounded.DonutLarge, currentPage == "Аналитика") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Аналитика") }
+                DockTabItem("Меню", Icons.Rounded.GridView, isHubActive) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Хаб") }
             }
         }
     }
@@ -712,11 +715,22 @@ internal fun DialogField(
 }
 
 @Composable
-internal fun PinLock(result: (String) -> Boolean) {
+internal fun PinLock(
+    biometricEnabled: Boolean = false,
+    onBiometricRequest: (() -> Unit)? = null,
+    result: (String) -> Boolean
+) {
+    val haptic = LocalHapticFeedback.current
     var value by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf("") }
     var shakeTrigger by remember { mutableIntStateOf(0) }
     val shakeOffset = remember { Animatable(0f) }
+
+    LaunchedEffect(biometricEnabled) {
+        if (biometricEnabled && onBiometricRequest != null) {
+            onBiometricRequest()
+        }
+    }
 
     LaunchedEffect(shakeTrigger) {
         if (shakeTrigger > 0) {
@@ -780,6 +794,21 @@ internal fun PinLock(result: (String) -> Boolean) {
                 if (errorMessage.isNotBlank()) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                 }
+                if (biometricEnabled && onBiometricRequest != null) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onBiometricRequest()
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                    ) {
+                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Войти по биометрии", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -803,6 +832,7 @@ internal fun PinLock(result: (String) -> Boolean) {
                                     .size(72.dp)
                                     .clip(CircleShape)
                                     .clickable(enabled = enabled) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         errorMessage = ""
                                         when (key) {
                                             "BACK" -> if (value.isNotEmpty()) value = value.dropLast(1)

@@ -36,6 +36,7 @@ internal fun HubScreen(
     goalsCount: Int,
     debtsCount: Int,
     remindersCount: Int,
+    cashbackRulesCount: Int,
     onNavigate: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdate: () -> Unit
@@ -51,7 +52,8 @@ internal fun HubScreen(
         HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, tertiary),
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
-        HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, primary)
+        HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, primary),
+        HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, secondary)
     )
 
     val planningItems = listOf(
@@ -66,7 +68,7 @@ internal fun HubScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 104.dp)
+        contentPadding = PaddingValues(bottom = 124.dp)
     ) {
         item {
             Card(

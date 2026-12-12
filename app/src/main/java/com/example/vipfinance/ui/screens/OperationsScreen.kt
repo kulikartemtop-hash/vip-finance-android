@@ -8,11 +8,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.vipfinance.*
@@ -23,6 +28,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Operations(
     ts: List<Transaction>,
@@ -52,6 +58,7 @@ internal fun Operations(
     categories: List<String>,
     repeat: (Transaction) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     var filtersOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -60,12 +67,12 @@ internal fun Operations(
                 VipSectionHeader(
                     eyebrow = "История движения",
                     title = "Операции",
-                    subtitle = "${ts.size} записей в выборке",
+                    subtitle = "${ts.size} записей • свайп влево — удалить, вправо — повторить",
                     action = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             FilterChip(filtersOpen, { filtersOpen = !filtersOpen }, label = { Text(if (filtersOpen) "Скрыть" else "Фильтры") })
                             Button(onClick = add, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                                Text("+", fontWeight = FontWeight.ExtraBold)
+                                Icon(Icons.Rounded.Add, contentDescription = "Добавить", modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -125,7 +132,7 @@ internal fun Operations(
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 104.dp)
+            contentPadding = PaddingValues(bottom = 124.dp)
         ) {
             val ordered = if (newest) ts.sortedByDescending { it.timestamp } else ts.sortedBy { it.timestamp }
             if (ordered.isEmpty()) {
@@ -138,15 +145,33 @@ internal fun Operations(
                         onAction = if (filteredOut) ({
                             setSearch(""); setTagSearch(""); setTypeFilter("Все"); setCategoryFilter("Все"); setFilter(null); setFromDate(""); setToDate("")
                         }) else add,
-                        symbol = "↔"
+                        iconVector = Icons.Rounded.ReceiptLong
                     )
                 }
             }
-            itemsIndexed(ordered) { index, t ->
+            itemsIndexed(ordered, key = { _, item -> item.id }) { index, t ->
                 val day = SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date(t.timestamp))
                 val previousDay = ordered.getOrNull(index - 1)?.let { SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date(it.timestamp)) }
                 val transfer = t.operationType == "transfer"
                 val amountColor = if (transfer) MaterialTheme.colorScheme.secondary else if (t.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+
+                val dismissState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        when (value) {
+                            SwipeToDismissBoxValue.EndToStart -> {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                remove(t)
+                                true
+                            }
+                            SwipeToDismissBoxValue.StartToEnd -> {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                repeat(t)
+                                false
+                            }
+                            SwipeToDismissBoxValue.Settled -> false
+                        }
+                    }
+                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (index == 0 || day != previousDay) {
@@ -158,42 +183,78 @@ internal fun Operations(
                             modifier = Modifier.padding(top = 6.dp, start = 4.dp)
                         )
                     }
-                    VipCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .background(amountColor.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(if (transfer) "⇄" else if (t.income) "↗" else "↘", color = amountColor, fontWeight = FontWeight.ExtraBold)
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(t.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(
-                                        if (transfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (t.tags.isNotBlank()) Text("🏷 ${t.tags}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t.timestamp)) + if (t.repeat != "Не повторять") " • ↻ ${t.repeat}" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(
-                                    (if (transfer) "⇄ " else if (t.income) "+ " else "− ") + money(conv(t.amount, t.currency, c, auto, r), c),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = amountColor,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
+
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        backgroundContent = {
+                            val dir = dismissState.dismissDirection
+                            val bgColor = when (dir) {
+                                SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
+                                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                else -> Color.Transparent
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                if (!transfer) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
-                                TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
-                                TextButton(onClick = { remove(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Удалить", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
+                            val alignment = if (dir == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(bgColor)
+                                    .padding(horizontal = 20.dp),
+                                contentAlignment = alignment
+                            ) {
+                                if (dir == SwipeToDismissBoxValue.EndToStart) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Удалить", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    }
+                                } else if (dir == SwipeToDismissBoxValue.StartToEnd) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.Replay, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Повторить", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        VipCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(amountColor.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (transfer) Icons.Rounded.SwapHoriz else if (t.income) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                                            contentDescription = null,
+                                            tint = amountColor,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(t.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(
+                                            if (transfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (t.tags.isNotBlank()) Text("# ${t.tags}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t.timestamp)) + if (t.repeat != "Не повторять") " • ↻ ${t.repeat}" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(
+                                        (if (transfer) "⇄ " else if (t.income) "+ " else "− ") + money(conv(t.amount, t.currency, c, auto, r), c),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = amountColor,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    if (!transfer) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
+                                    TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
+                                    TextButton(onClick = { remove(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Удалить", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
+                                }
                             }
                         }
                     }

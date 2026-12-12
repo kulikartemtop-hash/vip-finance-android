@@ -104,7 +104,7 @@ internal fun SmartCalendar(
     val debtForecast = debts.mapNotNull { debt -> val date=parseCalendarDate(debt.dueDate)?.timeInMillis ?: return@mapNotNull null; if(date>now&&date<=end&&debt.outstanding()>0){(if(debt.mine)-1 else 1)*conv(debt.outstanding(),"RUB",c,auto,rates)}else null }.sum()
     val projectedEndBalance = visibleBalance + forecastRemaining + recurringForecast + reminderForecast + debtForecast
     fun dayLabel(day:Int):String = SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Calendar.getInstance().apply{set(year,monthIndex,day)}.time).replaceFirstChar{it.uppercase()}
-    LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp), contentPadding=PaddingValues(bottom=124.dp)) {
         item {
             Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer),elevation=CardDefaults.cardElevation(2.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {

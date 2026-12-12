@@ -3,7 +3,8 @@ package com.example.vipfinance
 import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -43,13 +44,14 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge()
         val s = FinanceStore(this)
+        val initialAction = intent?.getStringExtra(BalanceWidget.EXTRA_QUICK_ACTION).orEmpty()
         setContent {
-            FinanceApp(s)
+            FinanceApp(s, initialQuickAction = initialAction)
         }
         AppUpdater.checkAndOffer(this)
     }
@@ -57,13 +59,16 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FinanceApp(s: FinanceStore) {
+fun FinanceApp(s: FinanceStore, initialQuickAction: String = "") {
     var theme by remember { mutableStateOf(s.loadTheme()) }
     var style by remember { mutableStateOf(s.loadStyle()) }
     var bgStyle by remember { mutableStateOf(s.loadBackgroundStyle()) }
     var hideBalances by remember { mutableStateOf(s.loadHideBalances()) }
+    var biometricEnabled by remember { mutableStateOf(s.loadBiometricEnabled()) }
+    val context = LocalContext.current
+    val biometricAvailable = remember { BiometricHelper.isAvailable(context) }
 
-    val activity = LocalContext.current as? Activity
+    val activity = LocalContext.current as? FragmentActivity
     val isDarkNow = when (theme) {
         "dark" -> true
         "light" -> false
@@ -88,7 +93,14 @@ fun FinanceApp(s: FinanceStore) {
     }
     if (!unlocked) {
         VIPFinanceTheme(theme = theme, style = style) {
-            PinLock { pin ->
+            PinLock(
+                biometricEnabled = biometricEnabled && biometricAvailable,
+                onBiometricRequest = {
+                    activity?.let { act ->
+                        BiometricHelper.authenticate(act, onSuccess = { unlocked = true })
+                    }
+                }
+            ) { pin ->
                 val ok = s.verifyPin(pin)
                 if (ok) unlocked = true
                 ok
@@ -103,6 +115,10 @@ fun FinanceApp(s: FinanceStore) {
     var goals by remember { mutableStateOf(s.loadGoals()) }
     var reminders by remember { mutableStateOf(s.loadReminders()) }
     var budgets by remember { mutableStateOf(s.loadBudgets()) }
+    var templates by remember { mutableStateOf(s.loadTemplates()) }
+    var cashbackRules by remember { mutableStateOf(s.loadCashbackRules()) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
     var categories by remember {
         mutableStateOf(
             s.loadCategories().let { loaded ->
@@ -138,7 +154,7 @@ fun FinanceApp(s: FinanceStore) {
     var rates by remember { mutableStateOf(s.loadRates()) }
     var rateTime by remember { mutableStateOf(s.loadRatesTime()) }
     var loading by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf("") }
+    var dialog by remember { mutableStateOf(if (initialQuickAction == "expense") "expense" else "") }
     var repeatSource by remember { mutableStateOf<Transaction?>(null) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var editingAccount by remember { mutableStateOf<Account?>(null) }
@@ -199,6 +215,7 @@ fun FinanceApp(s: FinanceStore) {
             accounts = accounts.map { if (it.name == stored.accountName) it.copy(balance = it.balance + delta) else it }
             s.saveAccounts(accounts)
         }
+        BalanceWidget.updateAll(context)
     }
 
     fun remove(t: Transaction) {
@@ -222,6 +239,54 @@ fun FinanceApp(s: FinanceStore) {
             val delta = if (t.income) -t.amount else t.amount
             accounts = accounts.map { if (it.name == t.accountName) it.copy(balance = it.balance + delta) else it }
             s.saveAccounts(accounts)
+        }
+        BalanceWidget.updateAll(context)
+    }
+
+    fun removeWithUndo(t: Transaction) {
+        remove(t)
+        uiScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val res = snackbarHostState.showSnackbar(
+                message = "Удалено: ${t.title}",
+                actionLabel = "Отменить",
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                add(t)
+            }
+        }
+    }
+
+    fun runQuickTemplate(tpl: QuickTemplate) {
+        val targetAcc = accounts.firstOrNull { it.name == tpl.accountName } ?: accounts.firstOrNull { !it.hidden } ?: accounts.firstOrNull()
+        if (targetAcc == null) {
+            uiScope.launch { snackbarHostState.showSnackbar("Сначала создайте хотя бы один счёт") }
+            return
+        }
+        val created = Transaction(
+            id = System.currentTimeMillis(),
+            title = tpl.title,
+            amount = tpl.amount,
+            income = tpl.income,
+            accountName = targetAcc.name,
+            category = tpl.category,
+            timestamp = System.currentTimeMillis(),
+            currency = targetAcc.currency,
+            operationType = if (tpl.income) "income" else "expense"
+        )
+        add(created)
+        val sign = if (tpl.income) "+" else "−"
+        uiScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val res = snackbarHostState.showSnackbar(
+                message = "Записано: ${tpl.title} ($sign${money(tpl.amount, targetAcc.currency)})",
+                actionLabel = "Отменить",
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                remove(created)
+            }
         }
     }
 
@@ -338,7 +403,7 @@ fun FinanceApp(s: FinanceStore) {
         currency = c; auto = a; theme = t; style = st; bgStyle = bg; hideBalances = hide
         menu = m.filter { it in pages }.distinct()
         s.saveCurrency(c); s.saveAutoConversion(a); s.saveTheme(t); s.saveStyle(st)
-        s.saveBackgroundStyle(bg); s.saveHideBalances(hide); s.saveMenu(menu)
+        s.saveBackgroundStyle(bg); s.saveHideBalances(hide); s.saveMenu(menu); BalanceWidget.updateAll(context)
     }
 
     fun openTransferDialog() {
@@ -431,6 +496,7 @@ fun FinanceApp(s: FinanceStore) {
                                     modifier = Modifier.padding(end = 6.dp).size(40.dp).clip(CircleShape).clickable {
                                         hideBalances = !hideBalances
                                         s.saveHideBalances(hideBalances)
+                                        BalanceWidget.updateAll(context)
                                     },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surface,
@@ -501,11 +567,15 @@ fun FinanceApp(s: FinanceStore) {
                                     selected = selected, income = inc, expense = exp,
                                     goals = goals, debts = debts, reminders = reminders,
                                     categories = categories, budgets = budgets, transactions = tx,
+                                    templates = templates,
                                     hideBalances = hideBalances,
-                                    onToggleHideBalances = { hideBalances = !hideBalances; s.saveHideBalances(hideBalances) },
+                                    onToggleHideBalances = { hideBalances = !hideBalances; s.saveHideBalances(hideBalances); BalanceWidget.updateAll(context) },
                                     onQuickExpense = { repeatSource = null; dialog = "expense" },
                                     onQuickIncome = { repeatSource = null; dialog = "income" },
                                     onQuickTransfer = { openTransferDialog() },
+                                    onRunTemplate = ::runQuickTemplate,
+                                    onAddTemplate = { tpl -> templates = templates + tpl; s.saveTemplates(templates) },
+                                    onDeleteTemplate = { tpl -> templates = templates.filterNot { it.id == tpl.id }; s.saveTemplates(templates) },
                                     onVoiceTransaction = ::add,
                                     onOpenBudgets = { page = "Бюджеты" },
                                     onAddAccount = { editingAccount = null; dialog = "account" },
@@ -519,13 +589,15 @@ fun FinanceApp(s: FinanceStore) {
                                     goalsCount = goals.count { it.saved < it.target },
                                     debtsCount = debts.count { it.paid < it.amount },
                                     remindersCount = reminders.count { !it.done },
+                                    cashbackRulesCount = cashbackRules.size,
                                     onNavigate = { page = it },
                                     onOpenSettings = { dialog = "settings" },
                                     onCheckUpdate = { activity?.let { AppUpdater.checkNow(it) } }
                                 )
                                 "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
-                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::remove, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
+                                "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" })
                                 "Категории" -> Categories(
                                     items = categories,
@@ -563,6 +635,15 @@ fun FinanceApp(s: FinanceStore) {
                         }
                     }
                 }
+
+                // Floating Snackbar Host above FloatingVipDock
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
+                )
 
                 // Floating Pill Dock overlay at the bottom
                 Box(modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -606,7 +687,7 @@ fun FinanceApp(s: FinanceStore) {
                         if (selected == original.name) selected = updatedAccount.name
                     }
                 }
-                s.saveAccounts(accounts); dialog = ""; editingAccount = null
+                s.saveAccounts(accounts); BalanceWidget.updateAll(context); dialog = ""; editingAccount = null
             }
             "category" -> CategoryDialog(editingCategory, newCategoryKind, { dialog = ""; editingCategory = null }) { category ->
                 categories = if (categories.any { it.id == category.id }) categories.map { if (it.id == category.id) category else it } else categories + category
@@ -656,6 +737,9 @@ fun FinanceApp(s: FinanceStore) {
                 style = style,
                 bgStyle = bgStyle,
                 hideBalances = hideBalances,
+                biometricEnabled = biometricEnabled,
+                biometricAvailable = biometricAvailable,
+                onToggleBiometric = { enabled -> biometricEnabled = enabled; s.saveBiometricEnabled(enabled) },
                 menu = menu,
                 time = rateTime,
                 currentPin = "",

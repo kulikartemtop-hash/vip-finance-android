@@ -77,3 +77,20 @@ data class Reminder(
     val repeat: String = "Один раз",
     val done: Boolean = false
 )
+
+data class QuickTemplate(
+    val id: Long = System.currentTimeMillis(),
+    val title: String,
+    val amount: Double,
+    val category: String = "Продукты",
+    val accountName: String = "",
+    val income: Boolean = false,
+    val currency: String = "RUB"
+)
+
+data class CashbackRule(
+    val id: Long = System.currentTimeMillis(),
+    val accountName: String,
+    val category: String,
+    val percent: Double
+)

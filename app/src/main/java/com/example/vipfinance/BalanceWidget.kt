@@ -1,49 +1,66 @@
 package com.example.vipfinance
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.widget.RemoteViews
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.Locale
 
 class BalanceWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { update(context, manager, it) }
     }
+
     companion object {
-        fun update(context: Context, manager: AppWidgetManager, id: Int) {
-            val prefs=context.getSharedPreferences("vip_finance",Context.MODE_PRIVATE)
-            val raw=prefs.getString("accounts","[]") ?: "[]"
-            val currency=prefs.getString("currency","RUB") ?: "RUB"
-            var total=0.0
-            val accountCurrencies=mutableSetOf<String>()
-            val auto=prefs.getBoolean("auto_conversion",true)
-            val rates=runCatching{JSONObject(prefs.getString("rates","{}") ?: "{}").let{obj->buildMap{obj.keys().forEach{key->put(key,obj.optDouble(key))}}}}.getOrDefault(emptyMap())
-            var missingRate=false
-            runCatching{
-                val a=JSONArray(raw)
-                for(i in 0 until a.length()){
-                    val o=a.getJSONObject(i)
-                    if(!o.optBoolean("hidden")) {
-                        val from=o.optString("currency","RUB")
-                        accountCurrencies+=from
-                        val value=o.optDouble("balance")
-                        if(auto && from!=currency) {
-                            val rate=rates[from]
-                            if(rate==null || rate<=0.0 || (currency!="RUB" && rates[currency]?.let{it>0.0}!=true)) missingRate=true
-                            else total+=value/rate*(if(currency=="RUB")1.0 else rates[currency]!!)
-                        } else total+=value
-                    }
-                }
+        const val EXTRA_QUICK_ACTION = "vip_quick_action"
+
+        fun updateAll(context: Context) {
+            runCatching {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, BalanceWidget::class.java))
+                ids.forEach { update(context, manager, it) }
             }
-            if(!auto && accountCurrencies.size>1) missingRate=true
-            val symbol=when(currency){"RUB"->"₽";"GBP"->"£";"EUR"->"€";"USD"->"$";"CNY","JPY"->"¥";else->currency}
-            val views=RemoteViews(context.packageName,R.layout.widget_balance)
-            views.setTextViewText(R.id.widget_title,"VIP Finance")
-            views.setTextViewText(R.id.widget_balance,if(missingRate)if(auto)"Нет курса валют" else "Разные валюты" else symbol+"%.2f".format(Locale.getDefault(),total))
-            manager.updateAppWidget(id,views)
+        }
+
+        fun update(context: Context, manager: AppWidgetManager, id: Int) {
+            val store = FinanceStore(context)
+            val accounts = store.loadAccounts().filter { !it.hidden }
+            val currency = store.loadCurrency()
+            val auto = store.loadAutoConversion()
+            val rates = store.loadRates()
+            val hide = store.loadHideBalances()
+
+            val total = accounts.sumOf { conv(it.balance, it.currency, currency, auto, rates) }
+            val balanceText = if (hide) "••••••" else money(total, currency)
+            val subtitleText = "${accounts.size} активных счетов • Общий капитал"
+
+            val views = RemoteViews(context.packageName, R.layout.widget_balance)
+            views.setTextViewText(R.id.widget_title, "VIP FINANCE • PRIVATE")
+            views.setTextViewText(R.id.widget_balance, balanceText)
+            views.setTextViewText(R.id.widget_subtitle, subtitleText)
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(
+                context, 1001, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, openPending)
+
+            val addIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_QUICK_ACTION, "expense")
+            }
+            val addPending = PendingIntent.getActivity(
+                context, 1002, addIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_add_btn, addPending)
+
+            manager.updateAppWidget(id, views)
         }
     }
 }

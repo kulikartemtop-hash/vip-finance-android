@@ -1,9 +1,8 @@
 package com.example.vipfinance.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,17 +23,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
 import com.example.vipfinance.core.*
 import com.example.vipfinance.ui.components.*
+import java.util.Calendar
 import java.util.Locale
 
 @Composable
@@ -53,56 +54,121 @@ internal fun Home(
     categories: List<Category>,
     budgets: List<Budget>,
     transactions: List<Transaction>,
+    templates: List<QuickTemplate>,
     hideBalances: Boolean,
     onToggleHideBalances: () -> Unit,
     onQuickExpense: () -> Unit,
     onQuickIncome: () -> Unit,
     onQuickTransfer: () -> Unit,
+    onRunTemplate: (QuickTemplate) -> Unit,
+    onAddTemplate: (QuickTemplate) -> Unit,
+    onDeleteTemplate: (QuickTemplate) -> Unit,
     onVoiceTransaction: (Transaction) -> Unit,
     onOpenBudgets: () -> Unit,
     onAddAccount: () -> Unit,
     onNavigate: (String) -> Unit,
     pick: (String?) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    var showAddTemplateDialog by remember { mutableStateOf(false) }
+
     val visible = accounts.filter { !it.hidden }
     val selectedBalance = selected?.let { n ->
         visible.firstOrNull { it.name == n }?.let { conv(it.balance, it.currency, c, auto, r) }
     } ?: total
+    val animatedBalance by animateFloatAsState(
+        targetValue = selectedBalance.toFloat(),
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "rollingBalance"
+    )
+
     val net = income - expense
     val spendRate = if (income > 0) (expense / income).coerceIn(0.0, 1.0) else 0.0
     val recentTx = remember(transactions) {
         transactions.sortedByDescending { it.timestamp }.take(4)
     }
+
+    // Safe-to-Spend calculation
+    val safeToSpendData = remember(total, reminders, debts, transactions, c, auto, r) {
+        val cal = Calendar.getInstance()
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+        val daysLeft = (daysInMonth - currentDay + 1).coerceAtLeast(1)
+        val monthEnd = endOfDay(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, daysInMonth) }).timeInMillis
+        val todayStart = startOfDay(cal).timeInMillis
+
+        val upcomingReminders = reminders.filter { !it.done && it.amount > 0.0 }.sumOf { rem ->
+            val ts = parseDateEnd(rem.date)
+            if (ts != null && ts in todayStart..monthEnd) conv(rem.amount, "RUB", c, auto, r) else 0.0
+        }
+        val upcomingDebts = debts.filter { it.mine && it.outstanding() > 0.0 }.sumOf { debt ->
+            val ts = parseDateEnd(debt.dueDate)
+            if (ts != null && ts in todayStart..monthEnd) conv(debt.outstanding(), "RUB", c, auto, r) else 0.0
+        }
+        val spentToday = transactions
+            .filter { !it.income && it.operationType != "transfer" && it.timestamp >= todayStart }
+            .sumOf { conv(it.amount, it.currency, c, auto, r) }
+
+        val obligations = upcomingReminders + upcomingDebts
+        val freeMoney = (total - obligations).coerceAtLeast(0.0)
+        val dailyAllowance = freeMoney / daysLeft.toDouble()
+        val remainingToday = (dailyAllowance - spentToday).coerceAtLeast(0.0)
+        Triple(dailyAllowance, spentToday, Pair(daysLeft, obligations))
+    }
+
+    // Smart fallback quick templates learned from frequent expenses if user hasn't added custom ones yet
+    val displayedTemplates = remember(templates, transactions, accounts, c) {
+        if (templates.isNotEmpty()) templates
+        else {
+            val defaultAcc = accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()
+            val frequent = transactions
+                .filter { !it.income && it.operationType != "transfer" && it.amount > 0.0 }
+                .groupBy { it.title.trim().lowercase(Locale.getDefault()) }
+                .values
+                .sortedByDescending { it.size }
+                .take(4)
+                .mapIndexed { idx, group ->
+                    val sample = group.first()
+                    QuickTemplate(
+                        id = -(idx + 1L),
+                        title = sample.title,
+                        amount = sample.amount,
+                        category = sample.category,
+                        accountName = sample.accountName.ifBlank { defaultAcc },
+                        income = false,
+                        currency = sample.currency
+                    )
+                }
+            if (frequent.isNotEmpty()) frequent
+            else listOf(
+                QuickTemplate(-101L, "Кофе", 250.0, "Рестораны и кафе", defaultAcc, false, c),
+                QuickTemplate(-102L, "Обед", 550.0, "Рестораны и кафе", defaultAcc, false, c),
+                QuickTemplate(-103L, "Такси", 350.0, "Транспорт", defaultAcc, false, c)
+            )
+        }
+    }
+
     fun masked(amount: Double, currencyCode: String) = if (hideBalances) "••••••" else money(amount, currencyCode)
     val themeAccent = MaterialTheme.colorScheme.primary
 
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(bottom = 124.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 128.dp)
     ) {
-        // 1. PRIVATE BANKING METAL HERO CARD
+        // 1. PRIVATE BANKING METAL HERO CARD (Rolling Animated Balance)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(30.dp),
                 elevation = CardDefaults.cardElevation(12.dp),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1119), contentColor = Color(0xFFF7F4EC)),
-                border = BorderStroke(1.2.dp, Color(0xFFE2C166).copy(alpha = 0.42f))
+                border = BorderStroke(1.2.dp, Color(0xFFD9B86C).copy(alpha = 0.45f))
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    Color(0xFF0E111A),
-                                    Color(0xFF171C2B),
-                                    Color(0xFF211D16)
-                                )
-                            )
-                        )
+                        .background(Brush.linearGradient(listOf(Color(0xFF0E111A), Color(0xFF171C2B), Color(0xFF211D16))))
                 ) {
-                    // Subtle metallic reflection & radial sheen
                     Canvas(Modifier.matchParentSize()) {
                         drawCircle(
                             brush = Brush.radialGradient(
@@ -114,9 +180,7 @@ internal fun Home(
                             radius = size.width * 0.65f
                         )
                         drawLine(
-                            brush = Brush.linearGradient(
-                                listOf(Color.Transparent, Color.White.copy(alpha = 0.09f), Color.Transparent)
-                            ),
+                            brush = Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.09f), Color.Transparent)),
                             start = Offset(size.width * 0.2f, 0f),
                             end = Offset(size.width * 0.85f, size.height),
                             strokeWidth = 60f
@@ -126,54 +190,34 @@ internal fun Home(
                         Modifier.fillMaxWidth().padding(22.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFE2C166)))
-                                Text(
-                                    "VIP FINANCE  •  PRIVATE",
-                                    color = Color(0xFFE2C166),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.6.sp
-                                )
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFD9B86C)))
+                                Text("VIP FINANCE  •  PRIVATE", color = Color(0xFFD9B86C), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
                             }
                             Surface(
-                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleHideBalances),
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleHideBalances()
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color.White.copy(alpha = 0.09f),
                                 contentColor = Color(0xFFF7F4EC),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
+                                Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Icon(
                                         imageVector = if (hideBalances) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = null,
-                                        tint = Color(0xFFE2C166),
+                                        tint = Color(0xFFD9B86C),
                                         modifier = Modifier.size(14.dp)
                                     )
-                                    Text(
-                                        if (hideBalances) "Скрыто" else "Капитал",
-                                        color = Color(0xFFF7F4EC),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text(if (hideBalances) "Скрыто" else "Капитал", color = Color(0xFFF7F4EC), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
 
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     if (selected == null) "ОБЩИЙ БАЛАНС" else "СЧЁТ • ${selected.uppercase(Locale.getDefault())}",
@@ -181,36 +225,30 @@ internal fun Home(
                                     style = MaterialTheme.typography.labelSmall,
                                     letterSpacing = 1.0.sp
                                 )
-                                AnimatedContent(
-                                    targetState = masked(selectedBalance, c),
-                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                    label = "heroBalance"
-                                ) { formatted ->
-                                    Text(
-                                        formatted,
-                                        color = Color(0xFFFAF7F0),
-                                        style = MaterialTheme.typography.displaySmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = if (hideBalances) "••••••" else money(animatedBalance.toDouble(), c),
+                                    color = Color(0xFFFAF7F0),
+                                    style = MaterialTheme.typography.displaySmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
                             }
                             Box(
                                 Modifier
                                     .size(50.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFFE2C166).copy(alpha = 0.15f))
-                                    .border(1.dp, Color(0xFFE2C166).copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                                    .background(Color(0xFFD9B86C).copy(alpha = 0.16f))
+                                    .border(1.dp, Color(0xFFD9B86C).copy(alpha = 0.48f), RoundedCornerShape(16.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(sym(c), color = Color(0xFFE2C166), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.headlineSmall)
+                                Text(sym(c), color = Color(0xFFD9B86C), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.headlineSmall)
                             }
                         }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HeroKpiPill("Доходы", masked(income, c), Color(0xFF4CD4A4), Icons.Rounded.ArrowUpward, Modifier.weight(1f))
+                            HeroKpiPill("Доходы", masked(income, c), Color(0xFF7CE6D5), Icons.Rounded.ArrowUpward, Modifier.weight(1f))
                             HeroKpiPill("Расходы", masked(expense, c), Color(0xFFFF7A7A), Icons.Rounded.ArrowDownward, Modifier.weight(1f))
-                            HeroKpiPill("Остаток", masked(net, c), Color(0xFFE2C166), Icons.Rounded.TrendingUp, Modifier.weight(1f))
+                            HeroKpiPill("Остаток", masked(net, c), Color(0xFFD9B86C), Icons.Rounded.TrendingUp, Modifier.weight(1f))
                         }
                     }
                 }
@@ -219,18 +257,116 @@ internal fun Home(
 
         // 2. REVOLUT-STYLE CIRCULAR QUICK ACTIONS
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                CircularQuickAction("Расход", Icons.Rounded.ArrowDownward, MaterialTheme.colorScheme.error, onQuickExpense)
-                CircularQuickAction("Доход", Icons.Rounded.ArrowUpward, MaterialTheme.colorScheme.tertiary, onQuickIncome)
-                CircularQuickAction("Перевод", Icons.Rounded.SwapHoriz, MaterialTheme.colorScheme.secondary, onQuickTransfer)
-                CircularQuickAction("Счета", Icons.Rounded.CreditCard, MaterialTheme.colorScheme.primary) { onNavigate("Счета") }
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                CircularQuickAction("Расход", Icons.Rounded.ArrowDownward, MaterialTheme.colorScheme.error) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickExpense() }
+                CircularQuickAction("Доход", Icons.Rounded.ArrowUpward, MaterialTheme.colorScheme.tertiary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickIncome() }
+                CircularQuickAction("Перевод", Icons.Rounded.SwapHoriz, MaterialTheme.colorScheme.secondary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickTransfer() }
+                CircularQuickAction("Кэшбэк", Icons.Rounded.Percent, MaterialTheme.colorScheme.primary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNavigate("Кэшбэк") }
             }
         }
 
-        // 3. METAL ACCOUNTS DECK
+        // 3. SAFE-TO-SPEND CARD (NEW!)
+        item {
+            val dailyLimit = safeToSpendData.first
+            val spentToday = safeToSpendData.second
+            val daysLeft = safeToSpendData.third.first
+            val obligations = safeToSpendData.third.second
+            val todayLeft = (dailyLimit - spentToday).coerceAtLeast(0.0)
+            val todayRatio = if (dailyLimit > 0.0) (spentToday / dailyLimit).toFloat().coerceIn(0f, 1f) else if (spentToday > 0.0) 1f else 0f
+            val accent = if (spentToday <= dailyLimit) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+
+            VipCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = accent.copy(alpha = 0.35f)
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("ЛИМИТ НА СЕГОДНЯ • SAFE TO SPEND", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.0.sp)
+                            Text(
+                                masked(todayLeft, c),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = accent
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.14f)) {
+                            Text("$daysLeft дн. до конца", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent)
+                        }
+                    }
+                    VipAnimatedProgressBar(progress = todayRatio, color = accent, height = 8.dp)
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        Text("Потрачено сегодня: ${masked(spentToday, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Дневной бюджет: ${masked(dailyLimit, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (obligations > 0.0) {
+                        Text("Учтены обязательные платежи месяца: ${masked(obligations, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // 4. 1-TAP QUICK TEMPLATES (NEW!)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Column {
+                        Text("БЫСТРЫЕ ТРАТЫ В 1 КАСАНИЕ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.0.sp)
+                        Text("Нажмите — операция запишется сразу", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { showAddTemplateDialog = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("Шаблон", fontWeight = FontWeight.Bold)
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(displayedTemplates, key = { it.id }) { tpl ->
+                        val catObj = categories.firstOrNull { it.name == tpl.category }
+                        val isCustom = tpl.id > 0L
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onRunTemplate(tpl)
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
+                        ) {
+                            Row(
+                                Modifier.padding(start = 10.dp, end = if (isCustom) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                VipIconBadge(icon = catObj?.icon ?: "shopping_cart", colorHex = catObj?.color ?: "#D9B86C", size = 34.dp, cornerRadius = 11.dp)
+                                Column {
+                                    Text(tpl.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(
+                                        (if (tpl.income) "+" else "−") + money(tpl.amount, tpl.currency),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (tpl.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                if (isCustom) {
+                                    IconButton(
+                                        onClick = { onDeleteTemplate(tpl) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. METAL ACCOUNTS DECK
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 VipSectionHeader(
@@ -252,43 +388,32 @@ internal fun Home(
                         Card(
                             modifier = Modifier
                                 .width(224.dp)
-                                .clickable { pick(if (isSelected) null else a.name) },
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    pick(if (isSelected) null else a.name)
+                                },
                             shape = RoundedCornerShape(24.dp),
                             elevation = CardDefaults.cardElevation(6.dp),
                             colors = CardDefaults.cardColors(containerColor = Color(0xFF131722), contentColor = Color(0xFFF7F4EC)),
-                            border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) Color(0xFFE2C166) else cardAccent.copy(alpha = 0.42f))
+                            border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) Color(0xFFD9B86C) else cardAccent.copy(alpha = 0.45f))
                         ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1B2132))))
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(3.dp)
-                                        .background(Brush.horizontalGradient(listOf(cardAccent, cardAccent.copy(alpha = 0.15f))))
-                                )
+                            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1B2132))))) {
+                                Box(Modifier.fillMaxWidth().height(3.dp).background(Brush.horizontalGradient(listOf(cardAccent, cardAccent.copy(alpha = 0.15f)))))
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        // Crisp icon badge + metallic EMV chip
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Box(
                                                 Modifier
                                                     .size(38.dp)
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .background(cardAccent.copy(alpha = 0.28f))
+                                                    .background(cardAccent.copy(alpha = 0.30f))
                                                     .border(1.dp, cardAccent.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(vipIconVector(a.icon), contentDescription = null, tint = Color(0xFFF9F6EE), modifier = Modifier.size(21.dp))
                                             }
                                             Canvas(Modifier.size(width = 28.dp, height = 20.dp)) {
-                                                drawRoundRect(
-                                                    color = Color(0xFFE8C978).copy(alpha = 0.85f),
-                                                    cornerRadius = CornerRadius(6f, 6f),
-                                                    style = Stroke(width = 2.4f)
-                                                )
+                                                drawRoundRect(color = Color(0xFFE8C978).copy(alpha = 0.85f), cornerRadius = CornerRadius(6f, 6f), style = Stroke(width = 2.4f))
                                                 drawLine(Color(0xFFE8C978).copy(alpha = 0.60f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.6f)
                                                 drawLine(Color(0xFFE8C978).copy(alpha = 0.60f), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.6f)
                                             }
@@ -333,7 +458,7 @@ internal fun Home(
             }
         }
 
-        // 4. CASHFLOW & FINANCIAL PULSE
+        // 6. CASHFLOW & FINANCIAL PULSE
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -347,46 +472,26 @@ internal fun Home(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Финансовый пульс", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                            Text(status, style = MaterialTheme.typography.bodySmall, color = if (expenseRate <= 60.0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                            Text(status, style = MaterialTheme.typography.bodySmall, color = if (income > 0.0 && expenseRate <= 60.0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                         }
                         Text(masked(net, c), fontWeight = FontWeight.ExtraBold, color = if (net >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                     }
-                    val pulseProgress = when {
-                        income <= 0.0 && expense > 0.0 -> 1f
-                        else -> spendRate.toFloat()
-                    }
+                    val pulseProgress = if (income <= 0.0 && expense > 0.0) 1f else spendRate.toFloat()
                     VipAnimatedProgressBar(
                         progress = pulseProgress,
                         color = if (income > 0.0 && spendRate <= 0.75) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         height = 9.dp
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricCard("Расходы", "%.0f%%".format(expenseRate), if (expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                        MetricCard("Расходы", "%.0f%%".format(expenseRate), if (income > 0.0 && expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, Modifier.weight(1f))
                         MetricCard("Цели", goals.count { it.saved < it.target }.toString(), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
                         MetricCard("Долги", debts.count { it.paid < it.amount }.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                    }
-                    val next = reminders.filter { !it.done }.sortedBy { it.date }.firstOrNull()
-                    if (next != null) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                Text("${next.title} • ${next.date}", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            }
-                        }
                     }
                 }
             }
         }
 
-        // 5. RECENT OPERATIONS
+        // 7. RECENT OPERATIONS
         if (recentTx.isNotEmpty()) {
             item {
                 VipCard(modifier = Modifier.fillMaxWidth()) {
@@ -407,7 +512,7 @@ internal fun Home(
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 VipIconBadge(
                                     icon = if (isTransfer) "credit_card" else (catObj?.icon ?: "category"),
-                                    colorHex = if (isTransfer) "#5482B8" else (catObj?.color ?: "#C8A84E"),
+                                    colorHex = if (isTransfer) "#5482B8" else (catObj?.color ?: "#D9B86C"),
                                     size = 42.dp,
                                     cornerRadius = 13.dp
                                 )
@@ -436,7 +541,7 @@ internal fun Home(
             }
         }
 
-        // 6. BUDGETS SNAPSHOT
+        // 8. BUDGETS SNAPSHOT
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -486,8 +591,53 @@ internal fun Home(
             }
         }
 
-        // 7. VOICE INPUT
+        // 9. VOICE INPUT
         item { VoiceInputCard(accounts, categories, onVoiceTransaction) }
+    }
+
+    if (showAddTemplateDialog) {
+        var title by remember { mutableStateOf("") }
+        var amountText by remember { mutableStateOf("") }
+        var acc by remember { mutableStateOf(accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
+        var cat by remember { mutableStateOf(categories.firstOrNull { it.kind == "expense" }?.name ?: "Продукты") }
+        val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+        val accCurrency = accounts.firstOrNull { it.name == acc }?.currency ?: c
+
+        VipModalDialog(
+            title = "Новый быстрый шаблон",
+            subtitle = "Запись частой траты в одно касание",
+            iconVector = Icons.Rounded.Bolt,
+            onDismiss = { showAddTemplateDialog = false },
+            footer = {
+                TextButton(onClick = { showAddTemplateDialog = false }, modifier = Modifier.weight(1f)) { Text("Отмена") }
+                Button(
+                    onClick = {
+                        onAddTemplate(QuickTemplate(title = title.trim(), amount = amount, category = cat, accountName = acc, income = false, currency = accCurrency))
+                        showAddTemplateDialog = false
+                    },
+                    enabled = title.isNotBlank() && amount > 0.0 && acc.isNotBlank(),
+                    modifier = Modifier.weight(1.4f),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Создать", fontWeight = FontWeight.Bold) }
+            }
+        ) {
+            DialogGroup("Параметры шаблона") {
+                DialogField("Название", "Например: Кофе, Проезд, Обед", title, { title = it })
+                DialogField("Сумма ($accCurrency)", "", amountText, { amountText = it })
+            }
+            DialogGroup("Счёт списания") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(accounts) { a -> FilterChip(acc == a.name, { acc = a.name }, label = { Text(a.name) }) }
+                }
+            }
+            DialogGroup("Категория") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(categories.filter { it.kind == "expense" }) { z ->
+                        FilterChip(cat == z.name, { cat = z.name }, label = { Text(z.name) })
+                    }
+                }
+            }
+        }
     }
 }
 
