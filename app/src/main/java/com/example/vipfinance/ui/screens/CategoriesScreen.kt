@@ -252,12 +252,8 @@ internal fun Categories(
             accentColor = MaterialTheme.colorScheme.error,
             onDismiss = { pendingDelete = null },
             footer = {
-                TextButton(onClick = { pendingDelete = null }, modifier = Modifier.weight(1f)) { Text("Отмена") }
-                Button(
-                    onClick = { remove(cat); pendingDelete = null },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Удалить", fontWeight = FontWeight.Bold) }
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { pendingDelete = null }
+                ObsidianGoldButton("Удалить", danger = true, modifier = Modifier.weight(1.2f)) { remove(cat); pendingDelete = null }
             }
         ) {
             Text(

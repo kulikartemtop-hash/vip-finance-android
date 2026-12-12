@@ -257,16 +257,16 @@ internal fun CashbackScreen(
             iconVector = Icons.Rounded.Percent,
             onDismiss = { showAddDialog = false },
             footer = {
-                TextButton(onClick = { showAddDialog = false }, modifier = Modifier.weight(1f)) { Text("Отмена") }
-                Button(
-                    onClick = {
-                        onAddRule(CashbackRule(accountName = acc, category = cat, percent = pctVal))
-                        showAddDialog = false
-                    },
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { showAddDialog = false }
+                ObsidianGoldButton(
+                    text = "Сохранить",
+                    icon = Icons.Rounded.Check,
                     enabled = acc.isNotBlank() && cat.isNotBlank() && pctVal > 0.0 && pctVal <= 100.0,
-                    modifier = Modifier.weight(1.4f),
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(1.4f)
+                ) {
+                    onAddRule(CashbackRule(accountName = acc, category = cat, percent = pctVal))
+                    showAddDialog = false
+                }
             }
         ) {
             DialogGroup("Карта / счёт") {
@@ -275,16 +275,16 @@ internal fun CashbackScreen(
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(accounts) { a ->
-                            FilterChip(selected = acc == a.name, onClick = { acc = a.name }, label = { Text(a.name) })
+                            ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name })
                         }
                     }
                 }
             }
             DialogGroup("Категория") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item { FilterChip(selected = cat == "Все покупки", onClick = { cat = "Все покупки" }, label = { Text("Все покупки") }) }
+                    item { ObsidianChip("Все покупки", selected = cat == "Все покупки", onClick = { cat = "Все покупки" }) }
                     items(expenseCategories) { name ->
-                        FilterChip(selected = cat == name, onClick = { cat = name }, label = { Text(name) })
+                        ObsidianChip(name, selected = cat == name, onClick = { cat = name })
                     }
                 }
             }
@@ -292,7 +292,7 @@ internal fun CashbackScreen(
                 DialogField("Процент (%)", "Например: 1, 3, 5, 10", pctText, { pctText = it })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("1", "3", "5", "10", "15").forEach { preset ->
-                        AssistChip(onClick = { pctText = preset }, label = { Text("$preset%", fontWeight = FontWeight.Bold) })
+                        ObsidianChip("$preset%", selected = pctText == preset, modifier = Modifier.weight(1f), onClick = { pctText = preset })
                     }
                 }
             }

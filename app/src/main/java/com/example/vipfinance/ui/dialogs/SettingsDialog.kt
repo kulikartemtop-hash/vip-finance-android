@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,15 +16,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -32,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.vipfinance.core.*
+import com.example.vipfinance.ui.components.*
 import com.example.vipfinance.ui.theme.vipThemeCatalog
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -59,6 +65,7 @@ internal fun SettingsDialog(
     close: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var pinText by remember { mutableStateOf(currentPin) }
@@ -82,204 +89,230 @@ internal fun SettingsDialog(
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        ObsidianDialogSurface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 790.dp),
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 14.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+                .heightIn(max = 810.dp),
+            accentGlow = ObsidianTokens.Gold
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color(0xFF11141E),
-                                        Color(0xFF1A1F2E),
-                                        Color(0xFF231F18)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 22.dp, vertical = 20.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("VIP FINANCE • STUDIO", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.80f), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                                Text("Настройки", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                                Text("Темы, фоны, приватность и резервные копии", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f))
-                            }
-                            Surface(
-                                modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = close),
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.18f)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) { Text("✕", color = Color.White, fontWeight = FontWeight.Bold) }
-                            }
-                        }
-                    }
-                }
+            Column(Modifier.fillMaxWidth()) {
+                ObsidianDialogHeader(
+                    badge = "VIP STUDIO",
+                    title = "Настройки",
+                    subtitle = "Темы, фоны, приватность и резервные копии",
+                    icon = Icons.Rounded.Tune,
+                    onClose = close
+                )
+                HorizontalDivider(color = ObsidianTokens.Gold.copy(alpha = 0.22f))
 
-                // VISUAL LUXURY THEME GALLERY
-                item {
-                    SettingsSection("Цветовой стиль", "Выберите премиальную палитру оформления") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(vipThemeCatalog) { meta ->
-                                val active = style == meta.key
-                                Surface(
-                                    modifier = Modifier
-                                        .width(136.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable { save(c, auto, theme, meta.key, bgStyle, hideBalances, menu) },
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = meta.swatchBg,
-                                    border = BorderStroke(if (active) 2.5.dp else 1.dp, if (active) meta.swatchPrimary else Color.White.copy(alpha = 0.16f))
-                                ) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Box(Modifier.size(16.dp).clip(CircleShape).background(meta.swatchPrimary))
-                                                Box(Modifier.size(16.dp).clip(CircleShape).background(meta.swatchSecondary))
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // 1. THEME GALLERY & BRIGHTNESS
+                    item {
+                        SettingsSection("Цветовой стиль", "Выберите премиальную палитру оформления") {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(vipThemeCatalog) { meta ->
+                                    val active = style == meta.key
+                                    Surface(
+                                        modifier = Modifier
+                                            .width(138.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                save(c, auto, theme, meta.key, bgStyle, hideBalances, menu)
+                                            },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = meta.swatchBg,
+                                        border = BorderStroke(
+                                            width = if (active) 2.dp else 1.dp,
+                                            color = if (active) meta.swatchPrimary else Color.White.copy(alpha = 0.14f)
+                                        )
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(meta.swatchPrimary))
+                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(meta.swatchSecondary))
+                                                }
+                                                if (active) {
+                                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = meta.swatchPrimary, modifier = Modifier.size(18.dp))
+                                                }
                                             }
-                                            if (active) Text("✓", color = meta.swatchPrimary, fontWeight = FontWeight.ExtraBold)
+                                            Text(meta.title, color = ObsidianTokens.WarmWhite, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                            Text(meta.subtitle, color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
-                                        Text(meta.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                        Text(meta.subtitle, color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(2.dp))
+                            Text("РЕЖИМ ЯРКОСТИ", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = ObsidianTokens.FieldBg,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(
+                                        Triple("system", "Авто", Icons.Rounded.Contrast),
+                                        Triple("light", "Светлая", Icons.Rounded.LightMode),
+                                        Triple("dark", "Тёмная", Icons.Rounded.DarkMode)
+                                    ).forEach { (key, label, icon) ->
+                                        val active = theme == key
+                                        val segBg by animateColorAsState(if (active) ObsidianTokens.Gold.copy(alpha = 0.22f) else Color.Transparent, label = "thSegBg")
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(segBg)
+                                                .border(1.dp, if (active) ObsidianTokens.Gold.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(11.dp))
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    save(c, auto, key, style, bgStyle, hideBalances, menu)
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(icon, contentDescription = null, tint = if (active) ObsidianTokens.Gold else ObsidianTokens.MutedBeige, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(label, color = if (active) ObsidianTokens.WarmWhite else ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium)
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        Spacer(Modifier.height(4.dp))
-                        Text("Режим яркости", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("system" to "Авто", "light" to "Светлая", "dark" to "Тёмная").forEach { (key, label) ->
-                                FilterChip(
-                                    selected = theme == key,
-                                    onClick = { save(c, auto, key, style, bgStyle, hideBalances, menu) },
-                                    label = { Text(label) },
-                                    modifier = Modifier.weight(1f)
-                                )
+                    // 2. AMBIENT BACKGROUND
+                    item {
+                        SettingsSection("Фон приложения", "Атмосферное свечение и текстура экрана") {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(backgroundStyles) { (key, label) ->
+                                    ObsidianChip(
+                                        label = label,
+                                        selected = bgStyle == key,
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            save(c, auto, theme, style, key, hideBalances, menu)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                // AMBIENT BACKGROUND SELECTOR
-                item {
-                    SettingsSection("Фон приложения", "Атмосферное свечение и текстура экрана") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(backgroundStyles) { (key, label) ->
-                                FilterChip(
-                                    selected = bgStyle == key,
-                                    onClick = { save(c, auto, theme, style, key, hideBalances, menu) },
-                                    label = { Text(label, fontWeight = FontWeight.SemiBold) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    SettingsToggleRow(
-                        title = "Режим приватности (👁)",
-                        subtitle = "Скрывать суммы капитала на главном экране",
-                        checked = hideBalances,
-                        onCheckedChange = { save(c, auto, theme, style, bgStyle, it, menu) }
-                    )
-                }
-
-                item {
-                    SettingsSection("Основная валюта", "Валюта общего капитала и аналитики") {
-                        SettingsChoiceDropdown(
-                            label = "Валюта",
-                            value = currencyLabel(c),
-                            options = currencies.map { it to currencyLabel(it) },
-                            onSelected = { save(it, auto, theme, style, bgStyle, hideBalances, menu) }
-                        )
-                    }
-                }
-
-                item {
-                    SettingsToggleRow(
-                        title = "Автоконвертация",
-                        subtitle = "Пересчитывать счета и операции по актуальному курсу",
-                        checked = auto,
-                        onCheckedChange = { save(c, it, theme, style, bgStyle, hideBalances, menu) }
-                    )
-                }
-
-                item {
-                    SettingsToggleRow(
-                        title = "Импорт банковских SMS",
-                        subtitle = "Добавлять операцию при однозначной сумме и подходящем счёте",
-                        checked = smsImportEnabled,
-                        onCheckedChange = { enabled ->
-                            if (!enabled) {
-                                smsImportEnabled = false
-                                context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", false).apply()
-                            } else {
-                                smsPermissionLauncher.launch(android.Manifest.permission.RECEIVE_SMS)
-                            }
-                        }
-                    )
-                }
-
-                if (biometricAvailable) {
+                    // 3. PRIVACY & CURRENCY
                     item {
                         SettingsToggleRow(
-                            title = "Вход по отпечатку / Face ID",
-                            subtitle = "Быстрая разблокировка при установленном PIN-коде",
-                            checked = biometricEnabled,
-                            onCheckedChange = onToggleBiometric
+                            icon = Icons.Rounded.VisibilityOff,
+                            title = "Режим приватности",
+                            subtitle = "Скрывать суммы капитала на главном экране и виджете",
+                            checked = hideBalances,
+                            onCheckedChange = { save(c, auto, theme, style, bgStyle, it, menu) }
                         )
                     }
-                }
 
-                item {
-                    SettingsSection("Безопасность", "Защитите доступ в приложение PIN-кодом") {
-                        OutlinedTextField(
-                            value = pinText,
-                            onValueChange = { pinText = it.filter(Char::isDigit).take(6); pinSavedNotice = false },
-                            label = { Text("PIN-код (4–6 цифр)") },
-                            visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                TextButton(onClick = { pinVisible = !pinVisible }) {
-                                    Text(if (pinVisible) "Скрыть" else "Показать")
+                    item {
+                        SettingsSection("Основная валюта", "Валюта общего капитала и аналитики") {
+                            SettingsChoiceDropdown(
+                                label = "Валюта учёта",
+                                value = currencyLabel(c),
+                                options = currencies.map { it to currencyLabel(it) },
+                                onSelected = { save(it, auto, theme, style, bgStyle, hideBalances, menu) }
+                            )
+                        }
+                    }
+
+                    item {
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.CurrencyExchange,
+                            title = "Автоконвертация",
+                            subtitle = "Пересчитывать счета и операции по актуальному курсу",
+                            checked = auto,
+                            onCheckedChange = { save(c, it, theme, style, bgStyle, hideBalances, menu) }
+                        )
+                    }
+
+                    item {
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Sms,
+                            title = "Импорт банковских SMS",
+                            subtitle = "Автоматически добавлять операции из SMS-уведомлений",
+                            checked = smsImportEnabled,
+                            onCheckedChange = { enabled ->
+                                if (!enabled) {
+                                    smsImportEnabled = false
+                                    context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", false).apply()
+                                } else {
+                                    smsPermissionLauncher.launch(android.Manifest.permission.RECEIVE_SMS)
                                 }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            }
                         )
-                        if (pinSavedNotice) {
-                            Text("PIN-код обновлён ✓", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                        }
-                        Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
-                            TextButton(onClick = { pinText = ""; savePin(""); pinSavedNotice = true }) { Text("Отключить") }
-                            Button(
-                                onClick = { savePin(pinText); pinSavedNotice = true },
-                                enabled = pinText.length >= 4,
-                                shape = RoundedCornerShape(14.dp)
-                            ) { Text("Сохранить PIN") }
+                    }
+
+                    // 4. SECURITY
+                    if (biometricAvailable) {
+                        item {
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.Fingerprint,
+                                title = "Вход по отпечатку / Face ID",
+                                subtitle = "Быстрая разблокировка при установленном PIN-коде",
+                                checked = biometricEnabled,
+                                onCheckedChange = onToggleBiometric
+                            )
                         }
                     }
-                }
 
-                item {
-                    SettingsSection("Резервная копия", "Экспорт и восстановление всех данных в JSON") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
+                    item {
+                        SettingsSection("Защита PIN-кодом", "Установите 4–6 цифр для защиты входа") {
+                            ObsidianTextField(
+                                value = pinText,
+                                onValueChange = { pinText = it.filter(Char::isDigit).take(6); pinSavedNotice = false },
+                                label = "PIN-код (4–6 цифр)",
+                                visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { pinVisible = !pinVisible }) {
+                                        Icon(
+                                            imageVector = if (pinVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = null,
+                                            tint = ObsidianTokens.Gold
+                                        )
+                                    }
+                                }
+                            )
+                            if (pinSavedNotice) {
+                                Text("PIN-код обновлён ✓", color = ObsidianTokens.Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ObsidianGlassButton("Отключить", modifier = Modifier.weight(1f)) {
+                                    pinText = ""; savePin(""); pinSavedNotice = true
+                                }
+                                ObsidianGoldButton(
+                                    text = "Сохранить PIN",
+                                    icon = Icons.Rounded.Lock,
+                                    enabled = pinText.length >= 4,
+                                    modifier = Modifier.weight(1.25f)
+                                ) {
+                                    savePin(pinText); pinSavedNotice = true
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. BACKUP
+                    item {
+                        SettingsSection("Резервная копия", "Экспорт и восстановление всех данных в JSON") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ObsidianGoldButton(
+                                    text = "Экспорт",
+                                    icon = Icons.Rounded.UploadFile,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     context.startActivity(
                                         Intent.createChooser(
                                             Intent(Intent.ACTION_SEND).apply {
@@ -289,168 +322,158 @@ internal fun SettingsDialog(
                                             "Сохранить резервную копию"
                                         )
                                     )
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            ) { Text("Экспорт", fontWeight = FontWeight.Bold) }
-                            OutlinedButton(
-                                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            ) { Text("Импорт", fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                }
-
-                item {
-                    SettingsSection("Разделы меню", if (menuExpanded) "Перетащите или настройте порядок" else "Настройте видимость разделов") {
-                        OutlinedButton(
-                            onClick = { menuExpanded = !menuExpanded },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text(if (menuExpanded) "Скрыть разделы" else "Настроить разделы")
-                        }
-                        if (menuExpanded) {
-                            (menu + pages.filter { it !in menu }).forEach { pageName ->
-                                val visibleInMenu = pageName in menu
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${pageIcon(pageName)}  $pageName", fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            if (visibleInMenu) "Позиция ${menu.indexOf(pageName) + 1}" else "Скрыт",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (visibleInMenu) {
-                                        var dragDistance by remember(pageName) { mutableFloatStateOf(0f) }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .pointerInput(pageName, menu) {
-                                                    detectDragGesturesAfterLongPress(
-                                                        onDragEnd = {
-                                                            val step = 48.dp.toPx()
-                                                            val moves = (dragDistance / step).toInt()
-                                                            if (moves != 0) {
-                                                                val updated = menu.toMutableList()
-                                                                val from = updated.indexOf(pageName)
-                                                                if (from >= 0) {
-                                                                    val to = (from + moves).coerceIn(0, updated.lastIndex)
-                                                                    if (from != to) {
-                                                                        val moving = updated.removeAt(from)
-                                                                        updated.add(to, moving)
-                                                                        save(c, auto, theme, style, bgStyle, hideBalances, updated)
-                                                                    }
-                                                                }
-                                                            }
-                                                            dragDistance = 0f
-                                                        },
-                                                        onDragCancel = { dragDistance = 0f }
-                                                    ) { change, dragAmount ->
-                                                        change.consume()
-                                                        dragDistance += dragAmount.y
-                                                    }
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) { Text("⋮⋮", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-                                        IconButton(
-                                            enabled = menu.indexOf(pageName) > 0,
-                                            onClick = {
-                                                val updated = menu.toMutableList()
-                                                val i = updated.indexOf(pageName)
-                                                if (i > 0) {
-                                                    val previous = updated[i - 1]
-                                                    updated[i - 1] = updated[i]
-                                                    updated[i] = previous
-                                                    save(c, auto, theme, style, bgStyle, hideBalances, updated)
-                                                }
-                                            }
-                                        ) { Text("↑", fontWeight = FontWeight.Bold) }
-                                        IconButton(
-                                            enabled = menu.indexOf(pageName) < menu.lastIndex,
-                                            onClick = {
-                                                val updated = menu.toMutableList()
-                                                val i = updated.indexOf(pageName)
-                                                if (i >= 0 && i < updated.lastIndex) {
-                                                    val next = updated[i + 1]
-                                                    updated[i + 1] = updated[i]
-                                                    updated[i] = next
-                                                    save(c, auto, theme, style, bgStyle, hideBalances, updated)
-                                                }
-                                            }
-                                        ) { Text("↓", fontWeight = FontWeight.Bold) }
-                                    }
-                                    Switch(
-                                        checked = visibleInMenu,
-                                        onCheckedChange = { enabled ->
-                                            val updated = menu.toMutableList()
-                                            if (enabled && pageName !in updated) {
-                                                val defaultIndex = pages.indexOf(pageName)
-                                                updated.add(defaultIndex.coerceAtMost(updated.size), pageName)
-                                            }
-                                            if (!enabled) updated.remove(pageName)
-                                            save(c, auto, theme, style, bgStyle, hideBalances, updated)
-                                        }
-                                    )
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.10f))
+                                ObsidianGlassButton(
+                                    text = "Импорт",
+                                    icon = Icons.Rounded.Download,
+                                    accent = ObsidianTokens.Gold,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    importLauncher.launch(arrayOf("application/json", "text/plain"))
+                                }
                             }
                         }
                     }
-                }
 
-                item {
-                    SettingsSection("Опасная зона", "Полный сброс всех данных приложения") {
-                        OutlinedButton(
-                            onClick = { confirmReset = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
-                        ) { Text("Сбросить все данные", fontWeight = FontWeight.Bold) }
-                    }
-                }
-
-                if (time > 0) {
+                    // 6. MENU ORDER
                     item {
-                        Text(
-                            "Курсы обновлены: " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(time)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 22.dp)
-                        )
+                        SettingsSection("Разделы меню", if (menuExpanded) "Настройте видимость и порядок" else "Управляйте списком разделов") {
+                            ObsidianGlassButton(
+                                text = if (menuExpanded) "Скрыть разделы" else "Настроить разделы",
+                                icon = if (menuExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { menuExpanded = !menuExpanded }
+
+                            if (menuExpanded) {
+                                (menu + pages.filter { it !in menu }).forEach { pageName ->
+                                    val visibleInMenu = pageName in menu
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(pageIconVector(pageName), contentDescription = null, tint = ObsidianTokens.Gold, modifier = Modifier.size(19.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(pageName, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.WarmWhite)
+                                            Text(
+                                                if (visibleInMenu) "Позиция ${menu.indexOf(pageName) + 1}" else "Скрыт",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ObsidianTokens.MutedBeige
+                                            )
+                                        }
+                                        if (visibleInMenu) {
+                                            var dragDistance by remember(pageName) { mutableFloatStateOf(0f) }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .pointerInput(pageName, menu) {
+                                                        detectDragGesturesAfterLongPress(
+                                                            onDragEnd = {
+                                                                val step = 48.dp.toPx()
+                                                                val moves = (dragDistance / step).toInt()
+                                                                if (moves != 0) {
+                                                                    val updated = menu.toMutableList()
+                                                                    val from = updated.indexOf(pageName)
+                                                                    if (from >= 0) {
+                                                                        val to = (from + moves).coerceIn(0, updated.lastIndex)
+                                                                        if (from != to) {
+                                                                            val moving = updated.removeAt(from)
+                                                                            updated.add(to, moving)
+                                                                            save(c, auto, theme, style, bgStyle, hideBalances, updated)
+                                                                        }
+                                                                    }
+                                                                }
+                                                                dragDistance = 0f
+                                                            },
+                                                            onDragCancel = { dragDistance = 0f }
+                                                        ) { change, dragAmount ->
+                                                            change.consume()
+                                                            dragDistance += dragAmount.y
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) { Icon(Icons.Rounded.DragIndicator, contentDescription = null, tint = ObsidianTokens.Gold, modifier = Modifier.size(18.dp)) }
+                                        }
+                                        Switch(
+                                            checked = visibleInMenu,
+                                            onCheckedChange = { enabled ->
+                                                val updated = menu.toMutableList()
+                                                if (enabled && pageName !in updated) {
+                                                    val defaultIndex = pages.indexOf(pageName)
+                                                    updated.add(defaultIndex.coerceAtMost(updated.size), pageName)
+                                                }
+                                                if (!enabled) updated.remove(pageName)
+                                                save(c, auto, theme, style, bgStyle, hideBalances, updated)
+                                            },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = Color(0xFF1A1304),
+                                                checkedTrackColor = ObsidianTokens.Gold,
+                                                uncheckedThumbColor = ObsidianTokens.MutedBeige,
+                                                uncheckedTrackColor = ObsidianTokens.FieldBg
+                                            )
+                                        )
+                                    }
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                                }
+                            }
+                        }
+                    }
+
+                    // 7. DANGER ZONE
+                    item {
+                        SettingsSection("Опасная зона", "Полный сброс всех записей и настроек") {
+                            ObsidianGlassButton(
+                                text = "Сбросить все данные",
+                                icon = Icons.Rounded.DeleteForever,
+                                accent = ObsidianTokens.Coral,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { confirmReset = true }
+                        }
+                    }
+
+                    if (time > 0) {
+                        item {
+                            Text(
+                                "Курсы обновлены: " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(time)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianTokens.MutedBeige,
+                                modifier = Modifier.padding(horizontal = 22.dp)
+                            )
+                        }
                     }
                 }
 
-                item {
-                    Button(
-                        onClick = close,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                        shape = RoundedCornerShape(16.dp)
-                    ) { Text("Готово", fontWeight = FontWeight.Bold) }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    ObsidianGoldButton("Готово", icon = Icons.Rounded.Check, modifier = Modifier.fillMaxWidth(), onClick = close)
                 }
             }
         }
     }
 
     if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text("Сбросить все данные?") },
-            text = { Text("Будут удалены счета, операции, категории, бюджеты, долги, цели, напоминания, PIN-код и настройки. Это действие нельзя отменить.") },
-            confirmButton = {
-                TextButton(onClick = { confirmReset = false; resetData() }) {
-                    Text("Сбросить", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+        VipModalDialog(
+            title = "Сбросить все данные?",
+            subtitle = "Это действие необратимо",
+            badge = "ВНИМАНИЕ",
+            iconVector = Icons.Rounded.WarningAmber,
+            accentColor = MaterialTheme.colorScheme.error,
+            onDismiss = { confirmReset = false },
+            footer = {
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { confirmReset = false }
+                ObsidianGoldButton("Сбросить", icon = Icons.Rounded.DeleteForever, danger = true, modifier = Modifier.weight(1.2f)) {
+                    confirmReset = false
+                    resetData()
                 }
-            },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Отмена") } }
-        )
+            }
+        ) {
+            Text(
+                "Будут удалены счета, операции, категории, бюджеты, долги, цели, напоминания, кэшбэк, PIN-код и настройки. Перед сбросом сохраните резервную копию.",
+                modifier = Modifier.padding(horizontal = 20.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = ObsidianTokens.MutedBeige
+            )
+        }
     }
 }
 
@@ -463,23 +486,38 @@ private fun SettingsChoiceDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige, fontWeight = FontWeight.SemiBold)
         Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth(),
+            Surface(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable { expanded = true },
                 shape = RoundedCornerShape(15.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                color = ObsidianTokens.FieldBg,
+                contentColor = ObsidianTokens.WarmWhite,
+                border = BorderStroke(1.dp, ObsidianTokens.Gold.copy(alpha = 0.35f))
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(value, fontWeight = FontWeight.SemiBold)
-                    Text(if (expanded) "⌃" else "⌄")
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(value, fontWeight = FontWeight.Bold, color = ObsidianTokens.WarmWhite)
+                    Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ObsidianTokens.Gold)
                 }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.fillMaxWidth(0.82f)) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.fillMaxWidth(0.78f).background(ObsidianTokens.SurfaceInner)
+            ) {
                 options.forEach { (key, title) ->
                     DropdownMenuItem(
-                        text = { Text(title, fontWeight = if (title == value) FontWeight.Bold else FontWeight.Normal) },
+                        text = {
+                            Text(
+                                title,
+                                color = if (title == value) ObsidianTokens.Gold else ObsidianTokens.WarmWhite,
+                                fontWeight = if (title == value) FontWeight.ExtraBold else FontWeight.Normal
+                            )
+                        },
                         onClick = { onSelected(key); expanded = false }
                     )
                 }
@@ -491,14 +529,16 @@ private fun SettingsChoiceDropdown(
 @Composable
 private fun SettingsSection(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+            shape = RoundedCornerShape(20.dp),
+            color = ObsidianTokens.SurfaceInner,
+            contentColor = ObsidianTokens.WarmWhite,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
         }
@@ -506,24 +546,49 @@ private fun SettingsSection(title: String, subtitle: String, content: @Composabl
 }
 
 @Composable
-private fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+        color = ObsidianTokens.SurfaceInner,
+        contentColor = ObsidianTokens.WarmWhite,
+        border = BorderStroke(1.dp, if (checked) ObsidianTokens.Gold.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.10f))
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (checked) ObsidianTokens.Gold.copy(alpha = 0.18f) else ObsidianTokens.FieldBg)
+                    .border(1.dp, if (checked) ObsidianTokens.Gold.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = if (checked) ObsidianTokens.Gold else ObsidianTokens.MutedBeige, modifier = Modifier.size(20.dp))
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, color = ObsidianTokens.WarmWhite)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color(0xFF1A1304),
+                    checkedTrackColor = ObsidianTokens.Gold,
+                    uncheckedThumbColor = ObsidianTokens.MutedBeige,
+                    uncheckedTrackColor = ObsidianTokens.FieldBg
+                )
+            )
         }
     }
 }

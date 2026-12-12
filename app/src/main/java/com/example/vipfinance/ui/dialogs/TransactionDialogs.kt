@@ -3,23 +3,25 @@ package com.example.vipfinance.ui.dialogs
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.vipfinance.*
@@ -38,6 +40,7 @@ internal fun TransactionDialog(
     close: () -> Unit,
     save: (Transaction) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     var n by remember { mutableStateOf(source?.title ?: "") }
     var a by remember { mutableStateOf(source?.amount?.takeIf { it > 0.0 }?.toString() ?: "") }
     var type by remember { mutableStateOf(source?.operationType ?: if (defaultIncome) "income" else "expense") }
@@ -61,117 +64,189 @@ internal fun TransactionDialog(
     val parsed = parsedDate ?: System.currentTimeMillis()
     val other = accounts.filter { it.name != acc }
     val availableCategories = categories.filter { it.kind == if (type == "income") "income" else "expense" }
-    val title = if (type == "transfer") "Новый перевод" else if (type == "income") "Новый доход" else "Новый расход"
-    val amountPreview = v?.let { money(it, cc) } ?: "0,00 $cc"
 
-    val headerAccent by animateColorAsState(
+    val badge = when (type) {
+        "income" -> "VIP INCOME"
+        "transfer" -> "VIP TRANSFER"
+        else -> "VIP EXPENSE"
+    }
+    val title = when (type) {
+        "income" -> "Новый доход"
+        "transfer" -> "Новый перевод"
+        else -> "Новый расход"
+    }
+    val subtitle = when (type) {
+        "income" -> "Поступление сразу обновит баланс счёта"
+        "transfer" -> "Мгновенное перемещение между счетами"
+        else -> "Расход с учётом категории и лимита"
+    }
+    val headerIcon = when (type) {
+        "income" -> Icons.Rounded.ArrowUpward
+        "transfer" -> Icons.Rounded.SwapHoriz
+        else -> Icons.Rounded.ArrowDownward
+    }
+    val typeAccent by animateColorAsState(
         targetValue = when (type) {
-            "income" -> Color(0xFF00897B)
-            "transfer" -> Color(0xFF2979FF)
-            else -> Color(0xFFC62828)
+            "income" -> ObsidianTokens.Mint
+            "transfer" -> ObsidianTokens.Sapphire
+            else -> ObsidianTokens.Coral
         },
-        label = "txHeaderColor"
+        label = "txAccent"
     )
+    val amountPreview = money(v ?: 0.0, cc)
 
     Dialog(
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 800.dp),
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 14.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+        ObsidianDialogSurface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 810.dp),
+            accentGlow = typeAccent
         ) {
             Column(Modifier.fillMaxWidth()) {
-                // Animated Hero Header
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1C2131), headerAccent.copy(alpha = 0.55f))),
-                            RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-                        )
-                        .padding(horizontal = 22.dp, vertical = 18.dp)
+                ObsidianDialogHeader(
+                    badge = badge,
+                    title = title,
+                    subtitle = subtitle,
+                    icon = headerIcon,
+                    accent = typeAccent,
+                    onClose = close
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = ObsidianTokens.FieldBg,
+                        border = BorderStroke(1.dp, typeAccent.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                (if (type == "income") "+ " else if (type == "transfer") "⇄ " else "− ") + amountPreview,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ObsidianTokens.WarmWhite
+                            )
                             Surface(
-                                modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = close),
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.18f)
+                                shape = RoundedCornerShape(10.dp),
+                                color = typeAccent.copy(alpha = 0.16f)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text("✕", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
+                                Text(
+                                    cc,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = typeAccent
+                                )
                             }
                         }
-                        Text(
-                            when (type) {
-                                "income" -> "Поступление сразу обновит баланс счёта"
-                                "transfer" -> "Мгновенный перевод между счетами"
-                                else -> "Расход с учётом категории и бюджета"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.82f)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(amountPreview, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     }
                 }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                     contentPadding = PaddingValues(vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Segmented Type Switcher
                     item {
                         DialogGroup("Тип операции") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                listOf("expense" to "↘ Расход", "income" to "↗ Доход", "transfer" to "⇄ Перевод").forEach { (vType, label) ->
-                                    FilterChip(
-                                        selected = type == vType,
-                                        onClick = {
-                                            type = vType
-                                            if (vType != "transfer" && categories.none { it.name == cat && it.kind == vType }) {
-                                                cat = categories.firstOrNull { it.kind == vType }?.name.orEmpty()
-                                            }
-                                        },
-                                        label = { Text(label, fontWeight = FontWeight.SemiBold) },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(15.dp),
+                                color = ObsidianTokens.FieldBg,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(
+                                        Triple("expense", "Расход", ObsidianTokens.Coral),
+                                        Triple("income", "Доход", ObsidianTokens.Mint),
+                                        Triple("transfer", "Перевод", ObsidianTokens.Sapphire)
+                                    ).forEach { (vType, label, col) ->
+                                        val active = type == vType
+                                        val segBg by animateColorAsState(if (active) col.copy(alpha = 0.22f) else Color.Transparent, label = "segBg")
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(segBg)
+                                                .border(1.dp, if (active) col.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    type = vType
+                                                    if (vType != "transfer" && categories.none { it.name == cat && it.kind == vType }) {
+                                                        cat = categories.firstOrNull { it.kind == vType }?.name.orEmpty()
+                                                    }
+                                                }
+                                                .padding(vertical = 9.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                label,
+                                                color = if (active) ObsidianTokens.WarmWhite else ObsidianTokens.MutedBeige,
+                                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
+                    // Amount & Description
                     item {
                         DialogGroup("Сумма и описание") {
-                            DialogField("Сумма ($cc)", "", a, { a = it })
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(listOf(100, 500, 1000, 5000)) { delta ->
-                                    AssistChip(
+                            ObsidianTextField(
+                                value = a,
+                                onValueChange = { a = it },
+                                label = "Сумма ($cc)",
+                                placeholder = "0,00"
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(100, 500, 1000, 5000).forEach { delta ->
+                                    ObsidianChip(
+                                        label = "+$delta",
+                                        selected = false,
+                                        accent = ObsidianTokens.Gold,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             val cur = a.replace(',', '.').toDoubleOrNull() ?: 0.0
                                             val next = cur + delta
                                             a = if (next % 1.0 == 0.0) next.toLong().toString() else "%.2f".format(Locale.US, next)
-                                        },
-                                        label = { Text("+$delta", fontWeight = FontWeight.Bold) }
+                                        }
                                     )
                                 }
                             }
-                            DialogField("Описание", "Например: Кофе, Бензин, Зарплата", n, { n = it })
+                            ObsidianTextField(
+                                value = n,
+                                onValueChange = { n = it },
+                                label = "Описание",
+                                placeholder = "Кофе, Бензин, Зарплата"
+                            )
                         }
                     }
 
+                    // Account Selector (Vector Icons, ZERO Emojis!)
                     item {
                         DialogGroup("Счёт / карта") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(accounts) { x ->
-                                    FilterChip(selected = acc == x.name, onClick = { acc = x.name }, label = { Text("${iconText(x.icon)} ${x.name}") })
+                                    ObsidianChip(
+                                        label = x.name,
+                                        selected = acc == x.name,
+                                        icon = vipIconVector(x.icon),
+                                        accent = ObsidianTokens.Gold,
+                                        onClick = { acc = x.name }
+                                    )
                                 }
                             }
                         }
@@ -182,7 +257,13 @@ internal fun TransactionDialog(
                             DialogGroup("Куда перевести") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(other) { x ->
-                                        FilterChip(selected = toAcc == x.name, onClick = { toAcc = x.name }, label = { Text("${iconText(x.icon)} ${x.name}") })
+                                        ObsidianChip(
+                                            label = x.name,
+                                            selected = toAcc == x.name,
+                                            icon = vipIconVector(x.icon),
+                                            accent = ObsidianTokens.Sapphire,
+                                            onClick = { toAcc = x.name }
+                                        )
                                     }
                                 }
                             }
@@ -192,58 +273,68 @@ internal fun TransactionDialog(
                             DialogGroup("Категория") {
                                 val selectedCategory = availableCategories.firstOrNull { it.name == cat }
                                 if (selectedCategory != null) {
+                                    val softCol = softLuxuryColor(selectedCategory.color)
                                     Surface(
-                                        modifier = Modifier.fillMaxWidth().clickable { categoryPickerOpen = true },
+                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { categoryPickerOpen = true },
                                         shape = RoundedCornerShape(16.dp),
-                                        color = softLuxuryColor(selectedCategory.color).copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, softLuxuryColor(selectedCategory.color).copy(alpha = 0.45f))
+                                        color = ObsidianTokens.FieldBg,
+                                        border = BorderStroke(1.dp, softCol.copy(alpha = 0.50f))
                                     ) {
                                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                             VipIconBadge(selectedCategory.icon, selectedCategory.color, size = 42.dp, cornerRadius = 13.dp)
-                                            Spacer(Modifier.width(10.dp))
+                                            Spacer(Modifier.width(12.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text("Выбрана категория", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(selectedCategory.name, fontWeight = FontWeight.Bold)
+                                                Text("Выбрана категория", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
+                                                Text(selectedCategory.name, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.WarmWhite)
                                             }
-                                            Text("Изменить ›", style = MaterialTheme.typography.labelMedium, color = softLuxuryColor(selectedCategory.color), fontWeight = FontWeight.Bold)
+                                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = ObsidianTokens.Gold)
                                         }
                                     }
                                 } else {
-                                    Button(onClick = { categoryPickerOpen = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                                        Text("⌕ Выбрать категорию (${availableCategories.size})")
-                                    }
+                                    ObsidianGlassButton(
+                                        text = "Выбрать категорию (${availableCategories.size})",
+                                        icon = Icons.Rounded.Category,
+                                        accent = ObsidianTokens.Gold,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { categoryPickerOpen = true }
+                                    )
                                 }
-                                DialogField("Или введите свою", "", cat, { cat = it })
+                                ObsidianTextField(value = cat, onValueChange = { cat = it }, label = "Или введите свою категорию")
                             }
                         }
                     }
 
                     item {
                         DialogGroup("Дополнительно") {
-                            DialogField("Комментарий", "Необязательно", note, { note = it }, minLines = 2)
-                            DialogField("Теги", "Через запятую: Авто, Дом, Работа", tags, { tags = it })
-                            DialogField("Дата и время", "Формат: дд.мм.гггг чч:мм", dateText, { dateText = it })
-                            if (parsedDate == null) Text("Укажите дату в формате дд.мм.гггг чч:мм", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            ObsidianTextField(value = note, onValueChange = { note = it }, label = "Комментарий", placeholder = "Необязательно", minLines = 2)
+                            ObsidianTextField(value = tags, onValueChange = { tags = it }, label = "Теги", placeholder = "Авто, Дом, Работа")
+                            ObsidianTextField(value = dateText, onValueChange = { dateText = it }, label = "Дата и время", supporting = "Формат: дд.мм.гггг чч:мм")
+                            if (parsedDate == null) {
+                                Text("Укажите дату в формате дд.мм.гггг чч:мм", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
+                            }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(listOf("Не повторять", "Ежедневно", "Еженедельно", "Ежемесячно", "Ежегодно")) { x ->
-                                    FilterChip(selected = rep == x, onClick = { rep = x }, label = { Text(x) })
+                                    ObsidianChip(label = x, selected = rep == x, onClick = { rep = x })
                                 }
                             }
                         }
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = close, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                        Text("Отмена", fontWeight = FontWeight.Bold)
-                    }
-                    Button(
+                    ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+                    ObsidianGoldButton(
+                        text = "Сохранить",
+                        icon = Icons.Rounded.Check,
+                        enabled = n.isNotBlank() && v != null && v > 0 && acc.isNotBlank() && parsedDate != null && (type != "transfer" || toAcc.isNotBlank()),
+                        modifier = Modifier.weight(1.4f),
                         onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             save(
                                 Transaction(
                                     id = source?.id ?: System.currentTimeMillis(),
@@ -262,11 +353,8 @@ internal fun TransactionDialog(
                                     transferTargetAmount = if (source?.operationType == "transfer" && type == "transfer" && source.amount == (v ?: 0.0) && source.accountName == acc && source.toAccountName == toAcc) source.transferTargetAmount else null
                                 )
                             )
-                        },
-                        enabled = n.isNotBlank() && v != null && v > 0 && acc.isNotBlank() && parsedDate != null && (type != "transfer" || toAcc.isNotBlank()),
-                        modifier = Modifier.weight(1.4f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                        }
+                    )
                 }
             }
         }
@@ -294,55 +382,71 @@ internal fun CategoryPickerDialog(
         .sortedBy { it.name.lowercase(Locale.getDefault()) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 680.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 14.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+        ObsidianDialogSurface(
+            modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 700.dp),
+            accentGlow = ObsidianTokens.Gold
         ) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Выбрать категорию", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                Text("Поиск понимает синонимы: «бензин» → «Топливо», «кофе» → «Рестораны и кафе».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    label = { Text("Поиск категории") },
-                    leadingIcon = { Text("⌕", style = MaterialTheme.typography.headlineSmall) },
-                    trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Сброс") } }
+            Column(Modifier.fillMaxWidth()) {
+                ObsidianDialogHeader(
+                    badge = "КАТАЛОГ",
+                    title = "Выбрать категорию",
+                    subtitle = "Поиск понимает синонимы: «бензин», «кофе», «еда»",
+                    icon = Icons.Rounded.Category,
+                    onClose = onClose
                 )
-                if (filtered.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text("Ничего не найдено.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(filtered, key = { "${it.kind}:${it.id}" }) { item ->
-                            val isSelected = item.name == selectedName
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable { onSelect(item) },
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) softLuxuryColor(item.color).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, if (isSelected) softLuxuryColor(item.color) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                            ) {
-                                Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    VipIconBadge(item.icon, item.color, size = 42.dp, cornerRadius = 13.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(item.name, fontWeight = FontWeight.Bold)
-                                        Text(if (isSelected) "Выбрана" else "Нажмите для выбора", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ObsidianTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = "Поиск категории",
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianTokens.Gold) },
+                        trailingIcon = {
+                            if (query.isNotBlank()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Очистить", tint = ObsidianTokens.MutedBeige)
+                                }
+                            }
+                        }
+                    )
+                    if (filtered.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            Text("Ничего не найдено", color = ObsidianTokens.MutedBeige)
+                        }
+                    } else {
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filtered, key = { "${it.kind}:${it.id}" }) { item ->
+                                val isSelected = item.name == selectedName
+                                val accent = softLuxuryColor(item.color)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onSelect(item) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isSelected) accent.copy(alpha = 0.20f) else ObsidianTokens.SurfaceInner,
+                                    border = BorderStroke(1.dp, if (isSelected) ObsidianTokens.Gold else Color.White.copy(alpha = 0.10f))
+                                ) {
+                                    Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        VipIconBadge(item.icon, item.color, size = 42.dp, cornerRadius = 13.dp)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.name, fontWeight = FontWeight.Bold, color = ObsidianTokens.WarmWhite)
+                                            Text(if (isSelected) "Выбрана" else "Нажмите для выбора", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
+                                        }
+                                        if (isSelected) {
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ObsidianTokens.Gold)
+                                        }
                                     }
-                                    if (isSelected) Text("✓", color = softLuxuryColor(item.color), fontWeight = FontWeight.ExtraBold)
                                 }
                             }
                         }
                     }
                 }
-                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End)) { Text("Закрыть", fontWeight = FontWeight.Bold) }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    ObsidianGlassButton("Закрыть", modifier = Modifier.fillMaxWidth(), onClick = onClose)
+                }
             }
         }
     }

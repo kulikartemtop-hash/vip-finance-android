@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
 import com.example.vipfinance.core.*
 import com.example.vipfinance.ui.components.*
@@ -41,16 +40,21 @@ private fun VipIconGrid(selectedIcon: String, accentHex: String, onSelect: (Stri
                             .weight(1f)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(if (active) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface)
+                            .background(if (active) accent.copy(alpha = 0.25f) else ObsidianTokens.FieldBg)
                             .border(
-                                width = if (active) 2.dp else 1.dp,
-                                color = if (active) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.16f),
+                                width = if (active) 1.8.dp else 1.dp,
+                                color = if (active) ObsidianTokens.Gold else Color.White.copy(alpha = 0.12f),
                                 shape = RoundedCornerShape(13.dp)
                             )
                             .clickable { onSelect(key) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(vipIconVector(key), contentDescription = null, tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Icon(
+                            vipIconVector(key),
+                            contentDescription = null,
+                            tint = if (active) ObsidianTokens.WarmWhite else ObsidianTokens.MutedBeige,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
                 repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -74,8 +78,8 @@ private fun VipColorGrid(selectedHex: String, onSelect: (String) -> Unit) {
                             .clip(CircleShape)
                             .background(col)
                             .border(
-                                width = if (active) 3.dp else 1.dp,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.25f),
+                                width = if (active) 2.5.dp else 1.dp,
+                                color = if (active) ObsidianTokens.WarmWhite else Color.White.copy(alpha = 0.22f),
                                 shape = CircleShape
                             )
                             .clickable { onSelect(hex) },
@@ -108,49 +112,48 @@ internal fun AccountDialog(
     VipModalDialog(
         title = if (existing != null) "Настроить счёт" else if (t == "Карта") "Новая карта" else "Новый счёт",
         subtitle = "Персональное оформление, валюта и баланс",
+        badge = "КОШЕЛЁК",
         iconVector = vipIconVector(icon),
-        accentColor = cardAccent,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save(Account(n.trim(), balance ?: 0.0, existing?.hidden ?: false, t, c, icon, iconColor)) },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = "Сохранить",
+                icon = Icons.Rounded.Check,
                 enabled = n.isNotBlank() && balance != null,
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                onClick = { save(Account(n.trim(), balance ?: 0.0, existing?.hidden ?: false, t, c, icon, iconColor)) }
+            )
         }
     ) {
-        // Live Card Preview
         Box(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1C2131))))
-                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+                .border(1.dp, cardAccent.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
                 .padding(16.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.20f)), contentAlignment = Alignment.Center) {
-                        Icon(vipIconVector(icon), contentDescription = null, tint = cardAccent, modifier = Modifier.size(22.dp))
-                    }
+                    VipIconBadge(icon, iconColor, size = 44.dp, cornerRadius = 14.dp)
                     Column {
-                        Text(n.ifBlank { "Название счёта" }, color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                        Text("$t • $c", color = Color.White.copy(alpha = 0.80f), style = MaterialTheme.typography.labelSmall)
+                        Text(n.ifBlank { "Название счёта" }, color = ObsidianTokens.WarmWhite, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                        Text("$t • $c", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Text(money(balance ?: 0.0, c), color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                Text(money(balance ?: 0.0, c), color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
             }
         }
 
         DialogGroup("Основные данные") {
-            DialogField("Название", "Например: Tinkoff Black, Наличные", n, { n = it })
+            DialogField("Название", "Например: Тинькофф, Наличные", n, { n = it })
             DialogField(if (existing == null) "Начальный баланс ($c)" else "Текущий баланс ($c)", "", b, { b = it })
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf("Счёт", "Карта", "Наличные", "Накопления")) { itemType ->
-                    FilterChip(
+                    ObsidianChip(
+                        label = itemType,
                         selected = t == itemType,
                         onClick = {
                             t = itemType
@@ -162,8 +165,7 @@ internal fun AccountDialog(
                                     else -> "account_balance"
                                 }
                             }
-                        },
-                        label = { Text(itemType) }
+                        }
                     )
                 }
             }
@@ -171,13 +173,13 @@ internal fun AccountDialog(
 
         DialogGroup("Валюта") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(currencies) { x -> FilterChip(c == x, { c = x }, label = { Text(x) }) }
+                items(currencies) { x -> ObsidianChip(label = x, selected = c == x, onClick = { c = x }) }
             }
         }
 
         DialogGroup("Иконка и цвет") {
             VipIconGrid(selectedIcon = icon, accentHex = iconColor, onSelect = { icon = it })
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             VipColorGrid(selectedHex = iconColor, onSelect = { iconColor = it })
         }
     }
@@ -194,32 +196,32 @@ internal fun CategoryDialog(existing: Category?, initialKind: String, close: () 
     VipModalDialog(
         title = if (existing == null) "Новая категория" else "Редактировать категорию",
         subtitle = "Выберите иконку, цвет и тип операции",
+        badge = "КАТЕГОРИЯ",
         iconVector = vipIconVector(icon),
-        accentColor = accent,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save(Category(id = existing?.id ?: System.currentTimeMillis(), name = name.trim(), kind = kind, icon = icon, color = color)) },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = "Сохранить",
+                icon = Icons.Rounded.Check,
                 enabled = name.isNotBlank(),
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                onClick = { save(Category(id = existing?.id ?: System.currentTimeMillis(), name = name.trim(), kind = kind, icon = icon, color = color)) }
+            )
         }
     ) {
-        // Live Preview Card
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             shape = RoundedCornerShape(20.dp),
-            color = accent.copy(alpha = 0.14f),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+            color = ObsidianTokens.SurfaceInner,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
         ) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 VipIconBadge(icon = icon, colorHex = color, size = 48.dp, cornerRadius = 15.dp)
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(if (name.isBlank()) "Предпросмотр категории" else name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                    Text(if (kind == "income") "↗ Категория дохода" else "↘ Категория расхода", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (name.isBlank()) "Предпросмотр категории" else name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = ObsidianTokens.WarmWhite)
+                    Text(if (kind == "income") "Категория дохода" else "Категория расхода", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
                 }
             }
         }
@@ -227,18 +229,13 @@ internal fun CategoryDialog(existing: Category?, initialKind: String, close: () 
         DialogGroup("Параметры") {
             DialogField("Название категории", "Например: Кофейни, Фриланс, Спорт", name, { name = it })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = kind == "expense", onClick = { kind = "expense" }, label = { Text("↘ Расход") }, modifier = Modifier.weight(1f))
-                FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("↗ Доход") }, modifier = Modifier.weight(1f))
+                ObsidianChip("Расход", selected = kind == "expense", onClick = { kind = "expense" }, icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))
+                ObsidianChip("Доход", selected = kind == "income", onClick = { kind = "income" }, icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))
             }
         }
 
-        DialogGroup("Иконка") {
-            VipIconGrid(selectedIcon = icon, accentHex = color, onSelect = { icon = it })
-        }
-
-        DialogGroup("Цвет акцента") {
-            VipColorGrid(selectedHex = color, onSelect = { color = it })
-        }
+        DialogGroup("Иконка") { VipIconGrid(selectedIcon = icon, accentHex = color, onSelect = { icon = it }) }
+        DialogGroup("Цвет акцента") { VipColorGrid(selectedHex = color, onSelect = { color = it }) }
     }
 }
 
@@ -268,50 +265,49 @@ internal fun BudgetDialog(
     VipModalDialog(
         title = if (editing == null) "Новый бюджет" else "Изменить бюджет",
         subtitle = "Установите лимит и период контроля",
+        badge = "БЮДЖЕТ",
         iconVector = Icons.Rounded.PieChart,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save(Budget(id = editing?.id ?: System.currentTimeMillis(), name = n.trim(), category = cat, accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per)) },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = if (editing == null) "Создать" else "Сохранить",
+                icon = Icons.Rounded.Check,
                 enabled = n.isNotBlank() && parsedLimit > 0 && expenseCategories.any { it.name == cat },
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text(if (editing == null) "Создать" else "Сохранить", fontWeight = FontWeight.Bold) }
+                onClick = { save(Budget(id = editing?.id ?: System.currentTimeMillis(), name = n.trim(), category = cat, accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per)) }
+            )
         }
     ) {
         DialogGroup("Название и лимит") {
             DialogField("Название", "Например: Продукты на месяц", n, { n = it })
             DialogField("Лимит ($budgetCurrency)", "", lim, { lim = it })
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(currencies) { code -> FilterChip(budgetCurrency == code, { budgetCurrency = code }, label = { Text(code) }) }
+                items(currencies) { code -> ObsidianChip(code, selected = budgetCurrency == code, onClick = { budgetCurrency = code }) }
             }
         }
-
         DialogGroup("Период") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf("Неделя", "Месяц", "3 месяца", "6 месяцев", "Год")) { value ->
-                    FilterChip(per == value, { per = value }, label = { Text(value) })
+                    ObsidianChip(value, selected = per == value, onClick = { per = value })
                 }
             }
         }
-
         DialogGroup("Категория расхода") {
             if (expenseCategories.isEmpty()) {
-                Text("Сначала добавьте категорию расходов в разделе «Категории».", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text("Сначала добавьте категорию расходов.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(expenseCategories) { z ->
-                        FilterChip(cat == z.name, { cat = z.name }, label = { Text("${iconText(z.icon)} ${z.name}") })
+                        ObsidianChip(z.name, selected = cat == z.name, icon = vipIconVector(z.icon), onClick = { cat = z.name })
                     }
                 }
             }
         }
-
         DialogGroup("Счёт / карта") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item { FilterChip(acc.isBlank(), { acc = "" }, label = { Text("Все счета") }) }
-                items(accounts) { z -> FilterChip(acc == z.name, { acc = z.name }, label = { Text("${iconText(z.icon)} ${z.name}") }) }
+                item { ObsidianChip("Все счета", selected = acc.isBlank(), onClick = { acc = "" }) }
+                items(accounts) { z -> ObsidianChip(z.name, selected = acc == z.name, icon = vipIconVector(z.icon), onClick = { acc = z.name }) }
             }
         }
     }
@@ -332,31 +328,37 @@ internal fun DebtDialog(close: () -> Unit, save: (Debt) -> Unit) {
     VipModalDialog(
         title = "Новый долг",
         subtitle = "Учёт обязательств и сроков возврата",
+        badge = "ОБЯЗАТЕЛЬСТВО",
         iconVector = Icons.Rounded.SwapHoriz,
-        accentColor = if (mine) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        accentColor = if (mine) MaterialTheme.colorScheme.error else ObsidianTokens.Gold,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save(Debt(person = p.trim(), amount = amount ?: 0.0, mine = mine, interest = interest, interestRate = rateValue, dueDate = due.trim(), note = note.trim())) },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = "Сохранить",
+                icon = Icons.Rounded.Check,
                 enabled = p.isNotBlank() && amount != null && amount > 0 && (!interest || rateValue >= 0),
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                onClick = { save(Debt(person = p.trim(), amount = amount ?: 0.0, mine = mine, interest = interest, interestRate = rateValue, dueDate = due.trim(), note = note.trim())) }
+            )
         }
     ) {
         DialogGroup("Направление и сумма") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(mine, { mine = true }, label = { Text("Я должен") }, modifier = Modifier.weight(1f))
-                FilterChip(!mine, { mine = false }, label = { Text("Мне должны") }, modifier = Modifier.weight(1f))
+                ObsidianChip("Я должен", selected = mine, onClick = { mine = true }, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))
+                ObsidianChip("Мне должны", selected = !mine, onClick = { mine = false }, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))
             }
             DialogField("Человек / организация", "", p, { p = it })
             DialogField("Сумма (RUB)", "", amountText, { amountText = it })
         }
         DialogGroup("Проценты и срок") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Начислять проценты", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                Switch(interest, { interest = it })
+                Text("Начислять проценты", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = ObsidianTokens.WarmWhite)
+                Switch(
+                    checked = interest,
+                    onCheckedChange = { interest = it },
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF1A1304), checkedTrackColor = ObsidianTokens.Gold)
+                )
             }
             if (interest) DialogField("Надбавка (% от суммы)", "", rate, { rate = it })
             DialogField("Срок погашения", "Формат: дд.мм.гггг", due, { due = it })
@@ -376,23 +378,21 @@ internal fun DebtProgressDialog(debt: Debt?, close: () -> Unit, save: (Debt) -> 
     VipModalDialog(
         title = "Погашение долга",
         subtitle = debt.person,
+        badge = "ПЛАТЁЖ",
         iconVector = Icons.Rounded.Payments,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save(debt.copy(paid = newPaid)) },
-                enabled = value > 0,
-                modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Погасить", fontWeight = FontWeight.Bold) }
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton("Погасить", icon = Icons.Rounded.Check, enabled = value > 0, modifier = Modifier.weight(1.4f)) {
+                save(debt.copy(paid = newPaid))
+            }
         }
     ) {
         DialogGroup("Внесение платежа") {
-            Text("Осталось к оплате: ${money((total - debt.paid).coerceAtLeast(0.0), "RUB")}", fontWeight = FontWeight.Bold)
+            Text("Осталось к оплате: ${money((total - debt.paid).coerceAtLeast(0.0), "RUB")}", fontWeight = FontWeight.Bold, color = ObsidianTokens.Gold)
             DialogField("Сумма погашения", "", amount, { amount = it })
             if (value > 0) {
-                Text("После операции останется: ${money((total - newPaid).coerceAtLeast(0.0), "RUB")}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("После операции останется: ${money((total - newPaid).coerceAtLeast(0.0), "RUB")}", color = ObsidianTokens.Mint, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -411,35 +411,43 @@ internal fun GoalDialog(c: String, initial: Goal?, close: () -> Unit, save: (Goa
     VipModalDialog(
         title = if (initial == null) "Новая цель" else "Изменить цель",
         subtitle = "Поставьте финансовую цель и срок",
+        badge = "НАКОПЛЕНИЕ",
         iconVector = Icons.Rounded.Flag,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save((initial ?: Goal(name = n, target = 0.0, currency = c)).copy(name = n.trim(), target = value, deadline = d.trim())) },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = if (initial == null) "Создать" else "Сохранить",
+                icon = Icons.Rounded.Check,
                 enabled = n.isNotBlank() && value > 0,
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text(if (initial == null) "Создать" else "Сохранить", fontWeight = FontWeight.Bold) }
+                onClick = { save((initial ?: Goal(name = n, target = 0.0, currency = c)).copy(name = n.trim(), target = value, deadline = d.trim())) }
+            )
         }
     ) {
         DialogGroup("Цель и сумма") {
             DialogField("Название цели", "Например: Автомобиль, Отпуск, Подушка", n, { n = it })
             DialogField("Целевая сумма ($c)", "", t, { t = it })
             if (initial != null) {
-                Text("Уже накоплено: ${money(initial.saved, initial.currency)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Text("Уже накоплено: ${money(initial.saved, initial.currency)}", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.Mint)
             }
         }
         DialogGroup("Срок достижения") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(listOf("Без срока" to "", "1 неделя" to "+7", "1 месяц" to "+1m", "3 месяца" to "+3m", "6 месяцев" to "+6m", "1 год" to "+1y")) { (label, key) ->
-                    FilterChip(d == goalDeadlineFromPreset(key), { d = goalDeadlineFromPreset(key) }, label = { Text(label) })
+                    ObsidianChip(label, selected = d == goalDeadlineFromPreset(key), onClick = { d = goalDeadlineFromPreset(key) })
                 }
             }
-            OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Text(if (d.isBlank()) "📅 Выбрать точную дату" else "📅 Дата: $d")
+            ObsidianGlassButton(
+                text = if (d.isBlank()) "Выбрать точную дату" else "Дата: $d",
+                icon = Icons.Rounded.CalendarMonth,
+                accent = ObsidianTokens.Gold,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { showPicker = true }
+            )
+            if (d.isNotBlank()) {
+                TextButton(onClick = { d = "" }) { Text("Сбросить срок", color = ObsidianTokens.MutedBeige) }
             }
-            if (d.isNotBlank()) TextButton(onClick = { d = "" }) { Text("Сбросить срок") }
         }
     }
 
@@ -475,38 +483,40 @@ internal fun GoalProgressDialog(goal: Goal?, accounts: List<Account>, rates: Map
     VipModalDialog(
         title = "Пополнить цель",
         subtitle = goal.name,
-        iconVector = Icons.Rounded.Flag,
+        badge = "ПОПОЛНЕНИЕ",
+        iconVector = Icons.Rounded.Savings,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { source?.let { save(goal.copy(saved = newSaved), it, debit) } },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = "Пополнить",
+                icon = Icons.Rounded.Check,
                 enabled = source != null && value > 0 && value <= remaining && enough,
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Пополнить", fontWeight = FontWeight.Bold) }
+                onClick = { source?.let { save(goal.copy(saved = newSaved), it, debit) } }
+            )
         }
     ) {
         DialogGroup("Счёт списания") {
-            Text("Накоплено: ${money(goal.saved, goal.currency)} • Осталось: ${money(remaining, goal.currency)}", style = MaterialTheme.typography.bodySmall)
+            Text("Накоплено: ${money(goal.saved, goal.currency)} • Осталось: ${money(remaining, goal.currency)}", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(accounts.filter { !it.hidden }) { a ->
-                    FilterChip(accountName == a.name, { accountName = a.name }, label = { Text("${iconText(a.icon)} ${a.name}") })
+                    ObsidianChip(a.name, selected = accountName == a.name, icon = vipIconVector(a.icon), onClick = { accountName = a.name })
                 }
             }
-            source?.let { Text("Доступно на счёте: ${money(it.balance, it.currency)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+            source?.let { Text("Доступно: ${money(it.balance, it.currency)}", style = MaterialTheme.typography.labelMedium, color = ObsidianTokens.Gold) }
         }
         DialogGroup("Сумма пополнения") {
             DialogField("Сколько добавить (${goal.currency})", "", amount, { amount = it })
             if (value > 0) {
                 Text(
                     "После пополнения: ${money(newSaved, goal.currency)} • списание: ${money(debit, source?.currency ?: goal.currency)}",
-                    color = if (enough && value <= remaining) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    color = if (enough && value <= remaining) ObsidianTokens.Mint else ObsidianTokens.Coral,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            if (value > remaining && value > 0) Text("Сумма больше остатка цели.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (!enough && value > 0) Text("На выбранном счёте недостаточно средств.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (value > remaining && value > 0) Text("Сумма больше остатка цели.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
+            if (!enough && value > 0) Text("На выбранном счёте недостаточно средств.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -520,16 +530,18 @@ internal fun ReminderDialog(close: () -> Unit, save: (Reminder) -> Unit) {
     VipModalDialog(
         title = "Новое напоминание",
         subtitle = "Запланируйте платёж или задачу",
+        badge = "НАПОМИНАНИЕ",
         iconVector = Icons.Rounded.NotificationsActive,
         onDismiss = close,
         footer = {
-            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = { save(Reminder(title = n.trim(), date = d.trim(), repeat = rep)) },
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton(
+                text = "Сохранить",
+                icon = Icons.Rounded.Check,
                 enabled = n.isNotBlank() && d.isNotBlank(),
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                onClick = { save(Reminder(title = n.trim(), date = d.trim(), repeat = rep)) }
+            )
         }
     ) {
         DialogGroup("Детали напоминания") {
@@ -537,7 +549,7 @@ internal fun ReminderDialog(close: () -> Unit, save: (Reminder) -> Unit) {
             DialogField("Дата", "Формат: дд.мм.гггг", d, { d = it })
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf("Один раз", "Еженедельно", "Ежемесячно")) { x ->
-                    FilterChip(rep == x, { rep = x }, label = { Text(x) })
+                    ObsidianChip(x, selected = rep == x, onClick = { rep = x })
                 }
             }
         }

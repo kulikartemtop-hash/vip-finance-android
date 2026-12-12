@@ -1,0 +1,338 @@
+package com.example.vipfinance.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+internal object ObsidianTokens {
+    val GoldLight = Color(0xFFF3DC9B)
+    val Gold = Color(0xFFD9B86C)
+    val GoldDeep = Color(0xFF9F7A32)
+    val Mint = Color(0xFF7CE6D5)
+    val Coral = Color(0xFFFF7A7A)
+    val Sapphire = Color(0xFF7CA7FF)
+
+    val ShellTop = Color(0xFF1D1B2A)
+    val ShellMid = Color(0xFF14131E)
+    val ShellBottom = Color(0xFF1A171D)
+    val SurfaceInner = Color(0xFF1F1E2C)
+    val FieldBg = Color(0xFF191824)
+    val WarmWhite = Color(0xFFF4EFE6)
+    val MutedBeige = Color(0xFFAFA89C)
+    val Hairline = Color(0x26FFFFFF)
+}
+
+@Composable
+internal fun ObsidianDialogSurface(
+    modifier: Modifier = Modifier,
+    accentGlow: Color = ObsidianTokens.Gold,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(28.dp)),
+        shape = RoundedCornerShape(28.dp),
+        color = ObsidianTokens.ShellMid,
+        contentColor = ObsidianTokens.WarmWhite,
+        border = BorderStroke(1.2.dp, accentGlow.copy(alpha = 0.45f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 24.dp
+    ) {
+        CompositionLocalProvider(LocalContentColor provides ObsidianTokens.WarmWhite) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                ObsidianTokens.ShellTop,
+                                ObsidianTokens.ShellMid,
+                                ObsidianTokens.ShellBottom
+                            )
+                        )
+                    )
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(accentGlow.copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.width * 0.78f
+                        ),
+                        center = Offset(size.width * 0.5f, 0f),
+                        radius = size.width * 0.78f
+                    )
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ObsidianDialogHeader(
+    badge: String,
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    accent: Color = ObsidianTokens.Gold,
+    onClose: () -> Unit,
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = accent.copy(alpha = 0.14f),
+                contentColor = accent,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.50f))
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (icon != null) {
+                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                    }
+                    Text(
+                        badge.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.3.sp
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onClose),
+                shape = CircleShape,
+                color = ObsidianTokens.SurfaceInner,
+                contentColor = ObsidianTokens.WarmWhite,
+                border = BorderStroke(1.dp, ObsidianTokens.Hairline)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = ObsidianTokens.WarmWhite, modifier = Modifier.size(17.dp))
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = ObsidianTokens.WarmWhite
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ObsidianTokens.MutedBeige
+                )
+            }
+        }
+        if (extraContent != null) {
+            extraContent()
+        }
+    }
+}
+
+@Composable
+internal fun ObsidianGoldButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bgBrush = when {
+        !enabled -> Brush.horizontalGradient(listOf(Color(0xFF2D2B3A), Color(0xFF252432)))
+        danger -> Brush.horizontalGradient(listOf(Color(0xFFFF8A8A), Color(0xFFE05252), Color(0xFFB33232)))
+        else -> Brush.horizontalGradient(listOf(ObsidianTokens.GoldLight, ObsidianTokens.Gold, ObsidianTokens.GoldDeep))
+    }
+    val textColor = when {
+        !enabled -> Color(0xFF7B7786)
+        danger -> Color.White
+        else -> Color(0xFF1A1304)
+    }
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgBrush)
+            .border(
+                width = 1.dp,
+                color = if (enabled) Color.White.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 14.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+            }
+            Text(text, color = textColor, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+internal fun ObsidianGlassButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    accent: Color = ObsidianTokens.WarmWhite,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = ObsidianTokens.SurfaceInner,
+        contentColor = accent,
+        border = BorderStroke(1.dp, if (accent == ObsidianTokens.WarmWhite) ObsidianTokens.Hairline else accent.copy(alpha = 0.40f))
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                }
+                Text(text, color = accent, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ObsidianChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    accent: Color = ObsidianTokens.Gold
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.18f) else ObsidianTokens.FieldBg,
+        label = "obsChipBg"
+    )
+    val borderCol by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.12f),
+        label = "obsChipBorder"
+    )
+    val textCol by animateColorAsState(
+        targetValue = if (selected) ObsidianTokens.WarmWhite else ObsidianTokens.MutedBeige,
+        label = "obsChipText"
+    )
+    Surface(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(13.dp),
+        color = bg,
+        contentColor = textCol,
+        border = BorderStroke(if (selected) 1.2.dp else 1.dp, borderCol)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = if (selected) accent else ObsidianTokens.MutedBeige, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                label,
+                color = textCol,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ObsidianTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    supporting: String = "",
+    placeholder: String = "",
+    minLines: Int = 1,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = if (placeholder.isNotBlank()) ({ Text(placeholder, color = ObsidianTokens.MutedBeige.copy(alpha = 0.6f)) }) else null,
+        supportingText = if (supporting.isNotBlank()) ({ Text(supporting, color = ObsidianTokens.MutedBeige) }) else null,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = minLines == 1,
+        minLines = minLines,
+        maxLines = if (minLines == 1) 1 else 3,
+        shape = RoundedCornerShape(16.dp),
+        visualTransformation = visualTransformation,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = ObsidianTokens.FieldBg,
+            unfocusedContainerColor = ObsidianTokens.FieldBg,
+            focusedBorderColor = ObsidianTokens.Gold,
+            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+            focusedLabelColor = ObsidianTokens.Gold,
+            unfocusedLabelColor = ObsidianTokens.MutedBeige,
+            focusedTextColor = ObsidianTokens.WarmWhite,
+            unfocusedTextColor = ObsidianTokens.WarmWhite,
+            cursorColor = ObsidianTokens.Gold
+        )
+    )
+}

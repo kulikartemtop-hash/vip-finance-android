@@ -5,6 +5,7 @@ import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -368,58 +369,60 @@ private fun CategoryFilterDialog(
             aliases[name].orEmpty().any { it.contains(q, true) || q.contains(it.lowercase(Locale.getDefault())) }
     }.sortedWith(compareByDescending<String> { amounts[it] ?: 0.0 }.thenBy { it.lowercase(Locale.getDefault()) })
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(0.93f).heightIn(max = 690.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 12.dp
+        com.example.vipfinance.ui.components.ObsidianDialogSurface(
+            modifier = Modifier.fillMaxWidth(0.93f).heightIn(max = 700.dp)
         ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (incomeMode) "Категории доходов" else "Категории расходов", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Сначала категории с наибольшей суммой за период. Поиск понимает смысл: «бензин», «еда», «бонус».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    label = { Text("Найти категорию") },
-                    placeholder = { Text(if (incomeMode) "Зарплата, бонус, возврат…" else "Еда, бензин, аптека…") },
-                    trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Очистить") } }
+            Column(Modifier.fillMaxWidth()) {
+                com.example.vipfinance.ui.components.ObsidianDialogHeader(
+                    badge = "ФИЛЬТР",
+                    title = if (incomeMode) "Категории доходов" else "Категории расходов",
+                    subtitle = "Поиск понимает синонимы: «бензин», «еда», «бонус»",
+                    onClose = onClose
                 )
-                Text("${filtered.size} найдено", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { onSelect("Все") },
-                            shape = RoundedCornerShape(15.dp),
-                            color = if (selectedName == "Все") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ) {
-                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Все категории", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                if (selectedName == "Все") Text("✓", fontWeight = FontWeight.Bold)
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.example.vipfinance.ui.components.ObsidianTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = "Найти категорию",
+                        placeholder = if (incomeMode) "Зарплата, бонус, возврат…" else "Еда, бензин, аптека…"
+                    )
+                    Text("${filtered.size} найдено", style = MaterialTheme.typography.labelMedium, color = com.example.vipfinance.ui.components.ObsidianTokens.MutedBeige)
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable { onSelect("Все") },
+                                shape = RoundedCornerShape(15.dp),
+                                color = if (selectedName == "Все") com.example.vipfinance.ui.components.ObsidianTokens.Gold.copy(alpha = 0.20f) else com.example.vipfinance.ui.components.ObsidianTokens.SurfaceInner,
+                                border = BorderStroke(1.dp, if (selectedName == "Все") com.example.vipfinance.ui.components.ObsidianTokens.Gold else Color.White.copy(alpha = 0.10f))
+                            ) {
+                                Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Все категории", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = com.example.vipfinance.ui.components.ObsidianTokens.WarmWhite)
+                                    if (selectedName == "Все") Text("✓", color = com.example.vipfinance.ui.components.ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold)
+                                }
                             }
                         }
-                    }
-                    items(filtered) { name ->
-                        val selected = selectedName == name
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { onSelect(name) },
-                            shape = RoundedCornerShape(15.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ) {
-                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(name, fontWeight = FontWeight.SemiBold)
-                                    Text(if ((amounts[name] ?: 0.0) > 0.0) "За период: " + money(amounts[name] ?: 0.0, currency) else "Нажмите, чтобы показать только эту категорию",
-                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        items(filtered) { name ->
+                            val selected = selectedName == name
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable { onSelect(name) },
+                                shape = RoundedCornerShape(15.dp),
+                                color = if (selected) com.example.vipfinance.ui.components.ObsidianTokens.Gold.copy(alpha = 0.20f) else com.example.vipfinance.ui.components.ObsidianTokens.SurfaceInner,
+                                border = BorderStroke(1.dp, if (selected) com.example.vipfinance.ui.components.ObsidianTokens.Gold else Color.White.copy(alpha = 0.10f))
+                            ) {
+                                Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = com.example.vipfinance.ui.components.ObsidianTokens.WarmWhite)
+                                    val total = amounts[name] ?: 0.0
+                                    if (total > 0.0) Text(money(total, currency), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = com.example.vipfinance.ui.components.ObsidianTokens.Gold)
                                 }
-                                if (selected) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
                 }
-                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End)) { Text("Закрыть") }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    com.example.vipfinance.ui.components.ObsidianGlassButton("Закрыть", modifier = Modifier.fillMaxWidth(), onClick = onClose)
+                }
             }
         }
     }

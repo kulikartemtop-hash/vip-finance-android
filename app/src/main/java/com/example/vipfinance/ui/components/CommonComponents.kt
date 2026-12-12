@@ -503,9 +503,10 @@ internal fun QuickActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+        containerColor = ObsidianTokens.ShellMid,
+        contentColor = ObsidianTokens.WarmWhite,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -547,8 +548,9 @@ private fun QuickSheetTile(
     VipCard(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        borderColor = accent.copy(alpha = 0.28f),
+        containerColor = ObsidianTokens.SurfaceInner,
+        contentColor = ObsidianTokens.WarmWhite,
+        borderColor = accent.copy(alpha = 0.36f),
         elevation = 0.dp,
         onClick = onClick
     ) {
@@ -572,78 +574,33 @@ internal fun VipModalDialog(
     subtitle: String? = null,
     symbol: String = "✦",
     iconVector: ImageVector? = null,
-    accentColor: Color = MaterialTheme.colorScheme.primary,
+    accentColor: Color = ObsidianTokens.Gold,
+    badge: String = "VIP PRIVATE",
     onDismiss: () -> Unit,
     footer: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val resolvedAccent = if (accentColor == MaterialTheme.colorScheme.error) ObsidianTokens.Coral else ObsidianTokens.Gold
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        ObsidianDialogSurface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 790.dp),
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 10.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
+            accentGlow = resolvedAccent
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    Color(0xFF131722),
-                                    Color(0xFF1B2030),
-                                    Color(0xFF221E18)
-                                )
-                            )
-                        )
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(accentColor.copy(alpha = 0.22f))
-                                .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (iconVector != null) {
-                                Icon(iconVector, contentDescription = null, tint = Color(0xFFF7F4EC), modifier = Modifier.size(22.dp))
-                            } else {
-                                Text(symbol, fontSize = 20.sp, color = Color(0xFFF7F4EC), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF7F4EC))
-                            if (!subtitle.isNullOrBlank()) {
-                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8BECA))
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onDismiss),
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.12f),
-                            contentColor = Color(0xFFF7F4EC)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = Color(0xFFF7F4EC), modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(color = accentColor.copy(alpha = 0.35f), thickness = 1.dp)
+                ObsidianDialogHeader(
+                    badge = badge,
+                    title = title,
+                    subtitle = subtitle,
+                    icon = iconVector ?: Icons.Rounded.AutoAwesome,
+                    accent = resolvedAccent,
+                    onClose = onDismiss
+                )
+                HorizontalDivider(color = resolvedAccent.copy(alpha = 0.22f), thickness = 1.dp)
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -652,11 +609,11 @@ internal fun VipModalDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     content = content
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = footer
@@ -675,16 +632,16 @@ internal fun DialogGroup(title: String, content: @Composable ColumnScope.() -> U
         Text(
             title.uppercase(),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = ObsidianTokens.Gold,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.9.sp
+            letterSpacing = 1.1.sp
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            color = ObsidianTokens.SurfaceInner,
+            contentColor = ObsidianTokens.WarmWhite,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
         }
@@ -699,19 +656,13 @@ internal fun DialogField(
     onValueChange: (String) -> Unit,
     minLines: Int = 1
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label) },
-            supportingText = if (supporting.isNotBlank()) ({ Text(supporting) }) else null,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = minLines == 1,
-            minLines = minLines,
-            maxLines = if (minLines == 1) 1 else 3,
-            shape = RoundedCornerShape(16.dp)
-        )
-    }
+    ObsidianTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        supporting = supporting,
+        minLines = minLines
+    )
 }
 
 @Composable

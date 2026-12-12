@@ -758,9 +758,9 @@ fun FinanceApp(s: FinanceStore, initialQuickAction: String = "") {
                 iconVector = Icons.Rounded.AccountBalance,
                 onDismiss = { statementImportDraft = null },
                 footer = {
-                    TextButton(onClick = { statementImportDraft = null }, modifier = Modifier.weight(1f)) { Text("Отмена") }
-                    Button(onClick = { imported.forEach { add(it) }; statementImportDraft = null }, modifier = Modifier.weight(1.4f), shape = RoundedCornerShape(16.dp)) {
-                        Text("Импортировать", fontWeight = FontWeight.Bold)
+                    ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { statementImportDraft = null }
+                    ObsidianGoldButton("Импортировать", icon = Icons.Rounded.DownloadDone, modifier = Modifier.weight(1.4f)) {
+                        imported.forEach { add(it) }; statementImportDraft = null
                     }
                 }
             ) {
@@ -781,17 +781,14 @@ fun FinanceApp(s: FinanceStore, initialQuickAction: String = "") {
                 accentColor = MaterialTheme.colorScheme.error,
                 onDismiss = { deletingAccount = null },
                 footer = {
-                    TextButton(onClick = { deletingAccount = null }, modifier = Modifier.weight(1f)) { Text("Отмена") }
-                    Button(
-                        onClick = {
-                            accounts = accounts.filterNot { it.name == account.name }
-                            s.saveAccounts(accounts)
-                            if (selected == account.name) selected = null
-                            deletingAccount = null
-                        },
-                        modifier = Modifier.weight(1.3f),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    ) { Text("Удалить", fontWeight = FontWeight.Bold) }
+                    ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { deletingAccount = null }
+                    ObsidianGoldButton("Удалить", icon = Icons.Rounded.DeleteOutline, danger = true, modifier = Modifier.weight(1.3f)) {
+                        accounts = accounts.filterNot { it.name == account.name }
+                        s.saveAccounts(accounts)
+                        BalanceWidget.updateAll(context)
+                        if (selected == account.name) selected = null
+                        deletingAccount = null
+                    }
                 }
             ) {
                 Text(

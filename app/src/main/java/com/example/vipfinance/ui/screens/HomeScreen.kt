@@ -609,16 +609,16 @@ internal fun Home(
             iconVector = Icons.Rounded.Bolt,
             onDismiss = { showAddTemplateDialog = false },
             footer = {
-                TextButton(onClick = { showAddTemplateDialog = false }, modifier = Modifier.weight(1f)) { Text("Отмена") }
-                Button(
-                    onClick = {
-                        onAddTemplate(QuickTemplate(title = title.trim(), amount = amount, category = cat, accountName = acc, income = false, currency = accCurrency))
-                        showAddTemplateDialog = false
-                    },
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { showAddTemplateDialog = false }
+                ObsidianGoldButton(
+                    text = "Создать",
+                    icon = Icons.Rounded.Check,
                     enabled = title.isNotBlank() && amount > 0.0 && acc.isNotBlank(),
-                    modifier = Modifier.weight(1.4f),
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("Создать", fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(1.4f)
+                ) {
+                    onAddTemplate(QuickTemplate(title = title.trim(), amount = amount, category = cat, accountName = acc, income = false, currency = accCurrency))
+                    showAddTemplateDialog = false
+                }
             }
         ) {
             DialogGroup("Параметры шаблона") {
@@ -627,13 +627,13 @@ internal fun Home(
             }
             DialogGroup("Счёт списания") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(accounts) { a -> FilterChip(acc == a.name, { acc = a.name }, label = { Text(a.name) }) }
+                    items(accounts) { a -> ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name }) }
                 }
             }
             DialogGroup("Категория") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(categories.filter { it.kind == "expense" }) { z ->
-                        FilterChip(cat == z.name, { cat = z.name }, label = { Text(z.name) })
+                        ObsidianChip(z.name, selected = cat == z.name, icon = vipIconVector(z.icon), onClick = { cat = z.name })
                     }
                 }
             }
