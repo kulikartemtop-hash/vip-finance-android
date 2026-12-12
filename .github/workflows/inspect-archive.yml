@@ -1,0 +1,24 @@
+name: Inspect uploaded VIP Finance archive
+on:
+  push:
+    paths:
+      - '.github/workflows/inspect-archive.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Inspect ZIP structure
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          p = "vip-finance-android-modular-v2.zip"
+          with zipfile.ZipFile(p) as z:
+              for i in z.infolist():
+                  print(f"{i.file_size:>10}  {i.filename}")
+              bad = z.testzip()
+              print("ZIP_INTEGRITY:", "OK" if bad is None else f"BROKEN:{bad}")
+          PY
