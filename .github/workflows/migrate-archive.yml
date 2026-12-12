@@ -1,4 +1,4 @@
-name: Migrate VIP Finance modular archive
+name: Migrate VIP Finance Luxury v3 archive
 on:
   push:
     paths:
@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("vip-finance-android-modular-v2.zip") as z:
+          with zipfile.ZipFile("vip-finance-android-luxury-v3.zip") as z:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"Corrupt ZIP entry: {bad}")
