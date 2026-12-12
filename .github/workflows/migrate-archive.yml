@@ -1,0 +1,93 @@
+name: Migrate VIP Finance modular archive
+on:
+  push:
+    paths:
+      - '.github/workflows/migrate-archive.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Restore modular source from ZIP
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("vip-finance-android-modular-v2.zip") as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              z.extractall("/tmp/vip-finance-archive")
+          PY
+          SRC="/tmp/vip-finance-archive/vip-finance-android-backup-full-source-2026-12-12"
+          test -f "$SRC/app/build.gradle"
+          test -f "$SRC/app/src/main/AndroidManifest.xml"
+          rsync -a --delete \
+            --exclude='.git' \
+            --exclude='vip-finance-android-modular-v2.zip' \
+            --exclude='.github/workflows/inspect-archive.yml' \
+            --exclude='.github/workflows/migrate-archive.yml' \
+            "$SRC/" ./
+          python3 - <<'PY'
+          import re, subprocess
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          text = p.read_text()
+          old = subprocess.check_output(["git","show","HEAD:app/build.gradle"], text=True)
+          def get(pattern, src):
+              m = re.search(pattern, src)
+              if not m: raise SystemExit("Could not parse app version from Gradle file")
+              return m.group(1)
+          old_code = int(get(r'versionCode\\s+(\\d+)', old))
+          old_name = get(r'versionName\\s+"([^"]+)"', old)
+          new_code = int(get(r'versionCode\\s+(\\d+)', text))
+          new_name = get(r'versionName\\s+"([^"]+)"', text)
+          def parts(v): return tuple(int(x) for x in v.split("."))
+          if parts(new_name) <= parts(old_name):
+              a,b,c = parts(old_name)
+              new_name = f"{a}.{b}.{c+1}"
+          new_code = max(new_code, old_code + 1)
+          text = re.sub(r'versionCode\\s+\\d+', f'versionCode {new_code}', text, count=1)
+          text = re.sub(r'versionName\\s+"[^"]+"', f'versionName "{new_name}"', text, count=1)
+          p.write_text(text)
+          print(f"Migration target version: {new_name} (code {new_code})")
+          PY
+          echo "Restored Kotlin files: $(find app/src/main -type f | wc -l)"
+      - name: Build migrated Debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Commit migrated source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes detected; nothing to commit."
+            exit 0
+          fi
+          git commit -m "Migrate VIP Finance to modular v2 source"
+          git push origin HEAD:main
