@@ -50,12 +50,8 @@ jobs:
           NEW_CODE=$(sed -n 's/.*versionCode \\([0-9]*\\).*/\\1/p' "$SRC/app/build.gradle" | head -1)
           test "$NEW_CODE" -gt "$CURRENT_CODE"
           rsync -a --delete "$SRC/app/" app/
-          cp "$SRC/build.gradle" build.gradle
-          cp "$SRC/settings.gradle" settings.gradle
-          cp "$SRC/gradle.properties" gradle.properties
-          for f in ARCHITECTURE.md CHANGELOG_V25_V35.md DESIGN_AI_BRIEF.md DEVELOPMENT_ROADMAP.md QWEN_APP_SOURCE_CODE.md; do
-            if [ -f "$SRC/$f" ]; then cp "$SRC/$f" "$f"; fi
-          done
+          if [ -f "$SRC/ARCHITECTURE.md" ]; then cp "$SRC/ARCHITECTURE.md" ARCHITECTURE.md; fi
+          if [ -f "$SRC/CHANGELOG_V25_V35.md" ]; then cp "$SRC/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
           echo "Migrated VIP Finance to version 8.0.0 (750)"
           echo "Kotlin source files: $(find app/src/main -type f | wc -l)"
       - name: Build migrated Debug APK
@@ -67,6 +63,6 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app build.gradle settings.gradle gradle.properties ARCHITECTURE.md CHANGELOG_V25_V35.md DESIGN_AI_BRIEF.md DEVELOPMENT_ROADMAP.md QWEN_APP_SOURCE_CODE.md
+          git add app ARCHITECTURE.md CHANGELOG_V25_V35.md
           git commit -m "Release VIP Finance 8.0.0 Luxury Edition"
           git push origin HEAD:main
