@@ -466,6 +466,10 @@ fun FinanceApp(s: FinanceStore) {
                             .padding(top = pad.calculateTopPadding())
                             .padding(horizontal = 16.dp)
                     ) {
+                        val bgUpdate = AppUpdater.uiState as? UpdateUiState.Downloading
+                        if (bgUpdate != null && bgUpdate.inBackground) {
+                            BackgroundUpdatePill(state = bgUpdate, onExpand = { AppUpdater.expandFromBackground() })
+                        }
                         val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
                         val missingRates = usedCurrencies.filter { it != currency && it !in rates }
                         if (auto && missingRates.isNotEmpty()) {
@@ -570,6 +574,9 @@ fun FinanceApp(s: FinanceStore) {
                 }
             }
         }
+
+        // LUXURY OBSIDIAN GOLD UPDATE MODAL
+        AppUpdateDialogHost(activity = activity)
 
         // QUICK ACTION BOTTOM SHEET
         if (quickSheetOpen) {

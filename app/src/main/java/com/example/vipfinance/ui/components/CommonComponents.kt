@@ -195,8 +195,8 @@ internal fun VipIconBadge(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        softAccent.copy(alpha = 0.24f),
-                        softAccent.copy(alpha = 0.10f)
+                        softAccent.copy(alpha = 0.38f),
+                        softAccent.copy(alpha = 0.18f)
                     )
                 )
             )
@@ -206,8 +206,8 @@ internal fun VipIconBadge(
         Icon(
             imageVector = vipIconVector(icon),
             contentDescription = null,
-            tint = softAccent,
-            modifier = Modifier.size(size * 0.48f)
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.52f)
         )
     }
 }
@@ -387,10 +387,18 @@ internal fun FloatingVipDock(
 ) {
     val primaryTabs = setOf("Главная", "Операции", "Аналитика", "Хаб")
     val isHubActive = currentPage == "Хаб" || currentPage !in primaryTabs
+    val bg = MaterialTheme.colorScheme.background
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.35f to bg.copy(alpha = 0.94f),
+                    1.0f to bg
+                )
+            )
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -414,20 +422,22 @@ internal fun FloatingVipDock(
                 DockTabItem("Главная", Icons.Rounded.Dashboard, currentPage == "Главная") { onSelectTab("Главная") }
                 DockTabItem("Операции", Icons.Rounded.ReceiptLong, currentPage == "Операции") { onSelectTab("Операции") }
 
-                // Center Luxury Accent Add Button
+                // Center Luxury Champagne-Gold Metallic Add Button
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
-                        .shadow(8.dp, CircleShape)
+                        .size(54.dp)
+                        .shadow(10.dp, CircleShape)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
                                 listOf(
+                                    Color(0xFFF3DC9B),
                                     MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                    Color(0xFFA68135)
                                 )
                             )
                         )
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         .clickable(onClick = onAddClick),
                     contentAlignment = Alignment.Center
                 ) {

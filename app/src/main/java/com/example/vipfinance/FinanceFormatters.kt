@@ -1,5 +1,7 @@
 package com.example.vipfinance
 
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -31,7 +33,16 @@ internal fun normalizeTransactionIds(items: List<Transaction>): List<Transaction
 }
 
 internal fun sym(c:String)=when(c){"GBP"->"£";"USD"->"$";"EUR"->"€";"RUB"->"₽";"CNY"->"¥";"JPY"->"¥";"CHF"->"Fr";"CAD"->"C$";"AUD"->"A$";"PLN"->"zł";"BYN"->"Br";else->c}
-fun money(v:Double,c:String)=sym(c)+"%.2f".format(Locale.getDefault(),v)
+fun money(v: Double, c: String): String {
+    val symbols = DecimalFormatSymbols(Locale.getDefault()).apply {
+        groupingSeparator = ' '
+        decimalSeparator = ','
+    }
+    val df = DecimalFormat("#,##0.00", symbols)
+    val absVal = kotlin.math.abs(v)
+    val prefix = if (v < -0.0001) "−" else ""
+    return prefix + sym(c) + df.format(absVal)
+}
 fun conv(v:Double,from:String,to:String,auto:Boolean,r:Map<String,Double>)=if(auto)ExchangeRates.convert(v,from,to,r) else v
 
 internal fun nextRecurringTimestamp(timestamp: Long, repeat: String): Long {

@@ -78,7 +78,7 @@ internal fun Home(
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(bottom = 104.dp)
+        contentPadding = PaddingValues(bottom = 124.dp)
     ) {
         // 1. PRIVATE BANKING METAL HERO CARD
         item {
@@ -271,25 +271,35 @@ internal fun Home(
                                 )
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        // Mini metallic EMV chip graphic
-                                        Canvas(Modifier.size(width = 30.dp, height = 22.dp)) {
-                                            drawRoundRect(
-                                                color = Color(0xFFE2C166).copy(alpha = 0.65f),
-                                                cornerRadius = CornerRadius(6f, 6f),
-                                                style = Stroke(width = 2.2f)
-                                            )
-                                            drawLine(Color(0xFFE2C166).copy(alpha = 0.45f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.5f)
-                                            drawLine(Color(0xFFE2C166).copy(alpha = 0.45f), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.5f)
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Icon(vipIconVector(a.icon), contentDescription = null, tint = cardAccent, modifier = Modifier.size(18.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = Color.White.copy(alpha = 0.10f),
-                                                contentColor = Color(0xFFF7F4EC)
+                                        // Crisp icon badge + metallic EMV chip
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Box(
+                                                Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(cardAccent.copy(alpha = 0.28f))
+                                                    .border(1.dp, cardAccent.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Text(a.currency, Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                                Icon(vipIconVector(a.icon), contentDescription = null, tint = Color(0xFFF9F6EE), modifier = Modifier.size(21.dp))
                                             }
+                                            Canvas(Modifier.size(width = 28.dp, height = 20.dp)) {
+                                                drawRoundRect(
+                                                    color = Color(0xFFE8C978).copy(alpha = 0.85f),
+                                                    cornerRadius = CornerRadius(6f, 6f),
+                                                    style = Stroke(width = 2.4f)
+                                                )
+                                                drawLine(Color(0xFFE8C978).copy(alpha = 0.60f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.6f)
+                                                drawLine(Color(0xFFE8C978).copy(alpha = 0.60f), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.6f)
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = Color.White.copy(alpha = 0.14f),
+                                            contentColor = Color(0xFFF9F6EE),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                                        ) {
+                                            Text(a.currency, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
                                         }
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -341,9 +351,13 @@ internal fun Home(
                         }
                         Text(masked(net, c), fontWeight = FontWeight.ExtraBold, color = if (net >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                     }
+                    val pulseProgress = when {
+                        income <= 0.0 && expense > 0.0 -> 1f
+                        else -> spendRate.toFloat()
+                    }
                     VipAnimatedProgressBar(
-                        progress = spendRate.toFloat(),
-                        color = if (spendRate <= 0.75) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        progress = pulseProgress,
+                        color = if (income > 0.0 && spendRate <= 0.75) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         height = 9.dp
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -513,20 +527,20 @@ private fun CircularQuickAction(
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(58.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
+                .border(1.2.dp, accent.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
+                    .background(accent.copy(alpha = 0.22f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(24.dp))
             }
         }
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
