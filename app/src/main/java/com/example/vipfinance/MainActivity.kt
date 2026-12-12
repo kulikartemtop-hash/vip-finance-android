@@ -13,24 +13,23 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -43,7 +42,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
@@ -64,6 +62,20 @@ fun FinanceApp(s: FinanceStore) {
     var style by remember { mutableStateOf(s.loadStyle()) }
     var bgStyle by remember { mutableStateOf(s.loadBackgroundStyle()) }
     var hideBalances by remember { mutableStateOf(s.loadHideBalances()) }
+
+    val activity = LocalContext.current as? Activity
+    val isDarkNow = when (theme) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
+    }
+    SideEffect {
+        activity?.window?.let { win ->
+            val controller = WindowCompat.getInsetsController(win, win.decorView)
+            controller.isAppearanceLightStatusBars = !isDarkNow
+            controller.isAppearanceLightNavigationBars = !isDarkNow
+        }
+    }
 
     var unlocked by remember { mutableStateOf(!s.hasPin()) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -110,6 +122,7 @@ fun FinanceApp(s: FinanceStore) {
             }
         )
     }
+
     var newCategoryKind by remember { mutableStateOf("expense") }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var editingGoal by remember { mutableStateOf<Goal?>(null) }
@@ -117,6 +130,8 @@ fun FinanceApp(s: FinanceStore) {
     var editingDebt by remember { mutableStateOf<Debt?>(null) }
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
     var page by remember { mutableStateOf("Главная") }
+    var quickSheetOpen by remember { mutableStateOf(false) }
+
     var currency by remember { mutableStateOf(s.loadCurrency()) }
     var auto by remember { mutableStateOf(s.loadAutoConversion()) }
     var menu by remember { mutableStateOf(s.loadMenu().filter { it in pages }.distinct().ifEmpty { pages }) }
@@ -141,11 +156,7 @@ fun FinanceApp(s: FinanceStore) {
     var receiptText by remember { mutableStateOf("") }
     var receiptDraft by remember { mutableStateOf<Transaction?>(null) }
     var statementImportDraft by remember { mutableStateOf<List<Transaction>?>(null) }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val drawerScope = rememberCoroutineScope()
-    val activity = LocalContext.current as? Activity
 
-    LaunchedEffect(menu) { if (page !in menu && page !in setOf("Расходы", "Доходы") && menu.isNotEmpty()) page = menu.first() }
     LaunchedEffect(Unit) {
         if (s.loadTransactions() != tx) s.saveTransactions(tx)
         if (s.loadCategories() != categories) s.saveCategories(categories)
@@ -330,97 +341,45 @@ fun FinanceApp(s: FinanceStore) {
         s.saveBackgroundStyle(bg); s.saveHideBalances(hide); s.saveMenu(menu)
     }
 
+    fun openTransferDialog() {
+        val firstAcc = accounts.firstOrNull { !it.hidden } ?: accounts.firstOrNull()
+        val secondAcc = accounts.firstOrNull { it.name != firstAcc?.name }
+        repeatSource = Transaction(
+            title = "Перевод между счетами",
+            amount = 0.0,
+            income = false,
+            accountName = firstAcc?.name.orEmpty(),
+            currency = firstAcc?.currency ?: currency,
+            operationType = "transfer",
+            toAccountName = secondAcc?.name.orEmpty()
+        )
+        dialog = "expense"
+    }
+
+    val primaryTabs = setOf("Главная", "Операции", "Аналитика", "Хаб")
+    val isSubScreen = page !in primaryTabs
+
     VIPFinanceTheme(theme = theme, style = style) {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            drawerContent = {
-                ModalDrawerSheet(
-                    drawerContainerColor = MaterialTheme.colorScheme.surface,
-                    drawerContentColor = MaterialTheme.colorScheme.onSurface
-                ) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.secondary
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 22.dp, vertical = 24.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("PRIVATE WEALTH • V8", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                                Text("VIP Finance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                                Text("Ваши финансы под контролем", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.80f))
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text("НАВИГАЦИЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                        menu.forEach { item ->
-                            NavigationDrawerItem(
-                                icon = { Text(pageIcon(item), fontSize = 17.sp) },
-                                label = { Text(item, fontWeight = if (page == item) FontWeight.ExtraBold else FontWeight.Medium) },
-                                selected = page == item,
-                                onClick = {
-                                    page = item
-                                    drawerScope.launch { drawerState.close() }
-                                },
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                            )
-                        }
-                        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
-                        NavigationDrawerItem(
-                            icon = { Text("⚙", fontSize = 17.sp) },
-                            label = { Text("Настройки и темы", fontWeight = FontWeight.SemiBold) },
-                            selected = false,
-                            onClick = {
-                                dialog = "settings"
-                                drawerScope.launch { drawerState.close() }
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                        )
-                        NavigationDrawerItem(
-                            icon = { Text("↻", fontSize = 17.sp) },
-                            label = {
-                                Column {
-                                    Text("Обновить приложение", fontWeight = FontWeight.SemiBold)
-                                    Text("Версия ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            },
-                            selected = false,
-                            onClick = {
-                                drawerScope.launch { drawerState.close() }
-                                activity?.let { AppUpdater.checkNow(it) }
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                        )
-                        Spacer(Modifier.height(16.dp))
-                    }
-                }
-            }
-        ) {
-            VipAmbientBackground(backgroundStyle = bgStyle) {
+        VipAmbientBackground(backgroundStyle = bgStyle) {
+            Box(Modifier.fillMaxSize()) {
                 Scaffold(
                     containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                     topBar = {
                         TopAppBar(
                             title = {
                                 Column {
-                                    Text(page, fontWeight = FontWeight.ExtraBold)
+                                    Text(
+                                        if (page == "Хаб") "Меню" else page,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
                                     if (page == "Главная") {
-                                        Text("Личный финансовый кабинет", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            "Личный финансовый кабинет",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             },
@@ -429,107 +388,83 @@ fun FinanceApp(s: FinanceStore) {
                                 titleContentColor = MaterialTheme.colorScheme.onBackground
                             ),
                             navigationIcon = {
-                                Surface(
-                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp).size(44.dp),
-                                    shape = RoundedCornerShape(15.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.20f))
-                                ) {
-                                    IconButton(
-                                        onClick = { drawerScope.launch { if (drawerState.isClosed) drawerState.open() else drawerState.close() } },
-                                        modifier = Modifier.fillMaxSize()
+                                if (isSubScreen) {
+                                    Surface(
+                                        modifier = Modifier.padding(start = 12.dp, end = 6.dp).size(42.dp).clip(CircleShape).clickable { page = "Хаб" },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                                     ) {
-                                        Text("☰", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад", modifier = Modifier.size(20.dp))
+                                        }
                                     }
                                 }
                             },
                             actions = {
                                 Surface(
-                                    modifier = Modifier.padding(end = 6.dp).size(42.dp).clip(CircleShape).clickable {
+                                    modifier = Modifier.padding(end = 6.dp).size(40.dp).clip(CircleShape).clickable {
+                                        val nextTheme = when (theme) { "dark" -> "light"; "light" -> "system"; else -> "dark" }
+                                        theme = nextTheme
+                                        s.saveTheme(nextTheme)
+                                    },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = when (theme) {
+                                                "dark" -> Icons.Rounded.DarkMode
+                                                "light" -> Icons.Rounded.LightMode
+                                                else -> Icons.Rounded.Contrast
+                                            },
+                                            contentDescription = "Тема",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.padding(end = 6.dp).size(40.dp).clip(CircleShape).clickable {
                                         hideBalances = !hideBalances
                                         s.saveHideBalances(hideBalances)
                                     },
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                                    color = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text(if (hideBalances) "🙈" else "👁", fontSize = 16.sp)
+                                        Icon(
+                                            imageVector = if (hideBalances) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Скрыть баланс",
+                                            modifier = Modifier.size(19.dp)
+                                        )
                                     }
                                 }
                                 Surface(
-                                    modifier = Modifier.padding(end = 12.dp).size(42.dp).clip(CircleShape).clickable { dialog = "settings" },
+                                    modifier = Modifier.padding(end = 12.dp).size(40.dp).clip(CircleShape).clickable { dialog = "settings" },
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                                    color = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text("⚙", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Rounded.Tune, contentDescription = "Настройки", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
                                     }
                                 }
                             }
                         )
-                    },
-                    bottomBar = {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                            tonalElevation = 8.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
-                        ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).clickable { page = "Главная" },
-                                    shape = RoundedCornerShape(15.dp),
-                                    color = if (page == "Главная") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text("⌂", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (page == "Главная") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                Button(
-                                    onClick = { page = "Расходы" },
-                                    modifier = Modifier.weight(1f).height(46.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                ) { Text("− Расход", fontWeight = FontWeight.ExtraBold) }
-                                Button(
-                                    onClick = { page = "Доходы" },
-                                    modifier = Modifier.weight(1f).height(46.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                ) { Text("+ Доход", fontWeight = FontWeight.ExtraBold) }
-                                Surface(
-                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).clickable { page = "Категории" },
-                                    shape = RoundedCornerShape(15.dp),
-                                    color = if (page == "Категории") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text("◈", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (page == "Категории") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
                     }
                 ) { pad ->
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .padding(pad)
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(top = pad.calculateTopPadding())
+                            .padding(horizontal = 16.dp)
                     ) {
                         val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
                         val missingRates = usedCurrencies.filter { it != currency && it !in rates }
@@ -552,21 +487,41 @@ fun FinanceApp(s: FinanceStore) {
                             targetState = page,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             transitionSpec = {
-                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 28 }) togetherWith fadeOut(tween(150))
+                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 32 }) togetherWith fadeOut(tween(140))
                             },
                             label = "pageTransition"
                         ) { activePage ->
                             when (activePage) {
                                 "Главная" -> Home(
-                                    total, currency, accounts, auto, rates, selected, inc, exp,
-                                    goals, debts, reminders, categories, budgets, tx,
-                                    hideBalances,
-                                    { hideBalances = !hideBalances; s.saveHideBalances(hideBalances) },
-                                    ::add, { page = "Бюджеты" }, { dialog = "account" }, { page = it }
-                                ) { selected = it }
+                                    total = total, c = currency, accounts = accounts, auto = auto, r = rates,
+                                    selected = selected, income = inc, expense = exp,
+                                    goals = goals, debts = debts, reminders = reminders,
+                                    categories = categories, budgets = budgets, transactions = tx,
+                                    hideBalances = hideBalances,
+                                    onToggleHideBalances = { hideBalances = !hideBalances; s.saveHideBalances(hideBalances) },
+                                    onQuickExpense = { repeatSource = null; dialog = "expense" },
+                                    onQuickIncome = { repeatSource = null; dialog = "income" },
+                                    onQuickTransfer = { openTransferDialog() },
+                                    onVoiceTransaction = ::add,
+                                    onOpenBudgets = { page = "Бюджеты" },
+                                    onAddAccount = { editingAccount = null; dialog = "account" },
+                                    onNavigate = { page = it },
+                                    pick = { selected = it }
+                                )
+                                "Хаб" -> HubScreen(
+                                    accountsCount = visible.size,
+                                    categoriesCount = categories.size,
+                                    budgetsCount = budgets.size,
+                                    goalsCount = goals.count { it.saved < it.target },
+                                    debtsCount = debts.count { it.paid < it.amount },
+                                    remindersCount = reminders.count { !it.done },
+                                    onNavigate = { page = it },
+                                    onOpenSettings = { dialog = "settings" },
+                                    onCheckUpdate = { activity?.let { AppUpdater.checkNow(it) } }
+                                )
                                 "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
-                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { dialog = "expense" }, ::remove, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::remove, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" })
                                 "Категории" -> Categories(
                                     items = categories,
@@ -604,7 +559,29 @@ fun FinanceApp(s: FinanceStore) {
                         }
                     }
                 }
+
+                // Floating Pill Dock overlay at the bottom
+                Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                    FloatingVipDock(
+                        currentPage = page,
+                        onSelectTab = { page = it },
+                        onAddClick = { quickSheetOpen = true }
+                    )
+                }
             }
+        }
+
+        // QUICK ACTION BOTTOM SHEET
+        if (quickSheetOpen) {
+            QuickActionSheet(
+                onDismiss = { quickSheetOpen = false },
+                onExpense = { repeatSource = null; dialog = "expense" },
+                onIncome = { repeatSource = null; dialog = "income" },
+                onTransfer = { openTransferDialog() },
+                onAccount = { editingAccount = null; dialog = "account" },
+                onGoal = { editingGoalDetails = null; dialog = "goal" },
+                onReminder = { dialog = "reminder" }
+            )
         }
 
         // DIALOGS
@@ -687,7 +664,7 @@ fun FinanceApp(s: FinanceStore) {
             VipModalDialog(
                 title = "Проверка выписки",
                 subtitle = "Найдено операций: ${imported.size}",
-                symbol = "🏦",
+                iconVector = Icons.Rounded.AccountBalance,
                 onDismiss = { statementImportDraft = null },
                 footer = {
                     TextButton(onClick = { statementImportDraft = null }, modifier = Modifier.weight(1f)) { Text("Отмена") }
@@ -709,7 +686,7 @@ fun FinanceApp(s: FinanceStore) {
             VipModalDialog(
                 title = "Удалить «${account.name}»?",
                 subtitle = "Это действие нельзя отменить",
-                symbol = "🗑",
+                iconVector = Icons.Rounded.DeleteOutline,
                 accentColor = MaterialTheme.colorScheme.error,
                 onDismiss = { deletingAccount = null },
                 footer = {
@@ -737,4 +714,4 @@ fun FinanceApp(s: FinanceStore) {
     }
 }
 
-// VIP Finance 8.0 Luxury Edition
+// VIP Finance 9.0 Atelier Private Edition

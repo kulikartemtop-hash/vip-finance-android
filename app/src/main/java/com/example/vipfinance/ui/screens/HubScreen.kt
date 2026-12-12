@@ -1,0 +1,169 @@
+package com.example.vipfinance.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.vipfinance.BuildConfig
+import com.example.vipfinance.ui.components.*
+
+private data class HubItem(
+    val page: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accent: Color
+)
+
+@Composable
+internal fun HubScreen(
+    accountsCount: Int,
+    categoriesCount: Int,
+    budgetsCount: Int,
+    goalsCount: Int,
+    debtsCount: Int,
+    remindersCount: Int,
+    onNavigate: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onCheckUpdate: () -> Unit
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val error = MaterialTheme.colorScheme.error
+
+    val financeItems = listOf(
+        HubItem("Счета", "Счета и карты", "$accountsCount активных", Icons.Rounded.CreditCard, primary),
+        HubItem("Категории", "Категории", "$categoriesCount в каталоге", Icons.Rounded.Category, secondary),
+        HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, tertiary),
+        HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
+        HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
+        HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, primary)
+    )
+
+    val planningItems = listOf(
+        HubItem("Цели", "Цели", "$goalsCount накоплений", Icons.Rounded.Flag, primary),
+        HubItem("Долги", "Долги", "$debtsCount записей", Icons.Rounded.SwapHoriz, error),
+        HubItem("Напоминания", "Напоминания", "$remindersCount активных", Icons.Rounded.NotificationsActive, secondary),
+        HubItem("Конвертер", "Конвертер", "Курсы валют", Icons.Rounded.CurrencyExchange, tertiary),
+        HubItem("Чеки", "Чеки и выписки", "OCR + импорт", Icons.Rounded.DocumentScanner, primary),
+        HubItem("VIP Центр", "VIP Центр", "Умные функции", Icons.Rounded.AutoAwesome, secondary)
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 104.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF12151F), contentColor = Color(0xFFF7F4EC)),
+                border = BorderStroke(1.dp, primary.copy(alpha = 0.35f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Color(0xFF10131D), Color(0xFF191E2E), Color(0xFF231F18))))
+                        .padding(20.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("PRIVATE WEALTH  •  ATELIER", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE2C166), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+                            Text("VIP Finance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF9F6EE))
+                            Text("Все инструменты управления капиталом", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5BDCE))
+                        }
+                        Icon(Icons.Rounded.Diamond, contentDescription = null, tint = Color(0xFFE2C166), modifier = Modifier.size(34.dp))
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ФИНАНСЫ", style = MaterialTheme.typography.labelSmall, color = primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 4.dp))
+                financeItems.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { item -> HubTileCard(item, Modifier.weight(1f)) { onNavigate(item.page) } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ПЛАНИРОВАНИЕ И СЕРВИСЫ", style = MaterialTheme.typography.labelSmall, color = primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 4.dp))
+                planningItems.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { item -> HubTileCard(item, Modifier.weight(1f)) { onNavigate(item.page) } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("СИСТЕМА", style = MaterialTheme.typography.labelSmall, color = primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 4.dp))
+                VipCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenSettings) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        VipVectorBadge(Icons.Rounded.Tune, primary, size = 44.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Настройки и темы", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                            Text("7 люксовых тем, фоны, валюта, PIN и бэкап", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                VipCard(modifier = Modifier.fillMaxWidth(), onClick = onCheckUpdate) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        VipVectorBadge(Icons.Rounded.SystemUpdate, secondary, size = 44.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Обновление приложения", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text("Установлена версия ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubTileCard(item: HubItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    VipCard(
+        modifier = modifier,
+        shape = RoundedCornerShape(22.dp),
+        borderColor = item.accent.copy(alpha = 0.25f),
+        onClick = onClick
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            VipVectorBadge(item.icon, item.accent, size = 42.dp, cornerRadius = 13.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.title, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+    }
+}

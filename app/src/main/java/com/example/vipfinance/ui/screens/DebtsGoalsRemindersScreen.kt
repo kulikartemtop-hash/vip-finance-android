@@ -25,7 +25,7 @@ internal fun Debts(items: List<Debt>, add: () -> Unit, progress: (Debt) -> Unit,
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {
@@ -134,7 +134,7 @@ internal fun Goals(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {
@@ -236,7 +236,7 @@ internal fun Reminders(items: List<Reminder>, add: () -> Unit, toggle: (Reminder
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {

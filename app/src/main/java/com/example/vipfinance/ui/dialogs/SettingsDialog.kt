@@ -85,6 +85,7 @@ internal fun SettingsDialog(
                 .heightIn(max = 790.dp),
             shape = RoundedCornerShape(30.dp),
             color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 14.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
         ) {
@@ -100,8 +101,9 @@ internal fun SettingsDialog(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.95f),
-                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.82f)
+                                        Color(0xFF11141E),
+                                        Color(0xFF1A1F2E),
+                                        Color(0xFF231F18)
                                     )
                                 )
                             )
@@ -480,7 +482,8 @@ private fun SettingsSection(title: String, subtitle: String, content: @Composabl
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
@@ -493,7 +496,8 @@ private fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean,
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
     ) {
         Row(

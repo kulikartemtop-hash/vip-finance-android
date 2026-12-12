@@ -81,6 +81,7 @@ internal fun TransactionDialog(
             modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 800.dp),
             shape = RoundedCornerShape(30.dp),
             color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 14.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
         ) {
@@ -90,7 +91,7 @@ internal fun TransactionDialog(
                     Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.linearGradient(listOf(headerAccent, MaterialTheme.colorScheme.primary)),
+                            Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1C2131), headerAccent.copy(alpha = 0.55f))),
                             RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
                         )
                         .padding(horizontal = 22.dp, vertical = 18.dp)
@@ -194,8 +195,8 @@ internal fun TransactionDialog(
                                     Surface(
                                         modifier = Modifier.fillMaxWidth().clickable { categoryPickerOpen = true },
                                         shape = RoundedCornerShape(16.dp),
-                                        color = uiColor(selectedCategory.color).copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, uiColor(selectedCategory.color).copy(alpha = 0.45f))
+                                        color = softLuxuryColor(selectedCategory.color).copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, softLuxuryColor(selectedCategory.color).copy(alpha = 0.45f))
                                     ) {
                                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                             VipIconBadge(selectedCategory.icon, selectedCategory.color, size = 42.dp, cornerRadius = 13.dp)
@@ -204,7 +205,7 @@ internal fun TransactionDialog(
                                                 Text("Выбрана категория", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(selectedCategory.name, fontWeight = FontWeight.Bold)
                                             }
-                                            Text("Изменить ›", style = MaterialTheme.typography.labelMedium, color = uiColor(selectedCategory.color), fontWeight = FontWeight.Bold)
+                                            Text("Изменить ›", style = MaterialTheme.typography.labelMedium, color = softLuxuryColor(selectedCategory.color), fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 } else {
@@ -297,6 +298,7 @@ internal fun CategoryPickerDialog(
             modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 680.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 14.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
         ) {
@@ -324,8 +326,8 @@ internal fun CategoryPickerDialog(
                             Surface(
                                 modifier = Modifier.fillMaxWidth().clickable { onSelect(item) },
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) uiColor(item.color).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, if (isSelected) uiColor(item.color) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                                color = if (isSelected) softLuxuryColor(item.color).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, if (isSelected) softLuxuryColor(item.color) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                             ) {
                                 Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     VipIconBadge(item.icon, item.color, size = 42.dp, cornerRadius = 13.dp)
@@ -334,7 +336,7 @@ internal fun CategoryPickerDialog(
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text(if (isSelected) "Выбрана" else "Нажмите для выбора", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    if (isSelected) Text("✓", color = uiColor(item.color), fontWeight = FontWeight.ExtraBold)
+                                    if (isSelected) Text("✓", color = softLuxuryColor(item.color), fontWeight = FontWeight.ExtraBold)
                                 }
                             }
                         }

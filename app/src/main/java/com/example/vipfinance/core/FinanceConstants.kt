@@ -19,8 +19,8 @@ internal val pages = listOf(
 )
 
 internal val backgroundStyles = listOf(
-    "aurora" to "Северное сияние",
     "gold_glow" to "Золотое свечение",
+    "aurora" to "Северное сияние",
     "mesh" to "Геометрия люкс",
     "minimal" to "Чистый минимал"
 )
@@ -31,39 +31,40 @@ internal val incomeCategoryNames = setOf(
     "Возврат средств", "Продажа вещей", "Прочие доходы"
 )
 
+// Muted, refined private-banking palette (calm, never acid/neon)
 internal val defaultCategories = listOf(
-    Category(name = "Продукты", kind = "expense", icon = "shopping_cart", color = "#2E9E5B"),
-    Category(name = "Транспорт", kind = "expense", icon = "directions_car", color = "#2979FF"),
-    Category(name = "Жильё", kind = "expense", icon = "home", color = "#8E44AD"),
-    Category(name = "Развлечения", kind = "expense", icon = "movie", color = "#F39C12"),
-    Category(name = "Здоровье", kind = "expense", icon = "favorite", color = "#E53935"),
-    Category(name = "Покупки", kind = "expense", icon = "shopping_bag", color = "#A67C52"),
-    Category(name = "Связь", kind = "expense", icon = "phone", color = "#3F51B5"),
-    Category(name = "Подписки", kind = "expense", icon = "subscriptions", color = "#6C47FF"),
-    Category(name = "Образование", kind = "expense", icon = "school", color = "#0097A7"),
-    Category(name = "Путешествия", kind = "expense", icon = "flight", color = "#00ACC1"),
-    Category(name = "Автомобиль", kind = "expense", icon = "directions_car", color = "#1E88E5"),
-    Category(name = "Топливо", kind = "expense", icon = "fuel", color = "#FB8C00"),
-    Category(name = "Ремонт", kind = "expense", icon = "repair", color = "#7E57C2"),
-    Category(name = "Одежда и обувь", kind = "expense", icon = "clothes", color = "#8D6E63"),
-    Category(name = "Рестораны и кафе", kind = "expense", icon = "restaurant", color = "#D4AF37"),
-    Category(name = "Спорт", kind = "expense", icon = "fitness", color = "#00BFA5"),
-    Category(name = "Домашние животные", kind = "expense", icon = "pets", color = "#AB47BC"),
-    Category(name = "Налоги и комиссии", kind = "expense", icon = "taxes", color = "#607D8B"),
-    Category(name = "Кредиты", kind = "expense", icon = "account_balance", color = "#3949AB"),
-    Category(name = "Другое", kind = "expense", icon = "category", color = "#757575"),
-    Category(name = "Зарплата", kind = "income", icon = "payments", color = "#00A878"),
-    Category(name = "Премия", kind = "income", icon = "gift", color = "#D4AF37"),
-    Category(name = "Подработка", kind = "income", icon = "briefcase", color = "#00897B"),
-    Category(name = "Бизнес", kind = "income", icon = "account_balance", color = "#5B35F5"),
-    Category(name = "Инвестиции", kind = "income", icon = "trending_up", color = "#00ACC1"),
-    Category(name = "Проценты по вкладам", kind = "income", icon = "savings", color = "#2E9E5B"),
-    Category(name = "Кэшбэк", kind = "income", icon = "credit_card", color = "#FB8C00"),
-    Category(name = "Подарки", kind = "income", icon = "gift", color = "#D81B60"),
-    Category(name = "Пенсия и пособия", kind = "income", icon = "payments", color = "#1E88E5"),
-    Category(name = "Возврат средств", kind = "income", icon = "credit_card", color = "#039BE5"),
-    Category(name = "Продажа вещей", kind = "income", icon = "shopping_bag", color = "#A67C52"),
-    Category(name = "Прочие доходы", kind = "income", icon = "category", color = "#757575")
+    Category(name = "Продукты", kind = "expense", icon = "shopping_cart", color = "#4A9E7D"),
+    Category(name = "Транспорт", kind = "expense", icon = "directions_car", color = "#5482B8"),
+    Category(name = "Жильё", kind = "expense", icon = "home", color = "#856BB0"),
+    Category(name = "Развлечения", kind = "expense", icon = "movie", color = "#C48A47"),
+    Category(name = "Здоровье", kind = "expense", icon = "favorite", color = "#B85C68"),
+    Category(name = "Покупки", kind = "expense", icon = "shopping_bag", color = "#967B62"),
+    Category(name = "Связь", kind = "expense", icon = "phone", color = "#5B6FA8"),
+    Category(name = "Подписки", kind = "expense", icon = "subscriptions", color = "#7A68B8"),
+    Category(name = "Образование", kind = "expense", icon = "school", color = "#4B8F9E"),
+    Category(name = "Путешествия", kind = "expense", icon = "flight", color = "#4A96A8"),
+    Category(name = "Автомобиль", kind = "expense", icon = "directions_car", color = "#5379A8"),
+    Category(name = "Топливо", kind = "expense", icon = "fuel", color = "#B88446"),
+    Category(name = "Ремонт", kind = "expense", icon = "repair", color = "#7D6B9E"),
+    Category(name = "Одежда и обувь", kind = "expense", icon = "clothes", color = "#8F7463"),
+    Category(name = "Рестораны и кафе", kind = "expense", icon = "restaurant", color = "#C5A34E"),
+    Category(name = "Спорт", kind = "expense", icon = "fitness", color = "#459688"),
+    Category(name = "Домашние животные", kind = "expense", icon = "pets", color = "#9A6B9E"),
+    Category(name = "Налоги и комиссии", kind = "expense", icon = "taxes", color = "#6C7D8C"),
+    Category(name = "Кредиты", kind = "expense", icon = "account_balance", color = "#5E6B9C"),
+    Category(name = "Другое", kind = "expense", icon = "category", color = "#747E8A"),
+    Category(name = "Зарплата", kind = "income", icon = "payments", color = "#429E7A"),
+    Category(name = "Премия", kind = "income", icon = "gift", color = "#C8A84E"),
+    Category(name = "Подработка", kind = "income", icon = "briefcase", color = "#488E7B"),
+    Category(name = "Бизнес", kind = "income", icon = "account_balance", color = "#6D62B8"),
+    Category(name = "Инвестиции", kind = "income", icon = "trending_up", color = "#4A94A8"),
+    Category(name = "Проценты по вкладам", kind = "income", icon = "savings", color = "#4D9976"),
+    Category(name = "Кэшбэк", kind = "income", icon = "credit_card", color = "#C48A47"),
+    Category(name = "Подарки", kind = "income", icon = "gift", color = "#B05D7E"),
+    Category(name = "Пенсия и пособия", kind = "income", icon = "payments", color = "#5482B8"),
+    Category(name = "Возврат средств", kind = "income", icon = "credit_card", color = "#4B8EA8"),
+    Category(name = "Продажа вещей", kind = "income", icon = "shopping_bag", color = "#967B62"),
+    Category(name = "Прочие доходы", kind = "income", icon = "category", color = "#747E8A")
 )
 
 internal val categorySearchAliases = mapOf(
@@ -115,11 +116,12 @@ internal val iconChoices = listOf(
     "briefcase", "trending_up", "crypto", "category"
 )
 
+// Refined luxury muted swatch palette
 internal val colorChoices = listOf(
-    "#D4AF37", "#6B4EFF", "#00A878", "#2979FF",
-    "#E53935", "#FB8C00", "#00ACC1", "#D81B60",
-    "#8E44AD", "#3F51B5", "#A67C52", "#00BFA5",
-    "#546E7A", "#263238"
+    "#C8A84E", "#4A9E7D", "#5482B8", "#7A68B8",
+    "#B85C68", "#C48A47", "#4A96A8", "#B05D7E",
+    "#856BB0", "#5B6FA8", "#967B62", "#459688",
+    "#6C7D8C", "#4A5568"
 )
 
 internal fun iconText(icon: String): String = when (icon) {
@@ -173,4 +175,21 @@ internal fun pageIcon(item: String): String = when (item) {
 
 internal fun uiColor(hex: String) = runCatching {
     Color(android.graphics.Color.parseColor(hex))
-}.getOrDefault(Color(0xFFD4AF37))
+}.getOrDefault(Color(0xFFC8A84E))
+
+// Softens any legacy neon hex color saved in user SharedPreferences into a refined luxury tone
+internal fun softLuxuryColor(hex: String): Color {
+    val raw = uiColor(hex)
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(
+        android.graphics.Color.rgb(
+            (raw.red * 255).toInt(),
+            (raw.green * 255).toInt(),
+            (raw.blue * 255).toInt()
+        ),
+        hsv
+    )
+    hsv[1] = hsv[1].coerceAtMost(0.54f)
+    hsv[2] = hsv[2].coerceIn(0.48f, 0.78f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}

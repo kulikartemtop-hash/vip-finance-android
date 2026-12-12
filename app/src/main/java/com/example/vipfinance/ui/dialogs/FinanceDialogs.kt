@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +30,7 @@ import java.util.Locale
 
 @Composable
 private fun VipIconGrid(selectedIcon: String, accentHex: String, onSelect: (String) -> Unit) {
-    val accent = uiColor(accentHex)
+    val accent = softLuxuryColor(accentHex)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         iconChoices.chunked(7).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -48,7 +50,7 @@ private fun VipIconGrid(selectedIcon: String, accentHex: String, onSelect: (Stri
                             .clickable { onSelect(key) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(iconText(key), fontSize = 18.sp)
+                        Icon(vipIconVector(key), contentDescription = null, tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
                 }
                 repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -64,7 +66,7 @@ private fun VipColorGrid(selectedHex: String, onSelect: (String) -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { hex ->
                     val active = hex.equals(selectedHex, ignoreCase = true)
-                    val col = uiColor(hex)
+                    val col = softLuxuryColor(hex)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -79,7 +81,7 @@ private fun VipColorGrid(selectedHex: String, onSelect: (String) -> Unit) {
                             .clickable { onSelect(hex) },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (active) Text("✓", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        if (active) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 }
                 repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -101,12 +103,12 @@ internal fun AccountDialog(
     var icon by remember(existing?.icon) { mutableStateOf(existing?.icon ?: if (t == "Карта") "credit_card" else "account_balance") }
     var iconColor by remember(existing?.iconColor) { mutableStateOf(existing?.iconColor ?: colorChoices.first()) }
     val balance = b.replace(',', '.').toDoubleOrNull()
-    val cardAccent = uiColor(iconColor)
+    val cardAccent = softLuxuryColor(iconColor)
 
     VipModalDialog(
         title = if (existing != null) "Настроить счёт" else if (t == "Карта") "Новая карта" else "Новый счёт",
         subtitle = "Персональное оформление, валюта и баланс",
-        symbol = iconText(icon),
+        iconVector = vipIconVector(icon),
         accentColor = cardAccent,
         onDismiss = close,
         footer = {
@@ -125,14 +127,14 @@ internal fun AccountDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(cardAccent, cardAccent.copy(alpha = 0.72f))))
+                .background(Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1C2131))))
                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
                 .padding(16.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.20f)), contentAlignment = Alignment.Center) {
-                        Text(iconText(icon), fontSize = 20.sp)
+                        Icon(vipIconVector(icon), contentDescription = null, tint = cardAccent, modifier = Modifier.size(22.dp))
                     }
                     Column {
                         Text(n.ifBlank { "Название счёта" }, color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
@@ -187,12 +189,12 @@ internal fun CategoryDialog(existing: Category?, initialKind: String, close: () 
     var kind by remember(existing?.id) { mutableStateOf(existing?.kind ?: initialKind) }
     var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "category") }
     var color by remember(existing?.id) { mutableStateOf(existing?.color ?: colorChoices.first()) }
-    val accent = uiColor(color)
+    val accent = softLuxuryColor(color)
 
     VipModalDialog(
         title = if (existing == null) "Новая категория" else "Редактировать категорию",
         subtitle = "Выберите иконку, цвет и тип операции",
-        symbol = iconText(icon),
+        iconVector = vipIconVector(icon),
         accentColor = accent,
         onDismiss = close,
         footer = {
@@ -266,7 +268,7 @@ internal fun BudgetDialog(
     VipModalDialog(
         title = if (editing == null) "Новый бюджет" else "Изменить бюджет",
         subtitle = "Установите лимит и период контроля",
-        symbol = "◔",
+        iconVector = Icons.Rounded.PieChart,
         onDismiss = close,
         footer = {
             TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
@@ -330,7 +332,7 @@ internal fun DebtDialog(close: () -> Unit, save: (Debt) -> Unit) {
     VipModalDialog(
         title = "Новый долг",
         subtitle = "Учёт обязательств и сроков возврата",
-        symbol = "↻",
+        iconVector = Icons.Rounded.SwapHoriz,
         accentColor = if (mine) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         onDismiss = close,
         footer = {
@@ -374,7 +376,7 @@ internal fun DebtProgressDialog(debt: Debt?, close: () -> Unit, save: (Debt) -> 
     VipModalDialog(
         title = "Погашение долга",
         subtitle = debt.person,
-        symbol = "💰",
+        iconVector = Icons.Rounded.Payments,
         onDismiss = close,
         footer = {
             TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
@@ -409,7 +411,7 @@ internal fun GoalDialog(c: String, initial: Goal?, close: () -> Unit, save: (Goa
     VipModalDialog(
         title = if (initial == null) "Новая цель" else "Изменить цель",
         subtitle = "Поставьте финансовую цель и срок",
-        symbol = "🎯",
+        iconVector = Icons.Rounded.Flag,
         onDismiss = close,
         footer = {
             TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
@@ -473,7 +475,7 @@ internal fun GoalProgressDialog(goal: Goal?, accounts: List<Account>, rates: Map
     VipModalDialog(
         title = "Пополнить цель",
         subtitle = goal.name,
-        symbol = "🎯",
+        iconVector = Icons.Rounded.Flag,
         onDismiss = close,
         footer = {
             TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
@@ -518,7 +520,7 @@ internal fun ReminderDialog(close: () -> Unit, save: (Reminder) -> Unit) {
     VipModalDialog(
         title = "Новое напоминание",
         subtitle = "Запланируйте платёж или задачу",
-        symbol = "⏰",
+        iconVector = Icons.Rounded.NotificationsActive,
         onDismiss = close,
         footer = {
             TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
 import com.example.vipfinance.core.*
 import com.example.vipfinance.ui.components.*
@@ -75,12 +73,7 @@ internal fun Categories(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Luxury Summary Header Card
-        VipCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f),
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-        ) {
+        VipCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 VipSectionHeader(
                     eyebrow = "Каталог и статистика",
@@ -96,25 +89,26 @@ internal fun Categories(
                     MetricCard(
                         title = if (selectedKind == "income") "Всего доходов" else "Всего расходов",
                         value = money(grandTotal, currency),
-                        accent = if (selectedKind == "income") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        accent = if (selectedKind == "income") MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1.3f)
                     )
                     MetricCard(
                         title = "Операций",
                         value = relevantTx.size.toString(),
-                        accent = MaterialTheme.colorScheme.secondary,
+                        accent = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(0.7f)
                     )
                 }
             }
         }
 
-        // Animated Segmented Tab Switcher
+        // Animated Segmented Switcher
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
         ) {
             Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("expense" to "↘ Расходы (${items.count { it.kind == "expense" }})", "income" to "↗ Доходы (${items.count { it.kind == "income" }})").forEach { (kind, label) ->
@@ -142,7 +136,6 @@ internal fun Categories(
             }
         }
 
-        // Search + Sort
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -184,25 +177,25 @@ internal fun Categories(
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 12.dp)
+                contentPadding = PaddingValues(bottom = 104.dp)
             ) {
                 items(visibleItems, key = { "${it.category.kind}:${it.category.id}" }) { row ->
                     val c0 = row.category
                     val share = if (grandTotal > 0.0) (row.totalAmount / grandTotal * 100.0).toInt() else 0
                     val barRatio = if (row.totalAmount > 0.0) (row.totalAmount / maxCategorySum).toFloat() else 0f
-                    val accent = uiColor(c0.color)
+                    val softAccent = softLuxuryColor(c0.color)
 
                     VipCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp),
-                        borderColor = accent.copy(alpha = 0.25f)
+                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                VipIconBadge(icon = c0.icon, colorHex = c0.color, size = 48.dp, cornerRadius = 15.dp)
+                                VipIconBadge(icon = c0.icon, colorHex = c0.color, size = 46.dp, cornerRadius = 14.dp)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(c0.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                    Text(c0.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
                                         if (row.txCount > 0) "${row.txCount} оп. • $share% раздела"
                                         else if (c0.kind == "income") "Источник дохода • нет операций"
@@ -211,22 +204,22 @@ internal fun Categories(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         money(row.totalAmount, currency),
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (row.totalAmount > 0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (row.totalAmount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     Surface(
                                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onQuickAdd(c0) },
                                         shape = RoundedCornerShape(10.dp),
-                                        color = accent.copy(alpha = 0.16f)
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     ) {
                                         Text(
                                             "+ Операция",
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            color = accent,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -234,7 +227,7 @@ internal fun Categories(
                                 }
                             }
                             if (row.totalAmount > 0.0) {
-                                VipAnimatedProgressBar(progress = barRatio, color = accent, height = 6.dp)
+                                VipAnimatedProgressBar(progress = barRatio, color = softAccent, height = 6.dp)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { edit(c0) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
