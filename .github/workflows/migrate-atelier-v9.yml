@@ -19,7 +19,6 @@ jobs:
           ref: main
           fetch-depth: 0
       - name: Validate and extract Atelier v9 archive
-        id: source
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -41,16 +40,16 @@ jobs:
               raise SystemExit(f"Unexpected version: {version} ({code})")
           if not os.path.isfile(f"{src}/app/src/main/AndroidManifest.xml"):
               raise SystemExit("AndroidManifest.xml missing")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"src={src}\nversion={version}\ncode={code}\n")
           print(f"Validated {len(names)} archive entries; {version} ({code})")
           PY
+          SRC=$(find /tmp/atelier-v9 -mindepth 1 -maxdepth 1 -type d | head -1)
           CURRENT_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('app/build.gradle').read()).group(1))")
-          test "${{ steps.source.outputs.code }}" -gt "$CURRENT_CODE"
-          rsync -a --delete "${{ steps.source.outputs.src }}/app/" app/
+          NEW_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('$SRC/app/build.gradle').read()).group(1))")
+          test "$NEW_CODE" -gt "$CURRENT_CODE"
+          rsync -a --delete "$SRC/app/" app/
           # Keep the proven repository Gradle setup and release workflow; only replace app source.
-          if [ -f "${{ steps.source.outputs.src }}/ARCHITECTURE.md" ]; then cp "${{ steps.source.outputs.src }}/ARCHITECTURE.md" ARCHITECTURE.md; fi
-          if [ -f "${{ steps.source.outputs.src }}/CHANGELOG_V25_V35.md" ]; then cp "${{ steps.source.outputs.src }}/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
+          if [ -f "$SRC/ARCHITECTURE.md" ]; then cp "$SRC/ARCHITECTURE.md" ARCHITECTURE.md; fi
+          if [ -f "$SRC/CHANGELOG_V25_V35.md" ]; then cp "$SRC/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
           grep -q 'versionName "9.0.0"' app/build.gradle
           grep -q 'versionCode 900' app/build.gradle
       - name: Set up JDK
