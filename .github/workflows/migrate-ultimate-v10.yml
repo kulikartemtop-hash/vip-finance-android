@@ -69,6 +69,43 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$NEW_CODE" >> "$GITHUB_OUTPUT"
           rsync -a --delete "$SRC/app/" app/
+          python3 - <<'PY'
+          from pathlib import Path
+          flow = Path("app/src/main/java/com/example/vipfinance/FlowCenter.kt")
+          text = flow.read_text()
+          if "import androidx.compose.foundation.BorderStroke" not in text:
+              text = text.replace("import androidx.compose.foundation.background", "import androidx.compose.foundation.BorderStroke\nimport androidx.compose.foundation.background", 1)
+          if "private fun FlowMetricCard(" not in text:
+              text += """
+
+          @Composable
+          private fun FlowMetricCard(title: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+              Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                  Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                      Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                      Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
+                  }
+              }
+          }
+          """
+          flow.write_text(text)
+          dialogs = Path("app/src/main/java/com/example/vipfinance/ui/dialogs/FinanceDialogs.kt")
+          text = dialogs.read_text()
+          text = text.replace(
+              'ObsidianChip("Расход", selected = kind == "expense", icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { kind = "expense" }',
+              'ObsidianChip("Расход", selected = kind == "expense", onClick = { kind = "expense" }, icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))')
+          text = text.replace(
+              'ObsidianChip("Доход", selected = kind == "income", icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { kind = "income" }',
+              'ObsidianChip("Доход", selected = kind == "income", onClick = { kind = "income" }, icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))')
+          text = text.replace(
+              'ObsidianChip("Я должен", selected = mine, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { mine = true }',
+              'ObsidianChip("Я должен", selected = mine, onClick = { mine = true }, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))')
+          text = text.replace(
+              'ObsidianChip("Мне должны", selected = !mine, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { mine = false }',
+              'ObsidianChip("Мне должны", selected = !mine, onClick = { mine = false }, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))')
+          dialogs.write_text(text)
+          print("Applied FlowCenter and ObsidianChip compile fixes")
+          PY
           if [ -f "$SRC/ARCHITECTURE.md" ]; then cp "$SRC/ARCHITECTURE.md" ARCHITECTURE.md; fi
           if [ -f "$SRC/CHANGELOG_V25_V35.md" ]; then cp "$SRC/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
           echo "Migrated VIP Finance $VERSION ($NEW_CODE)"
