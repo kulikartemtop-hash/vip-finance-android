@@ -11,14 +11,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Inspect ZIP structure
+      - name: Compare archive with current project
         run: |
+          set -e
+          mkdir -p /tmp/archive
           python3 - <<'PY'
           import zipfile
-          p = "vip-finance-android-modular-v2.zip"
-          with zipfile.ZipFile(p) as z:
-              for i in z.infolist():
-                  print(f"{i.file_size:>10}  {i.filename}")
+          with zipfile.ZipFile("vip-finance-android-modular-v2.zip") as z:
               bad = z.testzip()
-              print("ZIP_INTEGRITY:", "OK" if bad is None else f"BROKEN:{bad}")
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              z.extractall("/tmp/archive")
           PY
+          SRC="/tmp/archive/vip-finance-android-backup-full-source-2026-12-12"
+          echo "=== ARCHIVE ROOT ==="
+          find "$SRC" -maxdepth 3 -type f | sort
+          echo "=== DIFFERENCES (archive vs current repository) ==="
+          diff -qr "$SRC" . --exclude=.git --exclude='*.zip' --exclude=inspect-archive.yml || true
+          echo "=== APP SOURCE FILE COUNTS ==="
+          echo "archive: $(find "$SRC/app/src/main" -type f | wc -l)"
+          echo "current: $(find app/src/main -type f | wc -l)"
