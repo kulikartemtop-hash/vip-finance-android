@@ -1,0 +1,72 @@
+name: Migrate VIP Finance Luxury v3
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'vip-finance-android-luxury-v3.zip'
+permissions:
+  contents: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Validate and restore Luxury v3 source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("vip-finance-android-luxury-v3.zip") as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              z.extractall("/tmp/vip-finance-luxury-v3")
+          PY
+          SRC="/tmp/vip-finance-luxury-v3/vip-finance-android-backup-full-source-2026-12-12"
+          test -f "$SRC/app/build.gradle"
+          test -f "$SRC/app/src/main/AndroidManifest.xml"
+          grep -q 'versionName "8.0.0"' "$SRC/app/build.gradle"
+          grep -q 'versionCode 750' "$SRC/app/build.gradle"
+          CURRENT_CODE=$(sed -n 's/.*versionCode \\([0-9]*\\).*/\\1/p' app/build.gradle | head -1)
+          NEW_CODE=$(sed -n 's/.*versionCode \\([0-9]*\\).*/\\1/p' "$SRC/app/build.gradle" | head -1)
+          test "$NEW_CODE" -gt "$CURRENT_CODE"
+          rsync -a --delete "$SRC/app/" app/
+          cp "$SRC/build.gradle" build.gradle
+          cp "$SRC/settings.gradle" settings.gradle
+          cp "$SRC/gradle.properties" gradle.properties
+          for f in ARCHITECTURE.md CHANGELOG_V25_V35.md DESIGN_AI_BRIEF.md DEVELOPMENT_ROADMAP.md QWEN_APP_SOURCE_CODE.md; do
+            if [ -f "$SRC/$f" ]; then cp "$SRC/$f" "$f"; fi
+          done
+          echo "Migrated VIP Finance to version 8.0.0 (750)"
+          echo "Kotlin source files: $(find app/src/main -type f | wc -l)"
+      - name: Build migrated Debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Verify APK
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Commit migrated source
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app build.gradle settings.gradle gradle.properties ARCHITECTURE.md CHANGELOG_V25_V35.md DESIGN_AI_BRIEF.md DEVELOPMENT_ROADMAP.md QWEN_APP_SOURCE_CODE.md
+          git commit -m "Release VIP Finance 8.0.0 Luxury Edition"
+          git push origin HEAD:main
