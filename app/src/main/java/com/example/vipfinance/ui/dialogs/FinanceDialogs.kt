@@ -1,20 +1,14 @@
 package com.example.vipfinance.ui.dialogs
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,7 +17,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
@@ -32,6 +25,68 @@ import com.example.vipfinance.ui.components.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+@Composable
+private fun VipIconGrid(selectedIcon: String, accentHex: String, onSelect: (String) -> Unit) {
+    val accent = uiColor(accentHex)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        iconChoices.chunked(7).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { key ->
+                    val active = key == selectedIcon
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (active) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface)
+                            .border(
+                                width = if (active) 2.dp else 1.dp,
+                                color = if (active) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(13.dp)
+                            )
+                            .clickable { onSelect(key) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(iconText(key), fontSize = 18.sp)
+                    }
+                }
+                repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VipColorGrid(selectedHex: String, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        colorChoices.chunked(7).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { hex ->
+                    val active = hex.equals(selectedHex, ignoreCase = true)
+                    val col = uiColor(hex)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .background(col)
+                            .border(
+                                width = if (active) 3.dp else 1.dp,
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
+                            .clickable { onSelect(hex) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (active) Text("✓", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                }
+                repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun AccountDialog(
@@ -46,33 +101,84 @@ internal fun AccountDialog(
     var icon by remember(existing?.icon) { mutableStateOf(existing?.icon ?: if (t == "Карта") "credit_card" else "account_balance") }
     var iconColor by remember(existing?.iconColor) { mutableStateOf(existing?.iconColor ?: colorChoices.first()) }
     val balance = b.replace(',', '.').toDoubleOrNull()
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(if (existing != null) "Настроить счёт" else if (t == "Карта") "Новая карта" else "Новый счёт") },
-        text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(n, { n = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(b, { b = it }, label = { Text(if (existing == null) "Начальный баланс $c" else "Текущий баланс $c") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Text("Тип", fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(t == "Счёт", { t = "Счёт"; if (icon == "credit_card") icon = "account_balance" }, label = { Text("Счёт") })
-                    FilterChip(t == "Карта", { t = "Карта"; if (icon == "account_balance") icon = "credit_card" }, label = { Text("Карта") })
-                    FilterChip(t == "Наличные", { t = "Наличные"; if (icon == "account_balance") icon = "wallet" }, label = { Text("Наличные") })
-                    FilterChip(t == "Накопления", { t = "Накопления"; icon = "savings" }, label = { Text("Накопления") })
+    val cardAccent = uiColor(iconColor)
+
+    VipModalDialog(
+        title = if (existing != null) "Настроить счёт" else if (t == "Карта") "Новая карта" else "Новый счёт",
+        subtitle = "Персональное оформление, валюта и баланс",
+        symbol = iconText(icon),
+        accentColor = cardAccent,
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save(Account(n.trim(), balance ?: 0.0, existing?.hidden ?: false, t, c, icon, iconColor)) },
+                enabled = n.isNotBlank() && balance != null,
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        // Live Card Preview
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(cardAccent, cardAccent.copy(alpha = 0.72f))))
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+                .padding(16.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.20f)), contentAlignment = Alignment.Center) {
+                        Text(iconText(icon), fontSize = 20.sp)
+                    }
+                    Column {
+                        Text(n.ifBlank { "Название счёта" }, color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                        Text("$t • $c", color = Color.White.copy(alpha = 0.80f), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-                Text("Валюта", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { items(currencies) { x -> FilterChip(c == x, { c = x }, label = { Text(x) }) } }
-                Text("Значок", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(iconChoices) { x -> FilterChip(icon == x, { icon = x }, label = { Text(iconText(x)) }) } }
-                Text("Цвет значка", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(colorChoices) { x -> FilterChip(iconColor == x, { iconColor = x }, label = { Box(Modifier.size(18.dp).clip(RoundedCornerShape(6.dp)).background(uiColor(x))) }) } }
+                Text(money(balance ?: 0.0, c), color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
             }
-        },
-        confirmButton = {
-            Button(onClick = { save(Account(n.trim(), balance ?: 0.0, existing?.hidden ?: false, t, c, icon, iconColor)) }, enabled = n.isNotBlank() && balance != null) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(close) { Text("Отмена") } }
-    )
+        }
+
+        DialogGroup("Основные данные") {
+            DialogField("Название", "Например: Tinkoff Black, Наличные", n, { n = it })
+            DialogField(if (existing == null) "Начальный баланс ($c)" else "Текущий баланс ($c)", "", b, { b = it })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("Счёт", "Карта", "Наличные", "Накопления")) { itemType ->
+                    FilterChip(
+                        selected = t == itemType,
+                        onClick = {
+                            t = itemType
+                            if (existing == null) {
+                                icon = when (itemType) {
+                                    "Карта" -> "credit_card"
+                                    "Наличные" -> "wallet"
+                                    "Накопления" -> "savings"
+                                    else -> "account_balance"
+                                }
+                            }
+                        },
+                        label = { Text(itemType) }
+                    )
+                }
+            }
+        }
+
+        DialogGroup("Валюта") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(currencies) { x -> FilterChip(c == x, { c = x }, label = { Text(x) }) }
+            }
+        }
+
+        DialogGroup("Иконка и цвет") {
+            VipIconGrid(selectedIcon = icon, accentHex = iconColor, onSelect = { icon = it })
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+            VipColorGrid(selectedHex = iconColor, onSelect = { iconColor = it })
+        }
+    }
 }
 
 @Composable
@@ -81,55 +187,68 @@ internal fun CategoryDialog(existing: Category?, initialKind: String, close: () 
     var kind by remember(existing?.id) { mutableStateOf(existing?.kind ?: initialKind) }
     var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "category") }
     var color by remember(existing?.id) { mutableStateOf(existing?.color ?: colorChoices.first()) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(if (existing == null) "Новая категория" else "Изменить категорию") },
-        text = {
-            Column(
-                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(name, { name = it }, label = { Text("Название категории") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Text("Тип категории", fontWeight = FontWeight.Bold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = kind == "expense", onClick = { kind = "expense" }, label = { Text("Расход") }, modifier = Modifier.weight(1f))
-                    FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("Доход") }, modifier = Modifier.weight(1f))
-                }
-                Text("Значок", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(iconChoices) { x -> FilterChip(icon == x, { icon = x }, label = { Text(iconText(x)) }) }
-                }
-                Text("Цвет", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(colorChoices) { x ->
-                        FilterChip(color == x, { color = x }, label = {
-                            Box(Modifier.size(20.dp).clip(RoundedCornerShape(7.dp)).background(uiColor(x)))
-                        })
-                    }
-                }
-                Card(colors = CardDefaults.cardColors(containerColor = uiColor(color).copy(alpha = 0.16f))) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(uiColor(color)), contentAlignment = Alignment.Center) {
-                            Text(iconText(icon), color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(if (name.isBlank()) "Предпросмотр" else name, fontWeight = FontWeight.SemiBold)
-                            Text(if (kind == "income") "Категория дохода" else "Категория расхода", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+    val accent = uiColor(color)
+
+    VipModalDialog(
+        title = if (existing == null) "Новая категория" else "Редактировать категорию",
+        subtitle = "Выберите иконку, цвет и тип операции",
+        symbol = iconText(icon),
+        accentColor = accent,
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save(Category(id = existing?.id ?: System.currentTimeMillis(), name = name.trim(), kind = kind, icon = icon, color = color)) },
+                enabled = name.isNotBlank(),
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        // Live Preview Card
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+        ) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                VipIconBadge(icon = icon, colorHex = color, size = 48.dp, cornerRadius = 15.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(if (name.isBlank()) "Предпросмотр категории" else name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                    Text(if (kind == "income") "↗ Категория дохода" else "↘ Категория расхода", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = { save(Category(id = existing?.id ?: System.currentTimeMillis(), name = name.trim(), kind = kind, icon = icon, color = color)) }, enabled = name.isNotBlank()) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(close) { Text("Отмена") } }
-    )
+        }
+
+        DialogGroup("Параметры") {
+            DialogField("Название категории", "Например: Кофейни, Фриланс, Спорт", name, { name = it })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = kind == "expense", onClick = { kind = "expense" }, label = { Text("↘ Расход") }, modifier = Modifier.weight(1f))
+                FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("↗ Доход") }, modifier = Modifier.weight(1f))
+            }
+        }
+
+        DialogGroup("Иконка") {
+            VipIconGrid(selectedIcon = icon, accentHex = color, onSelect = { icon = it })
+        }
+
+        DialogGroup("Цвет акцента") {
+            VipColorGrid(selectedHex = color, onSelect = { color = it })
+        }
+    }
 }
 
 @Composable
-internal fun BudgetDialog(accounts: List<Account>, categories: List<Category>, c: String, editing: Budget?, close: () -> Unit, save: (Budget) -> Unit) {
+internal fun BudgetDialog(
+    accounts: List<Account>,
+    categories: List<Category>,
+    c: String,
+    editing: Budget?,
+    close: () -> Unit,
+    save: (Budget) -> Unit
+) {
     var n by remember(editing?.id) { mutableStateOf(editing?.name ?: "") }
     var lim by remember(editing?.id) { mutableStateOf(editing?.limit?.toString() ?: "") }
     val expenseCategories = categories.filter { it.kind == "expense" }
@@ -143,63 +262,57 @@ internal fun BudgetDialog(accounts: List<Account>, categories: List<Category>, c
     var per by remember(editing?.id) { mutableStateOf(editing?.period ?: "Месяц") }
     var budgetCurrency by remember(editing?.id) { mutableStateOf(editing?.currency ?: c) }
     val parsedLimit = lim.replace(" ", "").replace(",", ".").toDoubleOrNull() ?: 0.0
-    val title = if (editing == null) "Новый бюджет" else "Редактирование бюджета"
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title); if (editing != null) Text("Изменения сохраняются в существующий бюджет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-        text = {
-            Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(n, { n = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(lim, { lim = it }, label = { Text("Лимит " + budgetCurrency) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Text("Валюта бюджета", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(currencies) { code -> FilterChip(budgetCurrency == code, { budgetCurrency = code }, label = { Text(code) }) } }
-                Text("Период", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(listOf("Неделя", "Месяц", "3 месяца", "6 месяцев", "Год")) { value -> FilterChip(per == value, { per = value }, label = { Text(value) }) } }
-                Text("Категория расхода", fontWeight = FontWeight.Bold)
-                Text(
-                    "Бюджет создаётся для одной из существующих категорий расходов. Категория «Все» не используется.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (expenseCategories.isEmpty()) {
-                    Text(
-                        "Пока нет категорий расходов. Сначала добавьте категорию в меню «Категории».",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        items(expenseCategories) { z ->
-                            FilterChip(cat == z.name, { cat = z.name }, label = { Text(iconText(z.icon) + " " + z.name) })
-                        }
-                    }
+
+    VipModalDialog(
+        title = if (editing == null) "Новый бюджет" else "Изменить бюджет",
+        subtitle = "Установите лимит и период контроля",
+        symbol = "◔",
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save(Budget(id = editing?.id ?: System.currentTimeMillis(), name = n.trim(), category = cat, accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per)) },
+                enabled = n.isNotBlank() && parsedLimit > 0 && expenseCategories.any { it.name == cat },
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text(if (editing == null) "Создать" else "Сохранить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        DialogGroup("Название и лимит") {
+            DialogField("Название", "Например: Продукты на месяц", n, { n = it })
+            DialogField("Лимит ($budgetCurrency)", "", lim, { lim = it })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(currencies) { code -> FilterChip(budgetCurrency == code, { budgetCurrency = code }, label = { Text(code) }) }
+            }
+        }
+
+        DialogGroup("Период") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("Неделя", "Месяц", "3 месяца", "6 месяцев", "Год")) { value ->
+                    FilterChip(per == value, { per = value }, label = { Text(value) })
                 }
-                if (editing != null && cat.isBlank()) {
-                    Text(
-                        "У этого бюджета нет действующей категории. Выберите существующую категорию, чтобы сохранить изменения.",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Text("Счёт / карта", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    item { FilterChip(acc.isBlank(), { acc = "" }, label = { Text("Все") }) }
-                    items(accounts) { z -> FilterChip(acc == z.name, { acc = z.name }, label = { Text(iconText(z.icon) + " " + z.name) }) }
-                }
-                if (parsedLimit > 0 && n.isNotBlank()) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Предпросмотр", fontWeight = FontWeight.Bold)
-                            Text(n + " • " + per + " • " + cat.ifBlank { "категория не выбрана" } + " • " + acc.ifBlank { "все счета" })
-                            Text("Лимит: " + money(parsedLimit, budgetCurrency))
-                        }
+            }
+        }
+
+        DialogGroup("Категория расхода") {
+            if (expenseCategories.isEmpty()) {
+                Text("Сначала добавьте категорию расходов в разделе «Категории».", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(expenseCategories) { z ->
+                        FilterChip(cat == z.name, { cat = z.name }, label = { Text("${iconText(z.icon)} ${z.name}") })
                     }
                 }
             }
-        },
-        confirmButton = { Button(onClick = { save(Budget(id = editing?.id ?: System.currentTimeMillis(), name = n.trim(), category = cat, accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per)) }, enabled = n.isNotBlank() && parsedLimit > 0 && expenseCategories.any { it.name == cat }) { Text(if (editing == null) "Создать" else "Сохранить изменения") } },
-        dismissButton = { TextButton(close) { Text("Отмена") } }
-    )
+        }
+
+        DialogGroup("Счёт / карта") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item { FilterChip(acc.isBlank(), { acc = "" }, label = { Text("Все счета") }) }
+                items(accounts) { z -> FilterChip(acc == z.name, { acc = z.name }, label = { Text("${iconText(z.icon)} ${z.name}") }) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -213,99 +326,218 @@ internal fun DebtDialog(close: () -> Unit, save: (Debt) -> Unit) {
     var note by remember { mutableStateOf("") }
     val amount = amountText.replace(',', '.').toDoubleOrNull()
     val rateValue = rate.replace(',', '.').toDoubleOrNull() ?: 0.0
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Новый долг") },
-        text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(p, { p = it }, label = { Text("Человек") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(amountText, { amountText = it }, label = { Text("Сумма RUB") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(mine, { mine = true }, label = { Text("Я должен") }); FilterChip(!mine, { mine = false }, label = { Text("Мне должны") }) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Начислять проценты", Modifier.weight(1f)); Switch(interest, { interest = it }) }
-                if (interest) OutlinedTextField(rate, { rate = it }, label = { Text("Разовая надбавка, % от суммы") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(due, { due = it }, label = { Text("Срок погашения") }, placeholder = { Text("дд.мм.гггг") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(note, { note = it }, label = { Text("Заметка") }, modifier = Modifier.fillMaxWidth())
+
+    VipModalDialog(
+        title = "Новый долг",
+        subtitle = "Учёт обязательств и сроков возврата",
+        symbol = "↻",
+        accentColor = if (mine) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save(Debt(person = p.trim(), amount = amount ?: 0.0, mine = mine, interest = interest, interestRate = rateValue, dueDate = due.trim(), note = note.trim())) },
+                enabled = p.isNotBlank() && amount != null && amount > 0 && (!interest || rateValue >= 0),
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        DialogGroup("Направление и сумма") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(mine, { mine = true }, label = { Text("Я должен") }, modifier = Modifier.weight(1f))
+                FilterChip(!mine, { mine = false }, label = { Text("Мне должны") }, modifier = Modifier.weight(1f))
             }
-        },
-        confirmButton = { Button(onClick = { save(Debt(person = p, amount = amount ?: 0.0, mine = mine, interest = interest, interestRate = rateValue, dueDate = due.trim(), note = note.trim())) }, enabled = p.isNotBlank() && amount != null && amount > 0 && (!interest || rateValue >= 0)) { Text("Сохранить") } },
-        dismissButton = { TextButton(close) { Text("Отмена") } }
-    )
+            DialogField("Человек / организация", "", p, { p = it })
+            DialogField("Сумма (RUB)", "", amountText, { amountText = it })
+        }
+        DialogGroup("Проценты и срок") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Начислять проценты", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Switch(interest, { interest = it })
+            }
+            if (interest) DialogField("Надбавка (% от суммы)", "", rate, { rate = it })
+            DialogField("Срок погашения", "Формат: дд.мм.гггг", due, { due = it })
+            DialogField("Заметка", "Необязательно", note, { note = it })
+        }
+    }
 }
 
 @Composable
 internal fun DebtProgressDialog(debt: Debt?, close: () -> Unit, save: (Debt) -> Unit) {
     if (debt == null) { close(); return }
     var amount by remember { mutableStateOf("") }
-    val value = amount.replace(',','.').toDoubleOrNull() ?: 0.0
+    val value = amount.replace(',', '.').toDoubleOrNull() ?: 0.0
     val total = debt.totalDue()
     val newPaid = (debt.paid + value).coerceAtMost(total)
-    AlertDialog(onDismissRequest = close, title = { Text("Погашение долга") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(debt.person, fontWeight = FontWeight.Bold)
-            Text("Осталось: " + money((total - debt.paid).coerceAtLeast(0.0), "RUB"))
-            OutlinedTextField(amount, { amount = it }, label = { Text("Сумма погашения") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            if (value > 0) Text("После операции: " + money((total - newPaid).coerceAtLeast(0.0), "RUB"), color = MaterialTheme.colorScheme.primary)
+
+    VipModalDialog(
+        title = "Погашение долга",
+        subtitle = debt.person,
+        symbol = "💰",
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save(debt.copy(paid = newPaid)) },
+                enabled = value > 0,
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Погасить", fontWeight = FontWeight.Bold) }
         }
-    }, confirmButton = { Button(onClick = { save(debt.copy(paid = newPaid)) }, enabled = value > 0) { Text("Погасить") } }, dismissButton = { TextButton(close) { Text("Отмена") } })
+    ) {
+        DialogGroup("Внесение платежа") {
+            Text("Осталось к оплате: ${money((total - debt.paid).coerceAtLeast(0.0), "RUB")}", fontWeight = FontWeight.Bold)
+            DialogField("Сумма погашения", "", amount, { amount = it })
+            if (value > 0) {
+                Text("После операции останется: ${money((total - newPaid).coerceAtLeast(0.0), "RUB")}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GoalDialog(c:String, initial:Goal?, close:()->Unit, save:(Goal)->Unit){
-    var n by remember(initial?.id){mutableStateOf(initial?.name ?: "")}
-    var t by remember(initial?.id){mutableStateOf(initial?.target?.toString() ?: "")}
-    var d by remember(initial?.id){mutableStateOf(normalizeGoalDeadline(initial?.deadline ?: ""))}
+internal fun GoalDialog(c: String, initial: Goal?, close: () -> Unit, save: (Goal) -> Unit) {
+    var n by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
+    var t by remember(initial?.id) { mutableStateOf(initial?.target?.toString() ?: "") }
+    var d by remember(initial?.id) { mutableStateOf(normalizeGoalDeadline(initial?.deadline ?: "")) }
     var showPicker by remember { mutableStateOf(false) }
-    val value=t.replace(',','.').toDoubleOrNull()?:0.0
-    val parsedDate=runCatching{SimpleDateFormat("dd.MM.yyyy",Locale.getDefault()).parse(d)?.time}.getOrNull()
-    AlertDialog(onDismissRequest=close,title={Text(if(initial==null) "Новая цель" else "Изменить цель")},text={Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        OutlinedTextField(n,{n=it},label={Text("Название")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        OutlinedTextField(t,{t=it},label={Text("Целевая сумма "+c)},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        Text("Срок цели",fontWeight=FontWeight.Bold)
-        LazyRow(horizontalArrangement=Arrangement.spacedBy(7.dp)){items(listOf("Без срока" to "", "1 неделя" to "+7", "1 месяц" to "+1m", "3 месяца" to "+3m", "6 месяцев" to "+6m", "1 год" to "+1y")){(label,key)->FilterChip(d==goalDeadlineFromPreset(key),{d=goalDeadlineFromPreset(key)},label={Text(label)})}}
-        OutlinedButton(onClick={showPicker=true},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){Text(if(d.isBlank()) "Выбрать конкретную дату" else "Дата: $d")}
-        if(d.isNotBlank())TextButton(onClick={d=""}){Text("Сбросить срок")}
-        if(initial!=null) Text("Уже накоплено: "+money(initial.saved,initial.currency),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-    }},confirmButton={Button(onClick={save((initial ?: Goal(name=n,target=0.0,currency=c)).copy(name=n.trim(),target=value,deadline=d.trim()))},enabled=n.isNotBlank()&&value>0){Text(if(initial==null) "Создать" else "Сохранить")}},dismissButton={TextButton(onClick=close){Text("Отмена")}})
-    if(showPicker){
-        val state=rememberDatePickerState(initialSelectedDateMillis=parsedDate)
-        DatePickerDialog(onDismissRequest={showPicker=false},confirmButton={TextButton(onClick={state.selectedDateMillis?.let{d=SimpleDateFormat("dd.MM.yyyy",Locale.getDefault()).format(Date(it));showPicker=false}}){Text("Выбрать")}},dismissButton={TextButton(onClick={showPicker=false}){Text("Отмена")}}){DatePicker(state=state)}
+    val value = t.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val parsedDate = runCatching { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).parse(d)?.time }.getOrNull()
+
+    VipModalDialog(
+        title = if (initial == null) "Новая цель" else "Изменить цель",
+        subtitle = "Поставьте финансовую цель и срок",
+        symbol = "🎯",
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save((initial ?: Goal(name = n, target = 0.0, currency = c)).copy(name = n.trim(), target = value, deadline = d.trim())) },
+                enabled = n.isNotBlank() && value > 0,
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text(if (initial == null) "Создать" else "Сохранить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        DialogGroup("Цель и сумма") {
+            DialogField("Название цели", "Например: Автомобиль, Отпуск, Подушка", n, { n = it })
+            DialogField("Целевая сумма ($c)", "", t, { t = it })
+            if (initial != null) {
+                Text("Уже накоплено: ${money(initial.saved, initial.currency)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        DialogGroup("Срок достижения") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(listOf("Без срока" to "", "1 неделя" to "+7", "1 месяц" to "+1m", "3 месяца" to "+3m", "6 месяцев" to "+6m", "1 год" to "+1y")) { (label, key) ->
+                    FilterChip(d == goalDeadlineFromPreset(key), { d = goalDeadlineFromPreset(key) }, label = { Text(label) })
+                }
+            }
+            OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Text(if (d.isBlank()) "📅 Выбрать точную дату" else "📅 Дата: $d")
+            }
+            if (d.isNotBlank()) TextButton(onClick = { d = "" }) { Text("Сбросить срок") }
+        }
+    }
+
+    if (showPicker) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = parsedDate)
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let {
+                        d = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it))
+                        showPicker = false
+                    }
+                }) { Text("Выбрать") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Отмена") } }
+        ) { DatePicker(state = state) }
     }
 }
 
 @Composable
-internal fun GoalProgressDialog(goal:Goal?,accounts:List<Account>,rates:Map<String,Double>,close:()->Unit,save:(Goal,Account,Double)->Unit){
-    if(goal==null){close();return}
-    var amount by remember{mutableStateOf("")}
-    var accountName by remember{mutableStateOf(accounts.firstOrNull{!it.hidden}?.name.orEmpty())}
-    val source=accounts.firstOrNull{it.name==accountName && !it.hidden}
-    val value=amount.replace(',','.').toDoubleOrNull()?:0.0
-    val remaining=(goal.target-goal.saved).coerceAtLeast(0.0)
-    val debit=source?.let{ExchangeRates.convert(value,goal.currency,it.currency,rates)}?:Double.POSITIVE_INFINITY
-    val enough=source!=null&&debit<=source.balance+0.000001
-    val newSaved=goal.saved+value
-    AlertDialog(onDismissRequest=close,title={Text("Пополнить цель")},text={Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Text(goal.name,fontWeight=FontWeight.Bold)
-        Text("Сейчас: "+money(goal.saved,goal.currency))
-        Text("Осталось: "+money(remaining,goal.currency),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Списать со счёта",fontWeight=FontWeight.Bold)
-        LazyRow(horizontalArrangement=Arrangement.spacedBy(7.dp)){items(accounts.filter{!it.hidden}){a->FilterChip(accountName==a.name,{accountName=a.name},label={Text(iconText(a.icon)+" "+a.name)})}}
-        source?.let{Text("Доступно: "+money(it.balance,it.currency),style=MaterialTheme.typography.bodySmall)}
-        OutlinedTextField(amount,{amount=it},label={Text("Сколько добавить, "+goal.currency)},modifier=Modifier.fillMaxWidth(),singleLine=true)
-        if(value>0)Text("После пополнения: "+money(newSaved,goal.currency)+" • списание: "+money(debit,source?.currency?:goal.currency),color=if(enough&&value<=remaining)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-        if(value>remaining&&value>0)Text("Сумма больше остатка цели.",color=MaterialTheme.colorScheme.error)
-        if(!enough&&value>0)Text("На выбранном счёте недостаточно средств.",color=MaterialTheme.colorScheme.error)
-    }},confirmButton={Button(onClick={source?.let{save(goal.copy(saved=newSaved),it,debit)}},enabled=source!=null&&value>0&&value<=remaining&&enough){Text("Пополнить")}},dismissButton={TextButton(onClick=close){Text("Отмена")}})
+internal fun GoalProgressDialog(goal: Goal?, accounts: List<Account>, rates: Map<String, Double>, close: () -> Unit, save: (Goal, Account, Double) -> Unit) {
+    if (goal == null) { close(); return }
+    var amount by remember { mutableStateOf("") }
+    var accountName by remember { mutableStateOf(accounts.firstOrNull { !it.hidden }?.name.orEmpty()) }
+    val source = accounts.firstOrNull { it.name == accountName && !it.hidden }
+    val value = amount.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val remaining = (goal.target - goal.saved).coerceAtLeast(0.0)
+    val debit = source?.let { ExchangeRates.convert(value, goal.currency, it.currency, rates) } ?: Double.POSITIVE_INFINITY
+    val enough = source != null && debit <= source.balance + 0.000001
+    val newSaved = goal.saved + value
+
+    VipModalDialog(
+        title = "Пополнить цель",
+        subtitle = goal.name,
+        symbol = "🎯",
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { source?.let { save(goal.copy(saved = newSaved), it, debit) } },
+                enabled = source != null && value > 0 && value <= remaining && enough,
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Пополнить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        DialogGroup("Счёт списания") {
+            Text("Накоплено: ${money(goal.saved, goal.currency)} • Осталось: ${money(remaining, goal.currency)}", style = MaterialTheme.typography.bodySmall)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(accounts.filter { !it.hidden }) { a ->
+                    FilterChip(accountName == a.name, { accountName = a.name }, label = { Text("${iconText(a.icon)} ${a.name}") })
+                }
+            }
+            source?.let { Text("Доступно на счёте: ${money(it.balance, it.currency)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+        }
+        DialogGroup("Сумма пополнения") {
+            DialogField("Сколько добавить (${goal.currency})", "", amount, { amount = it })
+            if (value > 0) {
+                Text(
+                    "После пополнения: ${money(newSaved, goal.currency)} • списание: ${money(debit, source?.currency ?: goal.currency)}",
+                    color = if (enough && value <= remaining) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (value > remaining && value > 0) Text("Сумма больше остатка цели.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (!enough && value > 0) Text("На выбранном счёте недостаточно средств.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
-@Composable internal fun ReminderDialog(close:()->Unit,save:(Reminder)->Unit){
- var n by remember{mutableStateOf("")};var d by remember{mutableStateOf("")};var rep by remember{mutableStateOf("Один раз")}
- AlertDialog(onDismissRequest=close,title={Text("Напоминание")},text={
-  Column(Modifier.heightIn(max=520.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-   OutlinedTextField(n,{n=it},label={Text("Что напомнить")},modifier=Modifier.fillMaxWidth())
-   OutlinedTextField(d,{d=it},label={Text("Дата")},modifier=Modifier.fillMaxWidth())
-   Text("Повтор",fontWeight=FontWeight.Bold)
-   LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){items(listOf("Один раз","Еженедельно","Ежемесячно")){x->FilterChip(rep==x,{rep=x},label={Text(x)})}}
-  }
- },confirmButton={Button({save(Reminder(title=n,date=d,repeat=rep))},enabled=n.isNotBlank()&&d.isNotBlank()){Text("Сохранить")}},dismissButton={TextButton(close){Text("Отмена")}})
+@Composable
+internal fun ReminderDialog(close: () -> Unit, save: (Reminder) -> Unit) {
+    var n by remember { mutableStateOf("") }
+    var d by remember { mutableStateOf("") }
+    var rep by remember { mutableStateOf("Один раз") }
+
+    VipModalDialog(
+        title = "Новое напоминание",
+        subtitle = "Запланируйте платёж или задачу",
+        symbol = "⏰",
+        onDismiss = close,
+        footer = {
+            TextButton(onClick = close, modifier = Modifier.weight(1f)) { Text("Отмена", fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { save(Reminder(title = n.trim(), date = d.trim(), repeat = rep)) },
+                enabled = n.isNotBlank() && d.isNotBlank(),
+                modifier = Modifier.weight(1.4f),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+        }
+    ) {
+        DialogGroup("Детали напоминания") {
+            DialogField("Что напомнить", "Например: Оплата интернета, Аренда", n, { n = it })
+            DialogField("Дата", "Формат: дд.мм.гггг", d, { d = it })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("Один раз", "Еженедельно", "Ежемесячно")) { x ->
+                    FilterChip(rep == x, { rep = x }, label = { Text(x) })
+                }
+            }
+        }
+    }
 }

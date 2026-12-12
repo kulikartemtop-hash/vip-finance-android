@@ -1,29 +1,29 @@
 package com.example.vipfinance.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
@@ -35,218 +35,378 @@ import java.util.Locale
 
 @Composable
 internal fun Home(
-    total: Double, c: String, accounts: List<Account>, auto: Boolean, r: Map<String,Double>,
-    selected: String?, income: Double, expense: Double, goals: List<Goal>, debts: List<Debt>, reminders: List<Reminder>, categories: List<Category>,
-    budgets: List<Budget>, transactions: List<Transaction>,
-    onVoiceTransaction: (Transaction) -> Unit, onOpenBudgets: () -> Unit, onAddAccount: () -> Unit, onNavigate: (String) -> Unit, pick: (String?) -> Unit
+    total: Double,
+    c: String,
+    accounts: List<Account>,
+    auto: Boolean,
+    r: Map<String, Double>,
+    selected: String?,
+    income: Double,
+    expense: Double,
+    goals: List<Goal>,
+    debts: List<Debt>,
+    reminders: List<Reminder>,
+    categories: List<Category>,
+    budgets: List<Budget>,
+    transactions: List<Transaction>,
+    hideBalances: Boolean,
+    onToggleHideBalances: () -> Unit,
+    onVoiceTransaction: (Transaction) -> Unit,
+    onOpenBudgets: () -> Unit,
+    onAddAccount: () -> Unit,
+    onNavigate: (String) -> Unit,
+    pick: (String?) -> Unit
 ) {
     val visible = accounts.filter { !it.hidden }
-    val selectedBalance = selected?.let { n -> visible.firstOrNull { it.name == n }?.let { conv(it.balance,it.currency,c,auto,r) } } ?: total
+    val selectedBalance = selected?.let { n ->
+        visible.firstOrNull { it.name == n }?.let { conv(it.balance, it.currency, c, auto, r) }
+    } ?: total
     val net = income - expense
-    val spendRate = if (income > 0) (expense / income).coerceIn(0.0,1.0) else 0.0
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val flowColor = MaterialTheme.colorScheme.primary
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Card(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(28.dp),elevation=CardDefaults.cardElevation(10.dp),colors=CardDefaults.cardColors(containerColor=Color.Transparent)) {
-                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary,MaterialTheme.colorScheme.tertiary,MaterialTheme.colorScheme.secondary))).padding(22.dp)) {
-                    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                            Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White.copy(.92f)))
-                            Text("VIP FINANCE  •  ОБЗОР", color=Color.White.copy(.82f), style=MaterialTheme.typography.labelSmall, fontWeight=FontWeight.Bold, letterSpacing=1.2.sp)
-                        }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                Text(if(selected==null)"ОБЩИЙ БАЛАНС" else "БАЛАНС • ${selected.uppercase(Locale.getDefault())}",color=Color.White.copy(.78f),style=MaterialTheme.typography.labelLarge, letterSpacing=0.6.sp)
-                                Text(money(selectedBalance,c),color=Color.White,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.ExtraBold, maxLines=1)
-                            }
-                            Box(Modifier.size(52.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(.16f)).border(1.dp, Color.White.copy(.22f), RoundedCornerShape(18.dp)),contentAlignment=Alignment.Center){Text(sym(c),color=Color.White,fontWeight=FontWeight.ExtraBold,style=MaterialTheme.typography.titleLarge)}
-                        }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            Surface(shape=RoundedCornerShape(16.dp),color=Color.White.copy(.13f),modifier=Modifier.weight(1f)){Column(Modifier.padding(horizontal=10.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)){Text("↑ ДОХОДЫ",color=Color.White.copy(.74f),style=MaterialTheme.typography.labelSmall, maxLines=1);Text(money(income,c),color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.bodyMedium,maxLines=1)}}
-                            Surface(shape=RoundedCornerShape(16.dp),color=Color.White.copy(.13f),modifier=Modifier.weight(1f)){Column(Modifier.padding(horizontal=10.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)){Text("↓ РАСХОДЫ",color=Color.White.copy(.74f),style=MaterialTheme.typography.labelSmall, maxLines=1);Text(money(expense,c),color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.bodyMedium,maxLines=1)}}
-                            Surface(shape=RoundedCornerShape(16.dp),color=Color.White.copy(.13f),modifier=Modifier.weight(1f)){Column(Modifier.padding(horizontal=10.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)){Text("↗ ОСТАТОК",color=Color.White.copy(.74f),style=MaterialTheme.typography.labelSmall, maxLines=1);Text(money(net,c),color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.bodyMedium,maxLines=1)}}
-                        }
-                    }
-                }
-            }
-        }
+    val spendRate = if (income > 0) (expense / income).coerceIn(0.0, 1.0) else 0.0
+    val recentTx = remember(transactions) {
+        transactions.sortedByDescending { it.timestamp }.take(4)
+    }
+    fun masked(amount: Double, currencyCode: String) = if (hideBalances) "••••••" else money(amount, currencyCode)
+
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        // 1. LUXURY HERO CARD
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(3.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+                shape = RoundedCornerShape(30.dp),
+                elevation = CardDefaults.cardElevation(12.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Быстрый доступ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                            Text(
-                                SimpleDateFormat("LLLL yyyy", Locale.getDefault()).format(Date()).replaceFirstChar { it.uppercase(Locale.getDefault()) } + " • всё важное рядом",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                    MaterialTheme.colorScheme.secondary
+                                )
                             )
+                        )
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                                center = Offset(size.width * 0.92f, size.height * 0.10f),
+                                radius = size.width * 0.55f
+                            ),
+                            center = Offset(size.width * 0.92f, size.height * 0.10f),
+                            radius = size.width * 0.55f
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color.Black.copy(alpha = 0.16f), Color.Transparent),
+                                center = Offset(size.width * 0.10f, size.height * 0.95f),
+                                radius = size.width * 0.65f
+                            ),
+                            center = Offset(size.width * 0.10f, size.height * 0.95f),
+                            radius = size.width * 0.65f
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
+                                Text(
+                                    "VIP FINANCE  •  PRIVATE",
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.4.sp
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleHideBalances),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                            ) {
+                                Text(
+                                    if (hideBalances) "🙈 Скрыто" else "👁 Баланс",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                            Text("✦", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    if (selected == null) "ОБЩИЙ КАПИТАЛ" else "СЧЁТ • ${selected.uppercase(Locale.getDefault())}",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    letterSpacing = 0.8.sp
+                                )
+                                AnimatedContent(
+                                    targetState = masked(selectedBalance, c),
+                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                    label = "heroBalance"
+                                ) { formatted ->
+                                    Text(
+                                        formatted,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.displaySmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .size(54.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(sym(c), color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.headlineSmall)
+                            }
+                        }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HeroKpiPill("↑ ДОХОДЫ", masked(income, c), Modifier.weight(1f))
+                            HeroKpiPill("↓ РАСХОДЫ", masked(expense, c), Modifier.weight(1f))
+                            HeroKpiPill("↗ ОСТАТОК", masked(net, c), Modifier.weight(1f))
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Card(
-                            modifier = Modifier.weight(1f).clickable { onNavigate("Операции") },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)),
-                            elevation = CardDefaults.cardElevation(0.dp)
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("↔", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Операции", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text("История и поиск", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
-                            }
+                }
+            }
+        }
+
+        // 2. QUICK ACCESS GRID
+        item {
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VipSectionHeader(
+                        eyebrow = SimpleDateFormat("LLLL yyyy", Locale.getDefault()).format(Date()),
+                        title = "Быстрый доступ",
+                        subtitle = "Основные разделы в одно касание"
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickAccessTile("↔", "Операции", "История и фильтры", MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { onNavigate("Операции") }
+                        QuickAccessTile("◈", "Категории", "Статистика и теги", MaterialTheme.colorScheme.secondary, Modifier.weight(1f)) { onNavigate("Категории") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickAccessTile("📈", "Аналитика", "Графики и итоги", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f)) { onNavigate("Аналитика") }
+                        QuickAccessTile("🎯", "Цели", "Прогресс накоплений", MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { onNavigate("Цели") }
+                    }
+                }
+            }
+        }
+
+        // 3. ACCOUNTS CAROUSEL
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                VipSectionHeader(
+                    eyebrow = "Кошельки",
+                    title = "Мои счета",
+                    subtitle = "${visible.size} активных счетов",
+                    action = {
+                        FilledTonalButton(onClick = onAddAccount, shape = RoundedCornerShape(14.dp)) {
+                            Text("+ Счёт", fontWeight = FontWeight.Bold)
                         }
+                    }
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { FilterChip(selected == null, { pick(null) }, label = { Text("Все счета") }) }
+                    items(visible) { a -> FilterChip(selected == a.name, { pick(a.name) }, label = { Text(a.name) }) }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(visible) { a ->
+                        val cardColor = uiColor(a.iconColor)
                         Card(
-                            modifier = Modifier.weight(1f).clickable { onNavigate("Аналитика") },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.58f)),
-                            elevation = CardDefaults.cardElevation(0.dp)
+                            modifier = Modifier
+                                .width(220.dp)
+                                .clickable { pick(if (selected == a.name) null else a.name) },
+                            shape = RoundedCornerShape(24.dp),
+                            elevation = CardDefaults.cardElevation(6.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                            border = if (selected == a.name) BorderStroke(2.dp, Color.White) else BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("◔", color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Аналитика", color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text("Структура денег", color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(Brush.linearGradient(listOf(cardColor, cardColor.copy(alpha = 0.72f))))
+                                    .padding(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Color.White.copy(alpha = 0.20f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(iconText(a.icon), fontSize = 18.sp)
+                                        }
+                                        Surface(shape = RoundedCornerShape(10.dp), color = Color.White.copy(alpha = 0.18f)) {
+                                            Text(a.currency, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Text(a.name, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(masked(conv(a.balance, a.currency, c, auto, r), c), color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                                    Text(a.type, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Card(
-                            modifier = Modifier.weight(1f).clickable { onNavigate("Бюджеты") },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
-                            elevation = CardDefaults.cardElevation(0.dp)
+                    item {
+                        VipCard(
+                            modifier = Modifier.width(170.dp).height(158.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                            onClick = onAddAccount
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("▥", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Бюджеты", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text("Лимиты и остатки", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        Card(
-                            modifier = Modifier.weight(1f).clickable { onNavigate("Цели") },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
-                            elevation = CardDefaults.cardElevation(0.dp)
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("◎", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Цели", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text("Прогресс накоплений", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                                    Text("+", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text("Новый счёт", fontWeight = FontWeight.Bold)
+                                Text("Карта или кэш", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
         }
+
+        // 4. FINANCIAL FLOW + SMART SUMMARY
         item {
-            Card(shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(4.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val expenseRate = if (income > 0) expense / income * 100.0 else 0.0
                     val status = when {
                         income <= 0.0 && expense > 0.0 -> "Расходы выше доступного дохода"
-                        expenseRate <= 60.0 -> "Финансовый темп выглядит комфортно"
-                        expenseRate <= 85.0 -> "Расходы стоит держать под контролем"
+                        expenseRate <= 60.0 -> "Финансовый темп комфортный"
+                        expenseRate <= 85.0 -> "Держите расходы под контролем"
                         else -> "Высокая нагрузка расходов"
                     }
-                    Text("Умная сводка", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(status, color = if (expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Финансовый поток", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                            Text(status, style = MaterialTheme.typography.bodySmall, color = if (expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(masked(net, c), fontWeight = FontWeight.ExtraBold, color = if (net >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    }
+                    VipAnimatedProgressBar(
+                        progress = spendRate.toFloat(),
+                        color = if (spendRate <= 0.75) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        height = 10.dp
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Потрачено ${(spendRate * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Свободно ${((1 - spendRate) * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricCard("Расходы", "%.0f%%".format(expenseRate), if (expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                        MetricCard("Целей", goals.count { it.saved < it.target }.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                        MetricCard("Долгов", debts.count { it.paid < it.amount }.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                        MetricCard("Нагрузка", "%.0f%%".format(expenseRate), if (expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                        MetricCard("Цели", goals.count { it.saved < it.target }.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        MetricCard("Долги", debts.count { it.paid < it.amount }.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
                     }
                     val next = reminders.filter { !it.done }.sortedBy { it.date }.firstOrNull()
-                    if (next != null) Text("Ближайшее: " + next.title + " • " + next.date, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        item {
-            Card(shape=RoundedCornerShape(24.dp),elevation=CardDefaults.cardElevation(4.dp)) {
-                Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        Column { Text("Финансовый поток",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium);Text("Доходы → расходы → остаток",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Text(money(net,c),fontWeight=FontWeight.Bold,color=if(net>=0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-                    }
-                    Canvas(modifier=Modifier.fillMaxWidth().height(12.dp)) {
-                        val w=size.width
-                        drawRoundRect(color=trackColor,cornerRadius=androidx.compose.ui.geometry.CornerRadius(20f),size=androidx.compose.ui.geometry.Size(w,size.height))
-                        if(income>0) drawRoundRect(color=flowColor,cornerRadius=androidx.compose.ui.geometry.CornerRadius(20f),size=androidx.compose.ui.geometry.Size(w*spendRate.toFloat(),size.height))
-                    }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Расходовано ${(spendRate*100).toInt()}%",style=MaterialTheme.typography.labelSmall);Text("Осталось ${((1-spendRate)*100).toInt()}%",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
-                }
-            }
-        }
-        item {
-            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                    Column {
-                        Text("Счета",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                        Text("${visible.size} активных счетов",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(onClick=onAddAccount,shape=RoundedCornerShape(14.dp)) {
-                        Text("+ Добавить счёт",fontWeight=FontWeight.Bold)
-                    }
-                }
-                LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){item{FilterChip(selected==null,{pick(null)},label={Text("Все счета")})};items(visible){a->FilterChip(selected==a.name,{pick(a.name)},label={Text(a.name)})}}
-            }
-        }
-        item {
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                items(visible){a->
-                    Card(modifier=Modifier.width(210.dp),shape=RoundedCornerShape(22.dp),elevation=CardDefaults.cardElevation(6.dp),colors=CardDefaults.cardColors(containerColor=uiColor(a.iconColor).copy(alpha=.92f))){
-                        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Color.White.copy(.16f)),contentAlignment=Alignment.Center){Text(iconText(a.icon),color=Color.White,fontWeight=FontWeight.Bold)};Text(a.currency,color=Color.White.copy(.78f),style=MaterialTheme.typography.labelSmall)}
-                            Text(a.name,color=Color.White.copy(.82f),style=MaterialTheme.typography.bodySmall)
-                            Text(money(conv(a.balance,a.currency,c,auto,r),c),color=Color.White,fontWeight=FontWeight.ExtraBold,style=MaterialTheme.typography.titleLarge)
-                            Text(a.type,color=Color.White.copy(.68f),style=MaterialTheme.typography.labelSmall)
+                    if (next != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        ) {
+                            Text(
+                                "⏰ Ближайшее напоминание: ${next.title} • ${next.date}",
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 }
-                item {
-                    Card(
-                        modifier=Modifier.width(210.dp).height(156.dp).clickable(onClick=onAddAccount),
-                        shape=RoundedCornerShape(22.dp),
-                        border=BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=.45f)),
-                        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer.copy(alpha=.45f))
-                    ) {
-                        Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
-                            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),contentAlignment=Alignment.Center) {
-                                Text("+",color=MaterialTheme.colorScheme.onPrimary,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+            }
+        }
+
+        // 5. RECENT ACTIVITY BLOCK (NEW)
+        if (recentTx.isNotEmpty()) {
+            item {
+                VipCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text("Последние операции", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                                Text("Свежая активность по счетам", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Text("Добавить счёт",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurface)
-                            Text("Новый счёт или карта",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { onNavigate("Операции") }) { Text("Все →", fontWeight = FontWeight.Bold) }
+                        }
+                        recentTx.forEachIndexed { idx, t ->
+                            val isTransfer = t.operationType == "transfer"
+                            val catObj = categories.firstOrNull { it.name == t.category }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                VipIconBadge(
+                                    icon = if (isTransfer) "credit_card" else (catObj?.icon ?: "category"),
+                                    colorHex = if (isTransfer) "#2979FF" else (catObj?.color ?: "#D4AF37"),
+                                    size = 40.dp,
+                                    cornerRadius = 13.dp
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(
+                                        if (isTransfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    (if (isTransfer) "⇄ " else if (t.income) "+ " else "− ") + masked(conv(t.amount, t.currency, c, auto, r), c),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isTransfer) MaterialTheme.colorScheme.secondary else if (t.income) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (idx < recentTx.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f))
+                            }
                         }
                     }
                 }
             }
         }
+
+        // 6. BUDGETS BLOCK
         item {
-            Card(shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(4.dp)) {
+            VipCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Бюджеты", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text(if (budgets.isEmpty()) "Контроль расходов" else "${budgets.size} активных лимитов", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Бюджеты", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                            Text(if (budgets.isEmpty()) "Контроль лимитов расходов" else "${budgets.size} активных лимитов", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton(onClick = onOpenBudgets) { Text("Все бюджеты") }
+                        TextButton(onClick = onOpenBudgets) { Text("Все →", fontWeight = FontWeight.Bold) }
                     }
                     if (budgets.isEmpty()) {
-                        Text("Пока нет бюджетов. Создайте лимит во вкладке «Бюджеты», и здесь появятся потраченная сумма и остаток.", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = onOpenBudgets, modifier = Modifier.fillMaxWidth()) { Text("Создать бюджет") }
+                        Text("Создайте лимит для любой категории, чтобы контролировать расходы в реальном времени.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick = onOpenBudgets, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Создать бюджет") }
                     } else {
                         budgets.take(3).forEach { budget ->
                             val spent = budgetSpent(budget, transactions, auto, r)
-                            val spentInDisplayCurrency = conv(spent, budget.currency, c, auto, r)
+                            val spentInDisplay = conv(spent, budget.currency, c, auto, r)
                             val remaining = budget.limit - spent
                             val ratio = if (budget.limit > 0.0) (spent / budget.limit).coerceAtLeast(0.0) else 0.0
                             val statusColor = when {
@@ -254,24 +414,74 @@ internal fun Home(
                                 ratio >= 0.8 -> MaterialTheme.colorScheme.tertiary
                                 else -> MaterialTheme.colorScheme.primary
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(budget.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text("${(ratio * 100).toInt()}%", color = statusColor, style = MaterialTheme.typography.labelLarge)
+                                    Text("${(ratio * 100).toInt()}%", color = statusColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                 }
-                                LinearProgressIndicator(progress = { ratio.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = statusColor)
+                                VipAnimatedProgressBar(progress = ratio.toFloat(), color = statusColor, height = 7.dp)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Потрачено ${money(spentInDisplayCurrency, c)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(if (remaining >= 0.0) "Остаток ${money(conv(remaining, budget.currency, c, auto, r), c)}" else "Превышение ${money(conv(-remaining, budget.currency, c, auto, r), c)}", style = MaterialTheme.typography.bodySmall, color = if (remaining < 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Потрачено ${masked(spentInDisplay, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        if (remaining >= 0.0) "Остаток ${masked(conv(remaining, budget.currency, c, auto, r), c)}"
+                                        else "Превышение ${masked(conv(-remaining, budget.currency, c, auto, r), c)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (remaining < 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
-                        if (budgets.size > 3) Text("И ещё ${budgets.size - 3}…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
+
+        // 7. VOICE INPUT
         item { VoiceInputCard(accounts, categories, onVoiceTransaction) }
-        item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){MetricCard("Доступно",money(selectedBalance,c),MaterialTheme.colorScheme.primary,Modifier.weight(1f));MetricCard("Чистый поток",money(net,c),if(net>=0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,Modifier.weight(1f))} }
+    }
+}
+
+@Composable
+private fun HeroKpiPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, color = Color.White.copy(alpha = 0.76f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(value, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun QuickAccessTile(
+    icon: String,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    VipCard(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = accent.copy(alpha = 0.10f),
+        borderColor = accent.copy(alpha = 0.24f),
+        elevation = 0.dp,
+        onClick = onClick
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(icon, fontSize = 18.sp, color = accent, fontWeight = FontWeight.Bold)
+            }
+            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
     }
 }

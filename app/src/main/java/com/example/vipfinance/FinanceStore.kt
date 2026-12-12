@@ -105,6 +105,10 @@ class FinanceStore(context: Context) {
     fun saveTheme(v:String)=prefs.edit().putString("theme",v).apply()
     fun loadStyle():String=when(prefs.getString("style","platinum") ?: "platinum"){ "classic" -> "platinum"; "ocean" -> "emerald"; "graphite" -> "platinum"; else -> prefs.getString("style","platinum") ?: "platinum" }
     fun saveStyle(v:String)=prefs.edit().putString("style",v).apply()
+    fun loadBackgroundStyle():String=prefs.getString("bg_style","aurora") ?: "aurora"
+    fun saveBackgroundStyle(v:String)=prefs.edit().putString("bg_style",v).apply()
+    fun loadHideBalances():Boolean=prefs.getBoolean("hide_balances",false)
+    fun saveHideBalances(v:Boolean)=prefs.edit().putBoolean("hide_balances",v).apply()
     fun loadMenu(): List<String> = runCatching {
         val savedOrder = prefs.getString("menu_order", null)
         if (!savedOrder.isNullOrBlank()) {
@@ -207,7 +211,7 @@ class FinanceStore(context: Context) {
         val rr = root.optJSONArray("reminders") ?: JSONArray()
         saveReminders(buildList { for (i in 0 until rr.length()) { val o=rr.getJSONObject(i); add(Reminder(o.optLong("id"),o.optString("title"),o.optDouble("amount"),o.optString("date"),o.optString("repeat","Один раз"),o.optBoolean("done"))) } })
         root.optJSONObject("settings")?.let { q ->
-            saveCurrency(q.optString("currency","RUB")); saveAutoConversion(q.optBoolean("autoConversion",true)); saveTheme(q.optString("theme","system")); saveStyle(q.optString("style","platinum"))
+            saveCurrency(q.optString("currency","RUB")); saveAutoConversion(q.optBoolean("autoConversion",true)); saveTheme(q.optString("theme","system")); saveStyle(q.optString("style","obsidian")); saveBackgroundStyle(q.optString("bgStyle","aurora")); saveHideBalances(q.optBoolean("hideBalances",false))
             val menuArr=q.optJSONArray("menu"); if(menuArr!=null){ saveMenu(buildList { for(i in 0 until menuArr.length()) add(menuArr.getString(i)) }) }
             val ratesObj=q.optJSONObject("rates"); if(ratesObj!=null){ val map=buildMap<String,Double>{ ratesObj.keys().forEach{ k->put(k,ratesObj.optDouble(k)) } }; saveRates(map) }; if(q.has("ratesTime")) prefs.edit().putLong("rates_time",q.optLong("ratesTime")).apply()
         }
@@ -249,6 +253,8 @@ class FinanceStore(context: Context) {
             put("autoConversion", loadAutoConversion())
             put("theme", loadTheme())
             put("style", loadStyle())
+            put("bgStyle", loadBackgroundStyle())
+            put("hideBalances", loadHideBalances())
             put("menu", JSONArray(loadMenu().toList()))
             put("rates", JSONObject().apply { loadRates().forEach { (k,v) -> put(k,v) } })
             put("ratesTime", loadRatesTime())

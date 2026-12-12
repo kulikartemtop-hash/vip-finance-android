@@ -6,18 +6,27 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,13 +45,26 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class MainActivity:ComponentActivity(){
- override fun onCreate(b:Bundle?){super.onCreate(b);enableEdgeToEdge();val s=FinanceStore(this);setContent{VIPFinanceTheme(s.loadTheme(),s.loadStyle()){FinanceApp(s)}}; AppUpdater.checkAndOffer(this)}
+class MainActivity : ComponentActivity() {
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        enableEdgeToEdge()
+        val s = FinanceStore(this)
+        setContent {
+            FinanceApp(s)
+        }
+        AppUpdater.checkAndOffer(this)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceApp(s: FinanceStore) {
+    var theme by remember { mutableStateOf(s.loadTheme()) }
+    var style by remember { mutableStateOf(s.loadStyle()) }
+    var bgStyle by remember { mutableStateOf(s.loadBackgroundStyle()) }
+    var hideBalances by remember { mutableStateOf(s.loadHideBalances()) }
+
     var unlocked by remember { mutableStateOf(!s.hasPin()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -53,9 +75,16 @@ fun FinanceApp(s: FinanceStore) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     if (!unlocked) {
-        PinLock { unlocked = s.verifyPin(it) }
+        VIPFinanceTheme(theme = theme, style = style) {
+            PinLock { pin ->
+                val ok = s.verifyPin(pin)
+                if (ok) unlocked = true
+                ok
+            }
+        }
         return
     }
+
     var accounts by remember { mutableStateOf(s.loadAccounts()) }
     var tx by remember { mutableStateOf(normalizeTransactionIds(s.loadTransactions())) }
     var debts by remember { mutableStateOf(s.loadDebts()) }
@@ -90,8 +119,6 @@ fun FinanceApp(s: FinanceStore) {
     var page by remember { mutableStateOf("Главная") }
     var currency by remember { mutableStateOf(s.loadCurrency()) }
     var auto by remember { mutableStateOf(s.loadAutoConversion()) }
-    var theme by remember { mutableStateOf(s.loadTheme()) }
-    var style by remember { mutableStateOf(s.loadStyle()) }
     var menu by remember { mutableStateOf(s.loadMenu().filter { it in pages }.distinct().ifEmpty { pages }) }
     var rates by remember { mutableStateOf(s.loadRates()) }
     var rateTime by remember { mutableStateOf(s.loadRatesTime()) }
@@ -117,6 +144,7 @@ fun FinanceApp(s: FinanceStore) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val activity = LocalContext.current as? Activity
+
     LaunchedEffect(menu) { if (page !in menu && page !in setOf("Расходы", "Доходы") && menu.isNotEmpty()) page = menu.first() }
     LaunchedEffect(Unit) {
         if (s.loadTransactions() != tx) s.saveTransactions(tx)
@@ -146,11 +174,13 @@ fun FinanceApp(s: FinanceStore) {
         if (stored.balanceApplied && stored.operationType == "transfer") {
             if (source != null && target != null) {
                 val converted = stored.transferTargetAmount ?: ExchangeRates.convert(stored.amount, source.currency, target.currency, rates)
-                accounts = accounts.map { when (it.name) {
-                    source.name -> it.copy(balance = it.balance - stored.amount)
-                    target.name -> it.copy(balance = it.balance + converted)
-                    else -> it
-                }}
+                accounts = accounts.map {
+                    when (it.name) {
+                        source.name -> it.copy(balance = it.balance - stored.amount)
+                        target.name -> it.copy(balance = it.balance + converted)
+                        else -> it
+                    }
+                }
                 s.saveAccounts(accounts)
             }
         } else if (stored.balanceApplied && source != null) {
@@ -168,11 +198,13 @@ fun FinanceApp(s: FinanceStore) {
             val target = accounts.firstOrNull { it.name == t.toAccountName }
             if (source != null && target != null) {
                 val converted = t.transferTargetAmount ?: ExchangeRates.convert(t.amount, source.currency, target.currency, rates)
-                accounts = accounts.map { when (it.name) {
-                    source.name -> it.copy(balance = it.balance + t.amount)
-                    target.name -> it.copy(balance = it.balance - converted)
-                    else -> it
-                }}
+                accounts = accounts.map {
+                    when (it.name) {
+                        source.name -> it.copy(balance = it.balance + t.amount)
+                        target.name -> it.copy(balance = it.balance - converted)
+                        else -> it
+                    }
+                }
                 s.saveAccounts(accounts)
             }
         } else if (t.balanceApplied && source != null) {
@@ -204,11 +236,13 @@ fun FinanceApp(s: FinanceStore) {
                 val target = accounts.firstOrNull { it.name == due.toAccountName }
                 if (source != null && target != null) {
                     val converted = due.transferTargetAmount ?: ExchangeRates.convert(due.amount, source.currency, target.currency, rates)
-                    accounts = accounts.map { account -> when (account.name) {
-                        source.name -> account.copy(balance = account.balance - due.amount)
-                        target.name -> account.copy(balance = account.balance + converted)
-                        else -> account
-                    } }
+                    accounts = accounts.map { account ->
+                        when (account.name) {
+                            source.name -> account.copy(balance = account.balance - due.amount)
+                            target.name -> account.copy(balance = account.balance + converted)
+                            else -> account
+                        }
+                    }
                 }
             } else if (source != null) {
                 val delta = if (due.income) due.amount else -due.amount
@@ -289,17 +323,11 @@ fun FinanceApp(s: FinanceStore) {
     val inc = shown.filter { it.timestamp <= System.currentTimeMillis() && it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
     val exp = shown.filter { it.timestamp <= System.currentTimeMillis() && !it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
 
-    fun exportCsvText(): String = buildString {
-        appendLine("id,title,amount,type,account,category,date,currency")
-        tx.forEach { t ->
-            appendLine(listOf(t.id,t.title.replace(","," "),t.amount,if (t.income) "income" else "expense",t.accountName.replace(","," "),t.category.replace(","," "),t.timestamp,t.currency).joinToString(","))
-        }
-    }
-
-    fun saveSettings(c: String, a: Boolean, t: String, st: String, m: List<String>) {
-        currency = c; auto = a; theme = t; style = st
+    fun saveSettings(c: String, a: Boolean, t: String, st: String, bg: String, hide: Boolean, m: List<String>) {
+        currency = c; auto = a; theme = t; style = st; bgStyle = bg; hideBalances = hide
         menu = m.filter { it in pages }.distinct()
-        s.saveCurrency(c); s.saveAutoConversion(a); s.saveTheme(t); s.saveStyle(st); s.saveMenu(menu)
+        s.saveCurrency(c); s.saveAutoConversion(a); s.saveTheme(t); s.saveStyle(st)
+        s.saveBackgroundStyle(bg); s.saveHideBalances(hide); s.saveMenu(menu)
     }
 
     VIPFinanceTheme(theme = theme, style = style) {
@@ -310,244 +338,276 @@ fun FinanceApp(s: FinanceStore) {
                     drawerContainerColor = MaterialTheme.colorScheme.surface,
                     drawerContentColor = MaterialTheme.colorScheme.onSurface
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                        MaterialTheme.colorScheme.secondaryContainer
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.secondary
+                                        )
                                     )
                                 )
-                            )
-                            .padding(20.dp)
-                    ) {
-                        Column {
-                            Text("PERSONAL FINANCE • PREMIUM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
-                            Text("VIP Finance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-                            Text("Ваши финансы под контролем", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                .padding(horizontal = 22.dp, vertical = 24.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("PRIVATE WEALTH • V8", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+                                Text("VIP Finance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                Text("Ваши финансы под контролем", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.80f))
+                            }
                         }
-                    }
-                    HorizontalDivider()
-                    Text("Разделы", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-                    menu.forEach { item ->
+                        Spacer(Modifier.height(8.dp))
+                        Text("НАВИГАЦИЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                        menu.forEach { item ->
+                            NavigationDrawerItem(
+                                icon = { Text(pageIcon(item), fontSize = 17.sp) },
+                                label = { Text(item, fontWeight = if (page == item) FontWeight.ExtraBold else FontWeight.Medium) },
+                                selected = page == item,
+                                onClick = {
+                                    page = item
+                                    drawerScope.launch { drawerState.close() }
+                                },
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
                         NavigationDrawerItem(
-                            icon = {
-                                Text(
-                                    when (item) {
-                                        "Главная" -> "⌂"
-                                        "Операции" -> "↔"
-                                        "Расходы" -> "↘"
-                                        "Доходы" -> "↗"
-                                        "Счета" -> "▣"
-                                        "Категории" -> "◈"
-                                        "Бюджеты" -> "▥"
-                                        "Аналитика" -> "◔"
-                                        "Календарь" -> "▦"
-                                        "Конвертер" -> "⇄"
-                                        "Долги" -> "↻"
-                                        "Цели" -> "◎"
-                                        "Напоминания" -> "◷"
-                                        "Чеки" -> "▤"
-                                        else -> "✦"
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (page == item) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            label = { Text(item, fontWeight = if (page == item) FontWeight.Bold else FontWeight.Medium) },
-                            selected = page == item,
+                            icon = { Text("⚙", fontSize = 17.sp) },
+                            label = { Text("Настройки и темы", fontWeight = FontWeight.SemiBold) },
+                            selected = false,
                             onClick = {
-                                page = item
+                                dialog = "settings"
                                 drawerScope.launch { drawerState.close() }
                             },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurface
-                            ),
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                         )
+                        NavigationDrawerItem(
+                            icon = { Text("↻", fontSize = 17.sp) },
+                            label = {
+                                Column {
+                                    Text("Обновить приложение", fontWeight = FontWeight.SemiBold)
+                                    Text("Версия ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            selected = false,
+                            onClick = {
+                                drawerScope.launch { drawerState.close() }
+                                activity?.let { AppUpdater.checkNow(it) }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                        )
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    NavigationDrawerItem(label = { Text("Настройки") }, selected = false, onClick = {
-                        dialog = "settings"
-                        drawerScope.launch { drawerState.close() }
-                    }, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
-                    NavigationDrawerItem(
-                        label = {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("↻ Обновить приложение")
-                                Text(
-                                    "Установлена версия ${BuildConfig.VERSION_NAME}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        selected = false,
-                        onClick = {
-                            drawerScope.launch { drawerState.close() }
-                            activity?.let { AppUpdater.checkNow(it) }
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                    )
                 }
             }
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val uiScale = minOf(
-                    maxWidth.value / 390f,
-                    maxHeight.value / 780f
-                ).coerceIn(0.78f, 1f)
-                Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = uiScale
-                                scaleY = uiScale
-                            }
-                    ) {
-                        Scaffold(
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text(page, fontWeight = FontWeight.Bold)
-                                if (page == "Главная") Text("Финансовый обзор", style = MaterialTheme.typography.bodySmall)
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            titleContentColor = MaterialTheme.colorScheme.onBackground
-                        ),
-                        navigationIcon = {
-                            Surface(
-                                modifier = Modifier.padding(start = 6.dp).size(52.dp),
-                                shape = RoundedCornerShape(17.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                tonalElevation = 8.dp,
-                                shadowElevation = 7.dp,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.5.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
-                                )
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        drawerScope.launch {
-                                            drawerState.apply {
-                                                if (isClosed) open() else close()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
+            VipAmbientBackground(backgroundStyle = bgStyle) {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Column {
+                                    Text(page, fontWeight = FontWeight.ExtraBold)
+                                    if (page == "Главная") {
+                                        Text("Личный финансовый кабинет", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                titleContentColor = MaterialTheme.colorScheme.onBackground
+                            ),
+                            navigationIcon = {
+                                Surface(
+                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp).size(44.dp),
+                                    shape = RoundedCornerShape(15.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.20f))
                                 ) {
-                                    Text(
-                                        "☰",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
+                                    IconButton(
+                                        onClick = { drawerScope.launch { if (drawerState.isClosed) drawerState.open() else drawerState.close() } },
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Text("☰", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            },
+                            actions = {
+                                Surface(
+                                    modifier = Modifier.padding(end = 6.dp).size(42.dp).clip(CircleShape).clickable {
+                                        hideBalances = !hideBalances
+                                        s.saveHideBalances(hideBalances)
+                                    },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(if (hideBalances) "🙈" else "👁", fontSize = 16.sp)
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.padding(end = 12.dp).size(42.dp).clip(CircleShape).clickable { dialog = "settings" },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("⚙", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
                             }
-                        },
-                        actions = {
-                            IconButton(onClick = { dialog = "settings" }) {
-                                Text("⚙", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        )
+                    },
+                    bottomBar = {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            tonalElevation = 8.dp,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).clickable { page = "Главная" },
+                                    shape = RoundedCornerShape(15.dp),
+                                    color = if (page == "Главная") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("⌂", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (page == "Главная") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Button(
+                                    onClick = { page = "Расходы" },
+                                    modifier = Modifier.weight(1f).height(46.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                ) { Text("− Расход", fontWeight = FontWeight.ExtraBold) }
+                                Button(
+                                    onClick = { page = "Доходы" },
+                                    modifier = Modifier.weight(1f).height(46.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) { Text("+ Доход", fontWeight = FontWeight.ExtraBold) }
+                                Surface(
+                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).clickable { page = "Категории" },
+                                    shape = RoundedCornerShape(15.dp),
+                                    color = if (page == "Категории") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("◈", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (page == "Категории") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
-                    )
-                },
-                bottomBar = {
-                    BottomAppBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 4.dp
+                    }
+                ) { pad ->
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(pad)
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Button(
-                                onClick = { page = "Расходы" },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            ) { Text("−  Расход", fontWeight = FontWeight.Bold) }
-                            Button(
-                                onClick = { page = "Доходы" },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            ) { Text("+  Доход", fontWeight = FontWeight.Bold) }
+                        val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
+                        val missingRates = usedCurrencies.filter { it != currency && it !in rates }
+                        if (auto && missingRates.isNotEmpty()) {
+                            Text(
+                                "Нет актуального курса для ${missingRates.joinToString()}; суммы показаны без пересчёта.",
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else if (!auto && usedCurrencies.size > 1) {
+                            Text(
+                                "Автоконвертация выключена: итоги объединяют разные валюты.",
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
-                    }
-                }
-            ) { pad ->
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(pad)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
-                    val missingRates = usedCurrencies.filter { it != currency && it !in rates }
-                    if (auto && missingRates.isNotEmpty()) {
-                        Text(
-                            "Нет актуального курса для ${missingRates.joinToString()}; суммы в этих валютах пока показаны без пересчёта.",
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    } else if (!auto && usedCurrencies.size > 1) {
-                        Text(
-                            "Автоконвертация выключена: итоги могут объединять суммы в разных валютах.",
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    when (page) {
-                        "Главная" -> Home(total, currency, accounts, auto, rates, selected, inc, exp, goals, debts, reminders, categories, budgets, tx, ::add, { page = "Бюджеты" }, { dialog = "account" }, { page = it }) { selected = it }
-                        "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
-                        "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
-                        "Операции" -> Operations(shown, accounts, filter, { filter = it }, { dialog = "expense" }, ::remove, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
-                        "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" })
-                        "Категории" -> Categories(categories, { kind -> newCategoryKind = kind; editingCategory = null; dialog = "category" }, { editingCategory = it; dialog = "category" }, { c0 -> categories = categories.filterNot { it.id == c0.id }; s.saveCategories(categories) })
-                        "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
-                        "Аналитика" -> Analytics(tx, currency, auto, rates)
-                        "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
-                        "Конвертер" -> Converter(currency, rates, loading, rateTime)
-                        "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }
-                        "Цели" -> Goals(goals, currency, auto, rates, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
-                        "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> reminders = reminders.map { if (it.id == r.id) it.copy(done = !it.done) else it }; s.saveReminders(reminders) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders) })
-                        "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
-                        "VIP Центр" -> SmartCenter(accounts, tx, debts, goals, budgets, categories, currency, auto, rates, { add(it) }, { imported -> imported.forEach { add(it) } }, { s.exportBackupJson() })
-                    }
-                }
+                        AnimatedContent(
+                            targetState = page,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 28 }) togetherWith fadeOut(tween(150))
+                            },
+                            label = "pageTransition"
+                        ) { activePage ->
+                            when (activePage) {
+                                "Главная" -> Home(
+                                    total, currency, accounts, auto, rates, selected, inc, exp,
+                                    goals, debts, reminders, categories, budgets, tx,
+                                    hideBalances,
+                                    { hideBalances = !hideBalances; s.saveHideBalances(hideBalances) },
+                                    ::add, { page = "Бюджеты" }, { dialog = "account" }, { page = it }
+                                ) { selected = it }
+                                "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
+                                "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { dialog = "expense" }, ::remove, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
+                                "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" })
+                                "Категории" -> Categories(
+                                    items = categories,
+                                    transactions = tx,
+                                    currency = currency,
+                                    auto = auto,
+                                    rates = rates,
+                                    add = { kind -> newCategoryKind = kind; editingCategory = null; dialog = "category" },
+                                    edit = { editingCategory = it; dialog = "category" },
+                                    remove = { c0 -> categories = categories.filterNot { it.id == c0.id }; s.saveCategories(categories) },
+                                    onQuickAdd = { c0 ->
+                                        val defaultAcc = accounts.firstOrNull { !it.hidden } ?: accounts.firstOrNull()
+                                        repeatSource = Transaction(
+                                            title = c0.name,
+                                            amount = 0.0,
+                                            income = c0.kind == "income",
+                                            accountName = defaultAcc?.name.orEmpty(),
+                                            category = c0.name,
+                                            currency = defaultAcc?.currency ?: currency,
+                                            operationType = if (c0.kind == "income") "income" else "expense"
+                                        )
+                                        dialog = if (c0.kind == "income") "income" else "expense"
+                                    }
+                                )
+                                "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
+                                "Аналитика" -> Analytics(tx, currency, auto, rates)
+                                "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
+                                "Конвертер" -> Converter(currency, rates, loading, rateTime)
+                                "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }
+                                "Цели" -> Goals(goals, currency, auto, rates, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
+                                "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> reminders = reminders.map { if (it.id == r.id) it.copy(done = !it.done) else it }; s.saveReminders(reminders) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders) })
+                                "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
+                                "VIP Центр" -> SmartCenter(accounts, tx, debts, goals, budgets, categories, currency, auto, rates, { add(it) }, { imported -> imported.forEach { add(it) } }, { s.exportBackupJson() })
+                            }
                         }
                     }
                 }
             }
         }
-    }
 
-    VIPFinanceTheme(theme = theme, style = style) {
+        // DIALOGS
         when (dialog) {
             "account" -> AccountDialog(editingAccount, { dialog = ""; editingAccount = null }) { updatedAccount ->
                 val original = editingAccount
@@ -605,47 +665,76 @@ fun FinanceApp(s: FinanceStore) {
             "reminder" -> ReminderDialog({ dialog = "" }) { reminders = reminders + it; s.saveReminders(reminders); dialog = "" }
             "budget" -> BudgetDialog(accounts, categories, currency, editingBudget, { dialog = ""; editingBudget = null }) { value -> budgets = if (editingBudget == null) budgets + value else budgets.map { if (it.id == value.id) value else it }; s.saveBudgets(budgets); dialog = ""; editingBudget = null }
             "receiptExpense" -> TransactionDialog(accounts, categories, false, receiptDraft, { dialog = ""; receiptDraft = null }) { add(it); dialog = ""; receiptDraft = null }
-            "settings" -> SettingsDialog(currency, auto, theme, style, menu, rateTime, "", { c: String, a: Boolean, t: String, st: String, m: List<String> -> saveSettings(c, a, t, st, m) }, { s.savePin(it) }, { s.exportBackupJson() }, { json -> s.importBackupJson(json) }, { s.resetAllData(); dialog = ""; activity?.recreate() }) { dialog = "" }
+            "settings" -> SettingsDialog(
+                c = currency,
+                auto = auto,
+                theme = theme,
+                style = style,
+                bgStyle = bgStyle,
+                hideBalances = hideBalances,
+                menu = menu,
+                time = rateTime,
+                currentPin = "",
+                save = { c0, a0, t0, st0, bg0, hide0, m0 -> saveSettings(c0, a0, t0, st0, bg0, hide0, m0) },
+                savePin = { s.savePin(it) },
+                backup = { s.exportBackupJson() },
+                importBackup = { json -> s.importBackupJson(json) },
+                resetData = { s.resetAllData(); dialog = ""; activity?.recreate() },
+                close = { dialog = "" }
+            )
         }
         statementImportDraft?.let { imported ->
-            AlertDialog(
-                onDismissRequest = { statementImportDraft = null },
-                title = { Text("Проверка выписки") },
-                text = {
-                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("Будет добавлено: ${imported.size}. До подтверждения баланс не меняется.")
-                        imported.take(20).forEach { operation ->
-                            Text("${SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(operation.timestamp))} • ${operation.title} • ${if (operation.income) "+" else "−"}${money(operation.amount, operation.currency)}")
-                        }
-                        if (imported.size > 20) Text("И ещё ${imported.size - 20} операций")
+            VipModalDialog(
+                title = "Проверка выписки",
+                subtitle = "Найдено операций: ${imported.size}",
+                symbol = "🏦",
+                onDismiss = { statementImportDraft = null },
+                footer = {
+                    TextButton(onClick = { statementImportDraft = null }, modifier = Modifier.weight(1f)) { Text("Отмена") }
+                    Button(onClick = { imported.forEach { add(it) }; statementImportDraft = null }, modifier = Modifier.weight(1.4f), shape = RoundedCornerShape(16.dp)) {
+                        Text("Импортировать", fontWeight = FontWeight.Bold)
                     }
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        imported.forEach { add(it) }
-                        statementImportDraft = null
-                    }) { Text("Импортировать") }
-                },
-                dismissButton = { TextButton(onClick = { statementImportDraft = null }) { Text("Отмена") } }
-            )
+                }
+            ) {
+                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("До подтверждения баланс счетов не изменяется.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    imported.take(20).forEach { operation ->
+                        Text("${SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(operation.timestamp))} • ${operation.title} • ${if (operation.income) "+" else "−"}${money(operation.amount, operation.currency)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (imported.size > 20) Text("И ещё ${imported.size - 20} операций…", style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
         deletingAccount?.let { account ->
-            AlertDialog(
-                onDismissRequest = { deletingAccount = null },
-                title = { Text("Удалить «${account.name}»?") },
-                text = { Text("Удаление необратимо. Удалить можно только счёт без связанных операций. Если хотите временно убрать его из расчётов, используйте «Скрыть».") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        accounts = accounts.filterNot { it.name == account.name }
-                        s.saveAccounts(accounts)
-                        if (selected == account.name) selected = null
-                        deletingAccount = null
-                    }) { Text("Удалить") }
-                },
-                dismissButton = { TextButton(onClick = { deletingAccount = null }) { Text("Отмена") } }
-            )
+            VipModalDialog(
+                title = "Удалить «${account.name}»?",
+                subtitle = "Это действие нельзя отменить",
+                symbol = "🗑",
+                accentColor = MaterialTheme.colorScheme.error,
+                onDismiss = { deletingAccount = null },
+                footer = {
+                    TextButton(onClick = { deletingAccount = null }, modifier = Modifier.weight(1f)) { Text("Отмена") }
+                    Button(
+                        onClick = {
+                            accounts = accounts.filterNot { it.name == account.name }
+                            s.saveAccounts(accounts)
+                            if (selected == account.name) selected = null
+                            deletingAccount = null
+                        },
+                        modifier = Modifier.weight(1.3f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Удалить", fontWeight = FontWeight.Bold) }
+                }
+            ) {
+                Text(
+                    "Удалить можно только счёт без связанных операций. Если хотите временно убрать его из общего капитала, используйте кнопку «Скрыть».",
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
-// VIP Finance 4.1 modular refactor checkpoint
+// VIP Finance 8.0 Luxury Edition
