@@ -87,6 +87,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
+      - name: Diagnose Obsidian source compile errors
+        run: |
+          echo '--- FlowCenter imports and metric card ---'
+          nl -ba app/src/main/java/com/example/vipfinance/FlowCenter.kt | sed -n '1,55p;155,190p;380,425p'
+          echo '--- ObsidianChip definition ---'
+          grep -R -n -A14 -B3 'fun ObsidianChip' app/src/main/java || true
+          echo '--- FinanceDialogs failing call sites ---'
+          nl -ba app/src/main/java/com/example/vipfinance/ui/dialogs/FinanceDialogs.kt | sed -n '220,240p;338,355p'
       - name: Build migrated debug APK
         run: gradle assembleDebug --no-daemon
       - name: Verify debug APK and in-app updater
