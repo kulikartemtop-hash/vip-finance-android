@@ -1,11 +1,11 @@
-name: Migrate VIP Finance Ultimate v10
-# Trigger validation for the newly uploaded Ultimate v10 source
+name: Migrate VIP Finance Obsidian v10.1
+# Trigger validation for the newly uploaded Obsidian v10.1 source
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'vip-finance-android-ultimate-v10.zip'
+      - 'vip-finance-android-obsidian-v101.zip'
       - '.github/workflows/migrate-ultimate-v10.yml'
 permissions:
   contents: write
@@ -19,13 +19,13 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Validate and extract Ultimate v10 archive
+      - name: Validate and extract Obsidian v10.1 archive
         id: source
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import zipfile, re, os, pathlib
-          archive = "vip-finance-android-ultimate-v10.zip"
+          archive = "vip-finance-android-obsidian-v101.zip"
           with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
               if bad:
