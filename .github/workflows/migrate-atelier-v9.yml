@@ -1,10 +1,10 @@
-name: Migrate VIP Finance Atelier v9
+name: Migrate VIP Finance Obsidian v91
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'vip-finance-android-atelier-v9.zip'
+      - 'vip-finance-android-obsidian-v91.zip'
       - '.github/workflows/migrate-atelier-v9.yml'
 permissions:
   contents: write
@@ -18,12 +18,13 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Validate and extract Atelier v9 archive
+      - name: Validate and extract Obsidian v91 archive
+        id: source
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import zipfile, re, os
-          archive = "vip-finance-android-atelier-v9.zip"
+          import zipfile, re, os, pathlib
+          archive = "vip-finance-android-obsidian-v91.zip"
           with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
               if bad: raise SystemExit(f"Corrupt ZIP entry: {bad}")
@@ -31,27 +32,33 @@ jobs:
               roots = {n.split('/')[0] for n in names if '/' in n}
               if len(roots) != 1: raise SystemExit(f"Unexpected archive roots: {roots}")
               root = roots.pop()
-              z.extractall("/tmp/atelier-v9")
-          src = f"/tmp/atelier-v9/{root}"
-          gradle = open(f"{src}/app/build.gradle").read()
-          code = int(re.search(r'versionCode\s+(\d+)', gradle).group(1))
-          version = re.search(r'versionName\s+"([^"]+)"', gradle).group(1)
-          if version != "9.0.0" or code != 900:
-              raise SystemExit(f"Unexpected version: {version} ({code})")
+              z.extractall("/tmp/obsidian-v91")
+          src = f"/tmp/obsidian-v91/{root}"
+          gradle_path = f"{src}/app/build.gradle"
+          if not os.path.isfile(gradle_path): raise SystemExit("app/build.gradle missing in archive")
+          gradle = open(gradle_path).read()
+          code_match = re.search(r'versionCode\s+(\d+)', gradle)
+          version_match = re.search(r'versionName\s+"([^"]+)"', gradle)
+          if not code_match or not version_match: raise SystemExit("Cannot read versionCode/versionName")
+          code, version = int(code_match.group(1)), version_match.group(1)
           if not os.path.isfile(f"{src}/app/src/main/AndroidManifest.xml"):
               raise SystemExit("AndroidManifest.xml missing")
+          pathlib.Path("/tmp/obsidian-source.txt").write_text(src)
+          pathlib.Path("/tmp/obsidian-version.txt").write_text(f"{version}\n{code}\n")
           print(f"Validated {len(names)} archive entries; {version} ({code})")
           PY
-          SRC=$(find /tmp/atelier-v9 -mindepth 1 -maxdepth 1 -type d | head -1)
-          CURRENT_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('app/build.gradle').read()).group(1))")
-          NEW_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('$SRC/app/build.gradle').read()).group(1))")
+          SRC=$(cat /tmp/obsidian-source.txt)
+          CURRENT_CODE=$(python3 -c "import re; print(re.search(r'versionCode\s+(\d+)', open('app/build.gradle').read()).group(1))")
+          NEW_CODE=$(python3 -c "import re; print(re.search(r'versionCode\s+(\d+)', open('$SRC/app/build.gradle').read()).group(1))")
+          VERSION=$(python3 -c "import re; print(re.search(r'versionName\s+\"([^\"]+)\"', open('$SRC/app/build.gradle').read()).group(1))")
           test "$NEW_CODE" -gt "$CURRENT_CODE"
+          echo "src=$SRC" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$NEW_CODE" >> "$GITHUB_OUTPUT"
           rsync -a --delete "$SRC/app/" app/
-          # Keep the proven repository Gradle setup and release workflow; only replace app source.
           if [ -f "$SRC/ARCHITECTURE.md" ]; then cp "$SRC/ARCHITECTURE.md" ARCHITECTURE.md; fi
           if [ -f "$SRC/CHANGELOG_V25_V35.md" ]; then cp "$SRC/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
-          grep -q 'versionName "9.0.0"' app/build.gradle
-          grep -q 'versionCode 900' app/build.gradle
+          echo "Migrated source version $VERSION ($NEW_CODE)"
       - name: Set up JDK
         uses: actions/setup-java@v5
         with:
@@ -76,12 +83,14 @@ jobs:
           grep -R -n 'api.github.com/repos/kulikartemtop-hash/vip-finance-android/releases' app/src/main
           echo "Debug APK verified."
       - name: Commit migrated source
+        env:
+          VERSION: ${{ steps.source.outputs.version }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app ARCHITECTURE.md CHANGELOG_V25_V35.md
-          git commit -m "Release VIP Finance 9.0.0 Atelier Private Edition"
+          git commit -m "Release VIP Finance ${VERSION} Obsidian Edition"
           git push origin HEAD:main
       - name: Trigger signed release workflow
         env:
