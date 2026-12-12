@@ -60,17 +60,17 @@ jobs:
               m = re.search(pattern, src)
               if not m: raise SystemExit("Could not parse app version from Gradle file")
               return m.group(1)
-          old_code = int(get(r'versionCode\\s+(\\d+)', old))
-          old_name = get(r'versionName\\s+"([^"]+)"', old)
-          new_code = int(get(r'versionCode\\s+(\\d+)', text))
-          new_name = get(r'versionName\\s+"([^"]+)"', text)
+          old_code = int(get(r'versionCode\s+(\d+)', old))
+          old_name = get(r'versionName\s+"([^"]+)"', old)
+          new_code = int(get(r'versionCode\s+(\d+)', text))
+          new_name = get(r'versionName\s+"([^"]+)"', text)
           def parts(v): return tuple(int(x) for x in v.split("."))
           if parts(new_name) <= parts(old_name):
               a,b,c = parts(old_name)
               new_name = f"{a}.{b}.{c+1}"
           new_code = max(new_code, old_code + 1)
-          text = re.sub(r'versionCode\\s+\\d+', f'versionCode {new_code}', text, count=1)
-          text = re.sub(r'versionName\\s+"[^"]+"', f'versionName "{new_name}"', text, count=1)
+          text = re.sub(r'versionCode\s+\d+', f'versionCode {new_code}', text, count=1)
+          text = re.sub(r'versionName\s+"[^"]+"', f'versionName "{new_name}"', text, count=1)
           p.write_text(text)
           print(f"Migration target version: {new_name} (code {new_code})")
           PY
