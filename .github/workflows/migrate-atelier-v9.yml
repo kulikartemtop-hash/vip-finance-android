@@ -1,0 +1,90 @@
+name: Migrate VIP Finance Atelier v9
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'vip-finance-android-atelier-v9.zip'
+      - '.github/workflows/migrate-atelier-v9.yml'
+permissions:
+  contents: write
+  actions: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate and extract Atelier v9 archive
+        id: source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile, re, os
+          archive = "vip-finance-android-atelier-v9.zip"
+          with zipfile.ZipFile(archive) as z:
+              bad = z.testzip()
+              if bad: raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              names = z.namelist()
+              roots = {n.split('/')[0] for n in names if '/' in n}
+              if len(roots) != 1: raise SystemExit(f"Unexpected archive roots: {roots}")
+              root = roots.pop()
+              z.extractall("/tmp/atelier-v9")
+          src = f"/tmp/atelier-v9/{root}"
+          gradle = open(f"{src}/app/build.gradle").read()
+          code = int(re.search(r'versionCode\s+(\d+)', gradle).group(1))
+          version = re.search(r'versionName\s+"([^"]+)"', gradle).group(1)
+          if version != "9.0.0" or code != 900:
+              raise SystemExit(f"Unexpected version: {version} ({code})")
+          if not os.path.isfile(f"{src}/app/src/main/AndroidManifest.xml"):
+              raise SystemExit("AndroidManifest.xml missing")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"src={src}\nversion={version}\ncode={code}\n")
+          print(f"Validated {len(names)} archive entries; {version} ({code})")
+          PY
+          CURRENT_CODE=$(python3 -c "import re; print(re.search(r'versionCode\\s+(\\d+)', open('app/build.gradle').read()).group(1))")
+          test "${{ steps.source.outputs.code }}" -gt "$CURRENT_CODE"
+          rsync -a --delete "${{ steps.source.outputs.src }}/app/" app/
+          # Keep the proven repository Gradle setup and release workflow; only replace app source.
+          if [ -f "${{ steps.source.outputs.src }}/ARCHITECTURE.md" ]; then cp "${{ steps.source.outputs.src }}/ARCHITECTURE.md" ARCHITECTURE.md; fi
+          if [ -f "${{ steps.source.outputs.src }}/CHANGELOG_V25_V35.md" ]; then cp "${{ steps.source.outputs.src }}/CHANGELOG_V25_V35.md" CHANGELOG_V25_V35.md; fi
+          grep -q 'versionName "9.0.0"' app/build.gradle
+          grep -q 'versionCode 900' app/build.gradle
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Build migrated debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Verify debug APK and updater
+        run: |
+          set -e
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          grep -R -n 'api.github.com/repos/kulikartemtop-hash/vip-finance-android/releases' app/src/main
+          echo "Debug APK verified."
+      - name: Commit migrated source
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app ARCHITECTURE.md CHANGELOG_V25_V35.md
+          git commit -m "Release VIP Finance 9.0.0 Atelier Private Edition"
+          git push origin HEAD:main
+      - name: Trigger signed release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-apk.yml --ref main
