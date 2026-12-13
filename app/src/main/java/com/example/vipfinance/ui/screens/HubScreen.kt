@@ -41,7 +41,8 @@ internal fun HubScreen(
     onSplitBill: () -> Unit,
     onNavigate: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onCheckUpdate: () -> Unit
+    onCheckUpdate: () -> Unit,
+    onReplaySplash: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -50,23 +51,23 @@ internal fun HubScreen(
 
     val financeItems = listOf(
         HubItem("Счета", "Счета и карты", "$accountsCount активных", Icons.Rounded.CreditCard, primary),
-        HubItem("Категории", "Категории", "$categoriesCount в каталоге", Icons.Rounded.Category, secondary),
-        HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, tertiary),
+        HubItem("Категории", "Категории", "$categoriesCount в каталоге", Icons.Rounded.Category, primary),
+        HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, primary),
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
         HubItem("Подписки", "Радар подписок", "$subscriptionsCount активных", Icons.Rounded.Subscriptions, primary),
-        HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, tertiary),
-        HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, secondary)
+        HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, primary),
+        HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, primary)
     )
 
     val planningItems = listOf(
         HubItem("SPLIT_BILL", "Разделить чек", "С друзьями", Icons.Rounded.Groups, primary),
-        HubItem("Цели", "Цели", "$goalsCount накоплений", Icons.Rounded.Flag, tertiary),
+        HubItem("Цели", "Цели", "$goalsCount накоплений", Icons.Rounded.Flag, primary),
         HubItem("Долги", "Долги", "$debtsCount записей", Icons.Rounded.SwapHoriz, error),
-        HubItem("Напоминания", "Напоминания", "$remindersCount активных", Icons.Rounded.NotificationsActive, secondary),
-        HubItem("Конвертер", "Конвертер", "Курсы валют", Icons.Rounded.CurrencyExchange, tertiary),
+        HubItem("Напоминания", "Напоминания", "$remindersCount активных", Icons.Rounded.NotificationsActive, primary),
+        HubItem("Конвертер", "Конвертер", "Курсы валют", Icons.Rounded.CurrencyExchange, primary),
         HubItem("Чеки", "Чеки и выписки", "OCR + импорт", Icons.Rounded.DocumentScanner, primary),
-        HubItem("VIP Центр", "VIP Центр", "Умные функции", Icons.Rounded.AutoAwesome, secondary)
+        HubItem("VIP Центр", "VIP Центр", "Умные функции", Icons.Rounded.AutoAwesome, primary)
     )
 
     LazyColumn(
@@ -137,9 +138,20 @@ internal fun HubScreen(
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                VipCard(modifier = Modifier.fillMaxWidth(), onClick = onReplaySplash) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        VipVectorBadge(Icons.Rounded.PlayCircle, primary, size = 44.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Повторить анимацию запуска", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text("Посмотреть фирменную заставку VIP Finance", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 VipCard(modifier = Modifier.fillMaxWidth(), onClick = onCheckUpdate) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        VipVectorBadge(Icons.Rounded.SystemUpdate, secondary, size = 44.dp)
+                        VipVectorBadge(Icons.Rounded.SystemUpdate, primary, size = 44.dp)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Обновление приложения", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)

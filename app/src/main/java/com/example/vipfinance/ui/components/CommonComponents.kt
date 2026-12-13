@@ -180,7 +180,33 @@ internal fun VipCard(
     }
 }
 
-// Crisp Material Vector Icon inside a refined frosted luxury capsule
+@Composable
+internal fun VipStaggeredAppear(
+    index: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val alphaAnim = remember { Animatable(0f) }
+    val offsetAnim = remember { Animatable(24f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay((index * 55L).coerceAtMost(330L))
+        alphaAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+    }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay((index * 55L).coerceAtMost(330L))
+        offsetAnim.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = alphaAnim.value
+            translationY = offsetAnim.value
+        }
+    ) {
+        content()
+    }
+}
+
+// Unified 4-Color Obsidian & Champagne Gold Icon Badge (no rainbow clutter)
 @Composable
 internal fun VipIconBadge(
     icon: String,
@@ -188,7 +214,7 @@ internal fun VipIconBadge(
     size: Dp = 46.dp,
     cornerRadius: Dp = 15.dp
 ) {
-    val softAccent = softLuxuryColor(colorHex)
+    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = Modifier
             .size(size)
@@ -197,19 +223,19 @@ internal fun VipIconBadge(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        softAccent.copy(alpha = 0.38f),
-                        softAccent.copy(alpha = 0.18f)
+                        accent.copy(alpha = 0.18f),
+                        accent.copy(alpha = 0.06f)
                     )
                 )
             )
-            .border(1.dp, softAccent.copy(alpha = 0.45f), RoundedCornerShape(cornerRadius)),
+            .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = vipIconVector(icon),
             contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.52f)
+            tint = accent,
+            modifier = Modifier.size(size * 0.50f)
         )
     }
 }
@@ -425,31 +451,50 @@ internal fun FloatingVipDock(
                 DockTabItem("Главная", Icons.Rounded.Dashboard, currentPage == "Главная") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Главная") }
                 DockTabItem("Операции", Icons.Rounded.ReceiptLong, currentPage == "Операции") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Операции") }
 
-                // Center Luxury Champagne-Gold Metallic Add Button
+                // Center Luxury Champagne-Gold Metallic Add Button with breathing halo
+                val dockPulse = rememberInfiniteTransition(label = "dockPlusPulse")
+                val haloScale by dockPulse.animateFloat(
+                    initialValue = 0.94f,
+                    targetValue = 1.08f,
+                    animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                    label = "haloScale"
+                )
                 Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .shadow(10.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    Color(0xFFF3DC9B),
-                                    MaterialTheme.colorScheme.primary,
-                                    Color(0xFFA68135)
-                                )
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                        .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAddClick() },
+                    modifier = Modifier.size(60.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Добавить",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(28.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .graphicsLayer { scaleX = haloScale; scaleY = haloScale }
+                            .clip(CircleShape)
+                            .background(ObsidianTokens.Gold.copy(alpha = 0.16f))
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .shadow(10.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        ObsidianTokens.GoldLight,
+                                        ObsidianTokens.Gold,
+                                        ObsidianTokens.GoldDeep
+                                    )
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape)
+                            .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAddClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Добавить",
+                            tint = Color(0xFF181204),
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
 
                 DockTabItem("Аналитика", Icons.Rounded.DonutLarge, currentPage == "Аналитика") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Аналитика") }
@@ -470,16 +515,27 @@ private fun RowScope.DockTabItem(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "dockTint"
     )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+        label = "dockPillBg"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "dockScale"
+    )
     Column(
         modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(16.dp))
+            .background(pillBg)
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 5.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,

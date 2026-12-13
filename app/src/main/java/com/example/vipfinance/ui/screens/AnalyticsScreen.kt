@@ -27,14 +27,14 @@ import java.util.Calendar
 import java.util.Locale
 
 private val donutPalette = listOf(
-    Color(0xFFE2C166),
-    Color(0xFF4CD4A4),
-    Color(0xFF5B8CFF),
-    Color(0xFFB594FF),
-    Color(0xFFE07A9F),
-    Color(0xFF64CEF5),
-    Color(0xFFC48A47),
-    Color(0xFF7B8B9E)
+    Color(0xFFD9B86C), // Champagne Gold
+    Color(0xFF62D4B8), // Muted Mint
+    Color(0xFFA88642), // Warm Bronze
+    Color(0xFFE56B6F), // Muted Coral
+    Color(0xFFC9C0B0), // Warm Stone
+    Color(0xFF7D7465), // Deep Taupe
+    Color(0xFFF3DC9B), // Light Gold
+    Color(0xFF5A5666)  // Obsidian Slate
 )
 
 @Composable

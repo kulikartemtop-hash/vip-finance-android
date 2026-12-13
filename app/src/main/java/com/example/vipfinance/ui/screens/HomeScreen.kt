@@ -1,6 +1,7 @@
 package com.example.vipfinance.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -156,13 +157,24 @@ internal fun Home(
 
     fun masked(amount: Double, currencyCode: String) = if (hideBalances) "••••••" else money(amount, currencyCode)
     val themeAccent = MaterialTheme.colorScheme.primary
+    val heroSheenTransition = rememberInfiniteTransition(label = "heroSheen")
+    val sheenOffset by heroSheenTransition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, delayMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sheenOffset"
+    )
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 128.dp)
     ) {
-        // 1. PRIVATE BANKING METAL HERO CARD (Rolling Animated Balance)
+        // 1. PRIVATE BANKING METAL HERO CARD (Rolling Animated Balance + Gliding Sheen)
         item {
+            VipStaggeredAppear(0) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(30.dp),
@@ -185,11 +197,16 @@ internal fun Home(
                             center = Offset(size.width * 0.92f, size.height * 0.08f),
                             radius = size.width * 0.65f
                         )
+                        val sx = size.width * sheenOffset
                         drawLine(
-                            brush = Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.09f), Color.Transparent)),
-                            start = Offset(size.width * 0.2f, 0f),
-                            end = Offset(size.width * 0.85f, size.height),
-                            strokeWidth = 60f
+                            brush = Brush.linearGradient(
+                                listOf(Color.Transparent, Color(0xFFF3DC9B).copy(alpha = 0.14f), Color.Transparent),
+                                start = Offset(sx - 90f, 0f),
+                                end = Offset(sx + 90f, size.height)
+                            ),
+                            start = Offset(sx - 60f, 0f),
+                            end = Offset(sx + 60f, size.height),
+                            strokeWidth = 84f
                         )
                     }
                     Column(
@@ -259,15 +276,18 @@ internal fun Home(
                     }
                 }
             }
+            }
         }
 
-        // 2. REVOLUT-STYLE CIRCULAR QUICK ACTIONS
+        // 2. REVOLUT-STYLE CIRCULAR QUICK ACTIONS (Strict 4-Color Harmony)
         item {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                CircularQuickAction("Расход", Icons.Rounded.ArrowDownward, MaterialTheme.colorScheme.error) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickExpense() }
-                CircularQuickAction("Доход", Icons.Rounded.ArrowUpward, MaterialTheme.colorScheme.tertiary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickIncome() }
-                CircularQuickAction("Перевод", Icons.Rounded.SwapHoriz, MaterialTheme.colorScheme.secondary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickTransfer() }
-                CircularQuickAction("Кэшбэк", Icons.Rounded.Percent, MaterialTheme.colorScheme.primary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNavigate("Кэшбэк") }
+            VipStaggeredAppear(1) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    CircularQuickAction("Расход", Icons.Rounded.ArrowDownward, MaterialTheme.colorScheme.error) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickExpense() }
+                    CircularQuickAction("Доход", Icons.Rounded.ArrowUpward, MaterialTheme.colorScheme.tertiary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickIncome() }
+                    CircularQuickAction("Перевод", Icons.Rounded.SwapHoriz, MaterialTheme.colorScheme.primary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickTransfer() }
+                    CircularQuickAction("Кэшбэк", Icons.Rounded.Percent, MaterialTheme.colorScheme.primary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNavigate("Кэшбэк") }
+                }
             }
         }
 
@@ -278,7 +298,7 @@ internal fun Home(
                 shape = RoundedCornerShape(22.dp),
                 borderColor = if (smartParsed != null) ObsidianTokens.Gold.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
             ) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().animateContentSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = smartInput,
@@ -473,7 +493,7 @@ internal fun Home(
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(visible) { a ->
-                        val cardAccent = softLuxuryColor(a.iconColor)
+                        val cardAccent = Color(0xFFD9B86C)
                         val isSelected = selected == a.name
                         Card(
                             modifier = Modifier
@@ -574,7 +594,7 @@ internal fun Home(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MetricCard("Расходы", "%.0f%%".format(expenseRate), if (income > 0.0 && expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                        MetricCard("Цели", goals.count { it.saved < it.target }.toString(), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        MetricCard("Цели", goals.count { it.saved < it.target }.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                         MetricCard("Долги", debts.count { it.paid < it.amount }.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
                     }
                 }

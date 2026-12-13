@@ -103,9 +103,29 @@ class FinanceStore(context: Context) {
     fun saveAutoConversion(v:Boolean)=prefs.edit().putBoolean("auto_conversion",v).apply()
     fun loadTheme():String=prefs.getString("theme","system") ?: "system"
     fun saveTheme(v:String)=prefs.edit().putString("theme",v).apply()
-    fun loadStyle():String=when(prefs.getString("style","obsidian") ?: "obsidian"){ "classic" -> "obsidian"; "ocean" -> "emerald"; "graphite" -> "platinum"; else -> prefs.getString("style","obsidian") ?: "obsidian" }
+    private fun ensureUnifiedPaletteMigration() {
+        if (!prefs.getBoolean("v12_unified_gold_migrated", false)) {
+            prefs.edit()
+                .putString("style", "obsidian")
+                .putString("bg_style", "gold_glow")
+                .putBoolean("v12_unified_gold_migrated", true)
+                .apply()
+        }
+    }
+    fun loadStyle():String {
+        ensureUnifiedPaletteMigration()
+        return when(prefs.getString("style","obsidian") ?: "obsidian"){
+            "classic" -> "obsidian"
+            "ocean" -> "emerald"
+            "graphite" -> "platinum"
+            else -> prefs.getString("style","obsidian") ?: "obsidian"
+        }
+    }
     fun saveStyle(v:String)=prefs.edit().putString("style",v).apply()
-    fun loadBackgroundStyle():String=prefs.getString("bg_style","aurora") ?: "aurora"
+    fun loadBackgroundStyle():String {
+        ensureUnifiedPaletteMigration()
+        return prefs.getString("bg_style","gold_glow") ?: "gold_glow"
+    }
     fun saveBackgroundStyle(v:String)=prefs.edit().putString("bg_style",v).apply()
     fun loadHideBalances():Boolean=prefs.getBoolean("hide_balances",false)
     fun saveHideBalances(v:Boolean)=prefs.edit().putBoolean("hide_balances",v).apply()

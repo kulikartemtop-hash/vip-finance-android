@@ -1,6 +1,7 @@
 package com.example.vipfinance
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
@@ -646,7 +647,16 @@ fun FinanceApp(s: FinanceStore, initialQuickAction: String = "") {
                                     onSplitBill = { splitBillOpen = true },
                                     onNavigate = { page = it },
                                     onOpenSettings = { dialog = "settings" },
-                                    onCheckUpdate = { activity?.let { AppUpdater.checkNow(it) } }
+                                    onCheckUpdate = { activity?.let { AppUpdater.checkNow(it) } },
+                                    onReplaySplash = {
+                                        activity?.let { act ->
+                                            act.startActivity(
+                                                Intent(act, SplashActivity::class.java).apply {
+                                                    putExtra(SplashActivity.EXTRA_REPLAY_ONLY, true)
+                                                }
+                                            )
+                                        }
+                                    }
                                 )
                                 "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })

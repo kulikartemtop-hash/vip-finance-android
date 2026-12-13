@@ -1,5 +1,6 @@
 package com.example.vipfinance.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -61,7 +62,7 @@ internal fun Operations(
     val haptic = LocalHapticFeedback.current
     var filtersOpen by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VipCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 VipSectionHeader(
