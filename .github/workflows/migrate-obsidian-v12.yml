@@ -1,0 +1,82 @@
+name: Migrate VIP Finance Obsidian v12
+on:
+  push:
+    paths:
+      - '.github/workflows/migrate-obsidian-v12.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Restore Obsidian v12 source from ZIP
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          archive = "vip-finance-android-obsidian-v12.zip"
+          with zipfile.ZipFile(archive) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              z.extractall("/tmp/vip-finance-v12")
+          PY
+          SRC="/tmp/vip-finance-v12/vip-finance-android-backup-full-source-2026-12-12"
+          test -f "$SRC/app/build.gradle"
+          test -f "$SRC/app/src/main/AndroidManifest.xml"
+          rsync -a --delete \
+            --exclude='.git' \
+            --exclude='.github/' \
+            "$SRC/" ./
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          text = p.read_text()
+          code = re.search(r'versionCode\\s+(\\d+)', text)
+          name = re.search(r'versionName\\s+"([^"]+)"', text)
+          appid = re.search(r'applicationId\\s+"([^"]+)"', text)
+          if not code or not name or not appid:
+              raise SystemExit("Version/applicationId metadata missing")
+          if int(code.group(1)) != 1200 or name.group(1) != "12.0.0":
+              raise SystemExit(f"Unexpected archive version: {name.group(1)} / {code.group(1)}")
+          if appid.group(1) != "com.example.vipfinance":
+              raise SystemExit(f"Unexpected applicationId: {appid.group(1)}")
+          print(f"Validated VIP Finance {name.group(1)} (code {code.group(1)}), {appid.group(1)}")
+          PY
+          echo "Restored source files: $(find app/src/main -type f | wc -l)"
+      - name: Build migrated Debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Commit migrated source
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes detected; nothing to commit."
+            exit 0
+          fi
+          git commit -m "Migrate VIP Finance to Obsidian v12.0.0 source"
+          git push origin HEAD:main
