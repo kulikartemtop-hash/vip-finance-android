@@ -66,6 +66,35 @@ jobs:
           print(f"Validated VIP Finance {name.group(1)} (code {code.group(1)}), {appid.group(1)}")
           PY
           echo "Restored source files: $(find app/src/main -type f | wc -l)"
+      - name: Patch known Kotlin compile issues
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          flow = Path("app/src/main/java/com/example/vipfinance/FlowCenter.kt")
+          s = flow.read_text()
+          imp = "import androidx.compose.foundation.BorderStroke"
+          if imp not in s:
+              s = s.replace("package com.example.vipfinance\\n", "package com.example.vipfinance\\n\\n" + imp + "\\n", 1)
+          flow.write_text(s)
+          dialogs = Path("app/src/main/java/com/example/vipfinance/ui/dialogs/FinanceDialogs.kt")
+          s = dialogs.read_text()
+          replacements = {
+              'ObsidianChip("Расход", selected = kind == "expense", icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { kind = "expense" }':
+              'ObsidianChip("Расход", selected = kind == "expense", onClick = { kind = "expense" }, icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))',
+              'ObsidianChip("Доход", selected = kind == "income", icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { kind = "income" }':
+              'ObsidianChip("Доход", selected = kind == "income", onClick = { kind = "income" }, icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))',
+              'ObsidianChip("Я должен", selected = mine, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { mine = true }':
+              'ObsidianChip("Я должен", selected = mine, onClick = { mine = true }, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))',
+              'ObsidianChip("Мне должны", selected = !mine, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { mine = false }':
+              'ObsidianChip("Мне должны", selected = !mine, onClick = { mine = false }, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))'
+          }
+          for old, new in replacements.items():
+              if old not in s:
+                  raise SystemExit("Expected ObsidianChip call not found: " + old[:70])
+              s = s.replace(old, new, 1)
+          dialogs.write_text(s)
+          print("Applied BorderStroke import and four explicit ObsidianChip callbacks.")
+          PY
       - name: Build migrated Debug APK
         run: gradle assembleDebug --no-daemon
       - name: Commit migrated source
