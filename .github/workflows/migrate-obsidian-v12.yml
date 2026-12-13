@@ -54,9 +54,9 @@ jobs:
           from pathlib import Path
           p = Path("app/build.gradle")
           text = p.read_text()
-          code = re.search(r'versionCode\\s+(\\d+)', text)
-          name = re.search(r'versionName\\s+"([^"]+)"', text)
-          appid = re.search(r'applicationId\\s+"([^"]+)"', text)
+          code = re.search(r'versionCode\s+(\d+)', text)
+          name = re.search(r'versionName\s+"([^"]+)"', text)
+          appid = re.search(r'applicationId\s+"([^"]+)"', text)
           if not code or not name or not appid:
               raise SystemExit("Version/applicationId metadata missing")
           if int(code.group(1)) != 1200 or name.group(1) != "12.0.0":
