@@ -1,11 +1,11 @@
-name: Migrate VIP Finance Obsidian v10.1
-# Trigger validation for the newly uploaded Obsidian v10.1 source
+name: Migrate VIP Finance Crown v11
+# Validate and migrate the uploaded VIP Finance Crown v11 source
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'vip-finance-android-obsidian-v101.zip'
+      - 'vip-finance-android-crown-v11.zip'
       - '.github/workflows/migrate-ultimate-v10.yml'
 permissions:
   contents: write
@@ -19,13 +19,13 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Validate and extract Obsidian v10.1 archive
+      - name: Validate and extract Crown v11 archive
         id: source
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import zipfile, re, os, pathlib
-          archive = "vip-finance-android-obsidian-v101.zip"
+          archive = "vip-finance-android-crown-v11.zip"
           with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
               if bad:
@@ -50,8 +50,8 @@ jobs:
           if not code_match or not version_match or not app_match:
               raise SystemExit("Cannot read versionCode/versionName/applicationId")
           code, version, app_id = int(code_match.group(1)), version_match.group(1), app_match.group(1)
-          if not version.startswith("10."):
-              raise SystemExit(f"Expected a 10.x release, found {version}")
+          if not (version.startswith("10.") or version.startswith("11.")):
+              raise SystemExit(f"Expected a 10.x or 11.x release, found {version}")
           if code < 1000:
               raise SystemExit(f"versionCode must be at least 1000, found {code}")
           if app_id != "com.example.vipfinance":
