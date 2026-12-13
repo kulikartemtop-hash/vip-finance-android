@@ -66,6 +66,72 @@ jobs:
           print(f"Validated VIP Finance {name.group(1)} (code {code.group(1)}), {appid.group(1)}")
           PY
           echo "Restored source files: $(find app/src/main -type f | wc -l)"
+      - name: Patch known Kotlin compile issues
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          flow = Path("app/src/main/java/com/example/vipfinance/FlowCenter.kt")
+          s = flow.read_text()
+          if "import androidx.compose.foundation.BorderStroke" not in s:
+              s = s.replace("import androidx.compose.foundation.background\n", "import androidx.compose.foundation.BorderStroke\nimport androidx.compose.foundation.background\n", 1)
+          if "private fun FlowMetricCard(" not in s:
+              s += """
+
+          @Composable
+          private fun FlowMetricCard(
+              title: String,
+              value: String,
+              accent: Color,
+              modifier: Modifier = Modifier
+          ) {
+              Surface(
+                  modifier = modifier,
+                  shape = RoundedCornerShape(18.dp),
+                  color = accent.copy(alpha = 0.09f),
+                  border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
+              ) {
+                  Column(
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                      verticalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                      Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                      Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
+                  }
+              }
+          }
+          """
+          flow.write_text(s)
+
+          fixes = {
+              "app/src/main/java/com/example/vipfinance/ui/dialogs/FinanceDialogs.kt": [
+                  ('ObsidianChip("Расход", selected = kind == "expense", icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { kind = "expense" }',
+                   'ObsidianChip("Расход", selected = kind == "expense", icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f), onClick = { kind = "expense" })'),
+                  ('ObsidianChip("Доход", selected = kind == "income", icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { kind = "income" }',
+                   'ObsidianChip("Доход", selected = kind == "income", icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f), onClick = { kind = "income" })'),
+                  ('ObsidianChip("Я должен", selected = mine, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { mine = true }',
+                   'ObsidianChip("Я должен", selected = mine, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f), onClick = { mine = true })'),
+                  ('ObsidianChip("Мне должны", selected = !mine, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { mine = false }',
+                   'ObsidianChip("Мне должны", selected = !mine, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f), onClick = { mine = false })'),
+              ],
+              "app/src/main/java/com/example/vipfinance/ui/screens/AutomationScreen.kt": [
+                  ('ObsidianChip("Расход", selected = !isIncome, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f)) { isIncome = false }',
+                   'ObsidianChip("Расход", selected = !isIncome, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f), onClick = { isIncome = false })'),
+                  ('ObsidianChip("Доход", selected = isIncome, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f)) { isIncome = true }',
+                   'ObsidianChip("Доход", selected = isIncome, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f), onClick = { isIncome = true })'),
+              ],
+          }
+          for name, pairs in fixes.items():
+              p = Path(name)
+              s = p.read_text()
+              for before, after in pairs:
+                  if before in s:
+                      s = s.replace(before, after)
+                  elif after not in s:
+                      raise SystemExit(f"Expected call not found in {name}: {before}")
+              p.write_text(s)
+          print("Applied FlowMetricCard, BorderStroke import and ObsidianChip callback fixes.")
+          PY
       - name: Build migrated Debug APK
         run: gradle assembleDebug --no-daemon
       - name: Commit migrated source
