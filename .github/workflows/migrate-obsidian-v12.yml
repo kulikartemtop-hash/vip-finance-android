@@ -74,7 +74,9 @@ jobs:
           s = flow.read_text()
           imp = "import androidx.compose.foundation.BorderStroke"
           if imp not in s:
-              s = s.replace("package com.example.vipfinance\\n", "package com.example.vipfinance\\n\\n" + imp + "\\n", 1)
+              lines = s.splitlines()
+              lines.insert(2, imp)
+              s = "\n".join(lines) + "\n"
           flow.write_text(s)
           dialogs = Path("app/src/main/java/com/example/vipfinance/ui/dialogs/FinanceDialogs.kt")
           s = dialogs.read_text()
