@@ -95,7 +95,27 @@ jobs:
                   raise SystemExit("Expected ObsidianChip call not found: " + old[:70])
               s = s.replace(old, new, 1)
           dialogs.write_text(s)
-          print("Applied BorderStroke import and four explicit ObsidianChip callbacks.")
+          flow_text = flow.read_text()
+          if "private fun FlowMetricCard(" not in flow_text:
+              metric_lines = [
+                  "",
+                  "",
+                  "@Composable",
+                  "private fun FlowMetricCard(title: String, value: String, accent: Color, modifier: Modifier = Modifier) {",
+                  "    Card(",
+                  "        modifier = modifier,",
+                  "        shape = RoundedCornerShape(18.dp),",
+                  "        colors = CardDefaults.cardColors(containerColor = com.example.vipfinance.ui.components.ObsidianTokens.SurfaceInner)",
+                  "    ) {",
+                  "        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {",
+                  "            Text(title, style = MaterialTheme.typography.labelMedium, color = com.example.vipfinance.ui.components.ObsidianTokens.MutedBeige)",
+                  "            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)",
+                  "        }",
+                  "    }",
+                  "}"
+              ]
+              flow.write_text(flow_text + "\n".join(metric_lines) + "\n")
+          print("Applied BorderStroke import, four explicit ObsidianChip callbacks, and FlowMetricCard.")
           PY
       - name: Build migrated Debug APK
         run: gradle assembleDebug --no-daemon
