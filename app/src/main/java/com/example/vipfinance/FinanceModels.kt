@@ -94,3 +94,17 @@ data class CashbackRule(
     val category: String,
     val percent: Double
 )
+
+data class Subscription(
+    val id: Long = System.currentTimeMillis(),
+    val name: String,
+    val amount: Double,
+    val currency: String = "RUB",
+    val category: String = "Подписки",
+    val accountName: String = "",
+    val period: String = "Месяц",
+    val nextDate: String = "",
+    val active: Boolean = true,
+    val icon: String = "subscriptions",
+    val color: String = "#7A68B8"
+)

@@ -4,31 +4,23 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
@@ -42,20 +34,84 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-internal fun Converter(c:String,r:Map<String,Double>,loading:Boolean,rateTime:Long){
- var amount by remember{mutableStateOf("")};var from by remember{mutableStateOf(c)};var to by remember{mutableStateOf(if(c=="EUR")"GBP" else "EUR")};val v=amount.replace(',','.').toDoubleOrNull();val out=v?.let{ExchangeRates.convert(it,from,to,r)}
- Text("Конвертер",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
- Text("Рубль России и белорусский рубль участвуют в конвертации и получают ежедневные котировки ЦБ РФ.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
- Spacer(Modifier.height(6.dp))
- OutlinedTextField(amount,{amount=it},label={Text("Сумма")},modifier=Modifier.fillMaxWidth())
- Text("Из",fontWeight=FontWeight.SemiBold)
- Row(modifier=Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){currencies.forEach{x->FilterChip(from==x,{from=x},label={Text(currencyLabel(x))})}}
- Text("В",fontWeight=FontWeight.SemiBold)
- Row(modifier=Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){currencies.forEach{x->FilterChip(to==x,{to=x},label={Text(currencyLabel(x))})}}
- if(loading)Text("Обновляю курсы…")
- if(rateTime>0L&&!loading)Text("Курсы обновлены: "+SimpleDateFormat("dd.MM.yyyy HH:mm",Locale.getDefault()).format(Date(rateTime)),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
- if(out!=null)Text(money(out,to),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
- Text("Источник: ЦБ РФ для RUB/BYN и поддерживаемых валют; ECB — резервный источник.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Converter(c: String, r: Map<String, Double>, loading: Boolean, rateTime: Long) {
+    var amount by remember { mutableStateOf("1000") }
+    var from by remember { mutableStateOf(c) }
+    var to by remember { mutableStateOf(if (c == "USD") "RUB" else "USD") }
+    val v = amount.replace(',', '.').toDoubleOrNull()
+    val out = v?.let { ExchangeRates.convert(it, from, to, r) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 128.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF12141E), contentColor = Color(0xFFF4EFE6)),
+                border = BorderStroke(1.2.dp, ObsidianTokens.Gold.copy(alpha = 0.45f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Color(0xFF11121B), Color(0xFF1A1B29), Color(0xFF231E16))))
+                        .padding(20.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("КОНВЕРТЕР ВАЛЮТ • ЦБ РФ / ECB", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                        Text(
+                            out?.let { money(it, to) } ?: "0,00 $to",
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ObsidianTokens.WarmWhite
+                        )
+                        val meta = when {
+                            loading -> "Обновляем котировки…"
+                            rateTime > 0L -> "Курсы обновлены: " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(rateTime))
+                            else -> "Актуальные курсы валют"
+                        }
+                        Text(meta, style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
+                    }
+                }
+            }
+        }
+
+        item {
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = it },
+                        label = { Text("Сумма ($from)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text("Из валюты", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        FilledTonalButton(
+                            onClick = { val tmp = from; from = to; to = tmp },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Поменять")
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        currencies.forEach { x -> FilterChip(from == x, { from = x }, label = { Text(currencyLabel(x)) }) }
+                    }
+                    Text("В валюту", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        currencies.forEach { x -> FilterChip(to == x, { to = x }, label = { Text(currencyLabel(x)) }) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -82,286 +138,104 @@ internal fun Receipt(
     }
     var pendingStatementImport by remember { mutableStateOf<List<Transaction>>(emptyList()) }
     var importMessage by remember { mutableStateOf("") }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) {
             runCatching {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                val raw = context.contentResolver.openInputStream(u)?.bufferedReader()?.readText().orEmpty()
                 BankStatementParser.parse(raw, account)
             }.onSuccess { result ->
                 pendingStatementImport = result.transactions
                 importMessage = result.message
             }.onFailure {
                 pendingStatementImport = emptyList()
-                importMessage = "Не удалось прочитать файл. Проверьте формат и попробуйте ещё раз."
+                importMessage = "Не удалось прочитать файл. Проверьте формат."
             }
         }
     }
+
     LazyColumn(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 124.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 128.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Чеки", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    "Умные чеки, OCR и выписки из банка в одном разделе.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(22.dp), elevation = CardDefaults.cardElevation(4.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🧾 Умные чеки", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Распознавание покупки по фото с автоматическим определением суммы и категории.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Button(onClick = { launcher.launch("image/*") }) { Text("Выбрать фото чека") }
-                    if (uri != null) Text("Фото выбрано: " + uri.lastPathSegment)
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VipVectorBadge(Icons.Rounded.DocumentScanner, MaterialTheme.colorScheme.primary, size = 46.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text("Умные чеки (OCR)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            Text("Автоматическое распознавание суммы и категории по фото", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Button(onClick = { launcher.launch("image/*") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
+                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Выбрать фото чека", fontWeight = FontWeight.Bold)
+                    }
+                    if (uri != null) Text("Выбран файл: ${uri.lastPathSegment}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     if (text.isNotBlank()) {
-                        Card(Modifier.fillMaxWidth()) {
-                            Text(text, Modifier.padding(12.dp))
+                        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                            Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
                         val draft = parseReceiptDraft(text, account, categories)
                         if (draft != null) {
-                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("Найдена операция", fontWeight = FontWeight.Bold)
-                                    Text(draft.title)
-                                    Text(
-                                        money(draft.amount, draft.currency),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text("Дата: " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(draft.timestamp)))
-                                    Button(onClick = { prepare(draft) }) { Text("Проверить и добавить") }
+                            VipCard(modifier = Modifier.fillMaxWidth(), borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("НАЙДЕНА ОПЕРАЦИЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
+                                    Text(draft.title, fontWeight = FontWeight.Bold)
+                                    Text(money(draft.amount, draft.currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                                    Text("Дата: " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(draft.timestamp)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(onClick = { prepare(draft) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                        Text("Проверить и добавить", fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         } else {
-                            Text(
-                                "Сумма в чеке не найдена. Проверьте распознанный текст.",
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Text("Сумма в чеке не найдена. Попробуйте более чёткое фото.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
-                    } else {
-                        Text(
-                            "После выбора фото здесь появится распознанный текст.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
         }
+
         item {
-            Card(shape = RoundedCornerShape(22.dp), elevation = CardDefaults.cardElevation(4.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🏦 Выписки из банка", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Импортируйте CSV или TXT из банковского приложения — найденные операции добавятся в историю.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Button(onClick = { importLauncher.launch("text/*") }) { Text("Выбрать выписку") }
-                    if (importMessage.isNotBlank()) Text(importMessage, style = MaterialTheme.typography.bodySmall, color = if (pendingStatementImport.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VipVectorBadge(Icons.Rounded.AccountBalance, MaterialTheme.colorScheme.secondary, size = 46.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text("Выписки из банка", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            Text("Импорт операций из CSV или TXT файла банка", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    OutlinedButton(onClick = { importLauncher.launch("text/*") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Выбрать файл выписки", fontWeight = FontWeight.Bold)
+                    }
+                    if (importMessage.isNotBlank()) {
+                        Text(importMessage, style = MaterialTheme.typography.bodySmall, color = if (pendingStatementImport.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    }
                     if (pendingStatementImport.isNotEmpty()) {
-                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Предварительный просмотр", fontWeight = FontWeight.Bold)
+                                Text("Предварительный просмотр (${pendingStatementImport.size})", fontWeight = FontWeight.Bold)
                                 pendingStatementImport.take(5).forEach { row ->
-                                    Text("${SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(row.timestamp))} • ${row.title} • ${if (row.income) "+" else "−"}${money(row.amount, row.currency)}")
+                                    Text("${SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(row.timestamp))} • ${row.title} • ${if (row.income) "+" else "−"}${money(row.amount, row.currency)}", style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (pendingStatementImport.size > 5) Text("И ещё ${pendingStatementImport.size - 5} операций", style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = {
                                     onImportTransactions(pendingStatementImport)
                                     pendingStatementImport = emptyList()
-                                    importMessage = "Операции добавлены."
-                                }) { Text("Проверить все и импортировать") }
-                                TextButton(onClick = { pendingStatementImport = emptyList(); importMessage = "Импорт отменён." }) { Text("Отмена") }
+                                    importMessage = "Операции переданы на подтверждение."
+                                }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                    Text("Проверить и импортировать", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
-                    Text(
-                        "Импортируются только строки с распознанными колонками даты и суммы. Проверьте предварительный просмотр перед подтверждением.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
     }
-}
-
-@Composable
-internal fun More(
-    c: String,
-    auto: Boolean,
-    theme: String,
-    style: String,
-    menu: Set<String>,
-    time: Long,
-    transactions: List<Transaction>,
-    save: (String, Boolean, String, String, Set<String>) -> Unit
-) {
-    Text(
-        "Ещё",
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold
-    )
-    Spacer(Modifier.height(8.dp))
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Text("Основная валюта")
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                currencies.forEach { code ->
-                    FilterChip(
-                        selected = c == code,
-                        onClick = { save(code, auto, theme, style, menu) },
-                        label = { Text(currencyLabel(code)) }
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Автоконвертация")
-                Switch(
-                    checked = auto,
-                    onCheckedChange = { value ->
-                        save(c, value, theme, style, menu)
-                    }
-                )
-            }
-
-            Text("Тема")
-            Row {
-                listOf("system", "light", "dark").forEach { value ->
-                    FilterChip(
-                        selected = theme == value,
-                        onClick = { save(c, auto, value, style, menu) },
-                        label = { Text(value) }
-                    )
-                }
-            }
-
-            Text("Стиль")
-            Row {
-                listOf("midnight", "platinum", "emerald").forEach { value ->
-                    FilterChip(
-                        selected = style == value,
-                        onClick = { save(c, auto, theme, value, menu) },
-                        label = { Text(value) }
-                    )
-                }
-            }
-
-            if (time > 0) {
-                Text(
-                    "Курсы: " +
-                        SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
-                            .format(Date(time))
-                )
-            }
-        }
-    }
-
-    val context = LocalContext.current
-
-    Button(
-        onClick = {
-            val csv = buildString {
-                append("date,title,amount,currency,type,account,category\n")
-                transactions.forEach { transaction ->
-                    append(
-                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                            .format(Date(transaction.timestamp))
-                    )
-                    append(",")
-                    append(transaction.title.replace(",", " "))
-                    append(",")
-                    append(transaction.amount)
-                    append(",")
-                    append(transaction.currency)
-                    append(",")
-                    append(if (transaction.income) "income" else "expense")
-                    append(",")
-                    append(transaction.accountName.replace(",", " "))
-                    append(",")
-                    append(transaction.category.replace(",", " "))
-                    append("\n")
-                }
-            }
-
-            context.startActivity(
-                Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, csv)
-                    },
-                    "Экспорт операций"
-                )
-            )
-        }
-    ) {
-        Text("Экспорт операций CSV")
-    }
-
-    Button(
-        onClick = {
-            val backup = buildString {
-                append("VIP Finance backup\n")
-                append("Transactions: ")
-                append(transactions.size)
-                append("\nAccounts: ")
-                append(transactions.map { it.accountName }.distinct().joinToString())
-                append("\nItems: ")
-                append(transactions.size)
-                append("\nDebts/Goals/Reminders: exported in app storage")
-            }
-
-            context.startActivity(
-                Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, backup)
-                    },
-                    "Резервная копия"
-                )
-            )
-        }
-    ) {
-        Text("Резервная копия")
-    }
-
-    Text("Показывать в меню")
-
-    pages
-        .filter { it != "Ещё" }
-        .forEach { pageName ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(pageName)
-                Switch(
-                    checked = pageName in menu,
-                    onCheckedChange = { enabled ->
-                        val updated = menu.toMutableSet()
-                        if (enabled) {
-                            updated.add(pageName)
-                        } else {
-                            updated.remove(pageName)
-                        }
-                        save(c, auto, theme, style, updated)
-                    }
-                )
-            }
-        }
 }

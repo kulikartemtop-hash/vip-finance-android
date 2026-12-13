@@ -37,6 +37,8 @@ internal fun HubScreen(
     debtsCount: Int,
     remindersCount: Int,
     cashbackRulesCount: Int,
+    subscriptionsCount: Int,
+    onSplitBill: () -> Unit,
     onNavigate: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdate: () -> Unit
@@ -52,12 +54,14 @@ internal fun HubScreen(
         HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, tertiary),
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
-        HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, primary),
+        HubItem("Подписки", "Радар подписок", "$subscriptionsCount активных", Icons.Rounded.Subscriptions, primary),
+        HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, tertiary),
         HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, secondary)
     )
 
     val planningItems = listOf(
-        HubItem("Цели", "Цели", "$goalsCount накоплений", Icons.Rounded.Flag, primary),
+        HubItem("SPLIT_BILL", "Разделить чек", "С друзьями", Icons.Rounded.Groups, primary),
+        HubItem("Цели", "Цели", "$goalsCount накоплений", Icons.Rounded.Flag, tertiary),
         HubItem("Долги", "Долги", "$debtsCount записей", Icons.Rounded.SwapHoriz, error),
         HubItem("Напоминания", "Напоминания", "$remindersCount активных", Icons.Rounded.NotificationsActive, secondary),
         HubItem("Конвертер", "Конвертер", "Курсы валют", Icons.Rounded.CurrencyExchange, tertiary),
@@ -100,7 +104,7 @@ internal fun HubScreen(
                 Text("ФИНАНСЫ", style = MaterialTheme.typography.labelSmall, color = primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 4.dp))
                 financeItems.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { item -> HubTileCard(item, Modifier.weight(1f)) { onNavigate(item.page) } }
+                        row.forEach { item -> HubTileCard(item, Modifier.weight(1f)) { if (item.page == "SPLIT_BILL") onSplitBill() else onNavigate(item.page) } }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
@@ -112,7 +116,7 @@ internal fun HubScreen(
                 Text("ПЛАНИРОВАНИЕ И СЕРВИСЫ", style = MaterialTheme.typography.labelSmall, color = primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 4.dp))
                 planningItems.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { item -> HubTileCard(item, Modifier.weight(1f)) { onNavigate(item.page) } }
+                        row.forEach { item -> HubTileCard(item, Modifier.weight(1f)) { if (item.page == "SPLIT_BILL") onSplitBill() else onNavigate(item.page) } }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }

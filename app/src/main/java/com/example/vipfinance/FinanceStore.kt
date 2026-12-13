@@ -111,6 +111,41 @@ class FinanceStore(context: Context) {
     fun saveHideBalances(v:Boolean)=prefs.edit().putBoolean("hide_balances",v).apply()
     fun loadBiometricEnabled():Boolean=prefs.getBoolean("biometric_enabled",false)
     fun saveBiometricEnabled(v:Boolean)=prefs.edit().putBoolean("biometric_enabled",v).apply()
+    fun loadRoundUpStep():Int=prefs.getInt("roundup_step",0)
+    fun saveRoundUpStep(v:Int)=prefs.edit().putInt("roundup_step",v).apply()
+    fun loadRoundUpGoalId():Long=prefs.getLong("roundup_goal_id",0L)
+    fun saveRoundUpGoalId(v:Long)=prefs.edit().putLong("roundup_goal_id",v).apply()
+    fun loadNotificationsEnabled():Boolean=prefs.getBoolean("notifications_enabled",true)
+    fun saveNotificationsEnabled(v:Boolean)=prefs.edit().putBoolean("notifications_enabled",v).apply()
+
+    fun loadSubscriptions(): List<Subscription> = loadList("subscriptions") { o ->
+        Subscription(
+            id = o.optLong("id", System.currentTimeMillis()),
+            name = o.optString("name"),
+            amount = o.optDouble("amount"),
+            currency = o.optString("currency", "RUB"),
+            category = o.optString("category", "Подписки"),
+            accountName = o.optString("accountName", ""),
+            period = o.optString("period", "Месяц"),
+            nextDate = o.optString("nextDate", ""),
+            active = o.optBoolean("active", true),
+            icon = o.optString("icon", "subscriptions"),
+            color = o.optString("color", "#7A68B8")
+        )
+    }
+
+    fun saveSubscriptions(items: List<Subscription>) {
+        val a = JSONArray()
+        items.forEach { x ->
+            a.put(JSONObject().apply {
+                put("id", x.id); put("name", x.name); put("amount", x.amount)
+                put("currency", x.currency); put("category", x.category); put("accountName", x.accountName)
+                put("period", x.period); put("nextDate", x.nextDate); put("active", x.active)
+                put("icon", x.icon); put("color", x.color)
+            })
+        }
+        prefs.edit().putString("subscriptions", a.toString()).apply()
+    }
 
     fun loadTemplates(): List<QuickTemplate> = loadList("quick_templates") { o ->
         QuickTemplate(
@@ -260,12 +295,16 @@ class FinanceStore(context: Context) {
         if (qt != null) {
             saveTemplates(buildList { for (i in 0 until qt.length()) { val o=qt.getJSONObject(i); add(QuickTemplate(o.optLong("id"),o.optString("title"),o.optDouble("amount"),o.optString("category","Продукты"),o.optString("accountName",""),o.optBoolean("income",false),o.optString("currency","RUB"))) } })
         }
+        val subs = root.optJSONArray("subscriptions")
+        if (subs != null) {
+            saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o=subs.getJSONObject(i); add(Subscription(o.optLong("id"),o.optString("name"),o.optDouble("amount"),o.optString("currency","RUB"),o.optString("category","Подписки"),o.optString("accountName",""),o.optString("period","Месяц"),o.optString("nextDate",""),o.optBoolean("active",true),o.optString("icon","subscriptions"),o.optString("color","#7A68B8"))) } })
+        }
         val cb = root.optJSONArray("cashbackRules")
         if (cb != null) {
             saveCashbackRules(buildList { for (i in 0 until cb.length()) { val o=cb.getJSONObject(i); add(CashbackRule(o.optLong("id"),o.optString("accountName"),o.optString("category"),o.optDouble("percent",1.0))) } })
         }
         root.optJSONObject("settings")?.let { q ->
-            saveCurrency(q.optString("currency","RUB")); saveAutoConversion(q.optBoolean("autoConversion",true)); saveTheme(q.optString("theme","system")); saveStyle(q.optString("style","obsidian")); saveBackgroundStyle(q.optString("bgStyle","aurora")); saveHideBalances(q.optBoolean("hideBalances",false)); saveBiometricEnabled(q.optBoolean("biometricEnabled",false))
+            saveCurrency(q.optString("currency","RUB")); saveAutoConversion(q.optBoolean("autoConversion",true)); saveTheme(q.optString("theme","system")); saveStyle(q.optString("style","obsidian")); saveBackgroundStyle(q.optString("bgStyle","aurora")); saveHideBalances(q.optBoolean("hideBalances",false)); saveBiometricEnabled(q.optBoolean("biometricEnabled",false)); saveRoundUpStep(q.optInt("roundUpStep",0)); saveRoundUpGoalId(q.optLong("roundUpGoalId",0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled",true))
             val menuArr=q.optJSONArray("menu"); if(menuArr!=null){ saveMenu(buildList { for(i in 0 until menuArr.length()) add(menuArr.getString(i)) }) }
             val ratesObj=q.optJSONObject("rates"); if(ratesObj!=null){ val map=buildMap<String,Double>{ ratesObj.keys().forEach{ k->put(k,ratesObj.optDouble(k)) } }; saveRates(map) }; if(q.has("ratesTime")) prefs.edit().putLong("rates_time",q.optLong("ratesTime")).apply()
         }
@@ -305,6 +344,9 @@ class FinanceStore(context: Context) {
         root.put("quickTemplates", arr { a -> loadTemplates().forEach { x ->
             a.put(JSONObject().apply { put("id",x.id);put("title",x.title);put("amount",x.amount);put("category",x.category);put("accountName",x.accountName);put("income",x.income);put("currency",x.currency) })
         }})
+        root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x ->
+            a.put(JSONObject().apply { put("id",x.id);put("name",x.name);put("amount",x.amount);put("currency",x.currency);put("category",x.category);put("accountName",x.accountName);put("period",x.period);put("nextDate",x.nextDate);put("active",x.active);put("icon",x.icon);put("color",x.color) })
+        }})
         root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x ->
             a.put(JSONObject().apply { put("id",x.id);put("accountName",x.accountName);put("category",x.category);put("percent",x.percent) })
         }})
@@ -316,6 +358,9 @@ class FinanceStore(context: Context) {
             put("bgStyle", loadBackgroundStyle())
             put("hideBalances", loadHideBalances())
             put("biometricEnabled", loadBiometricEnabled())
+            put("roundUpStep", loadRoundUpStep())
+            put("roundUpGoalId", loadRoundUpGoalId())
+            put("notificationsEnabled", loadNotificationsEnabled())
             put("menu", JSONArray(loadMenu().toList()))
             put("rates", JSONObject().apply { loadRates().forEach { (k,v) -> put(k,v) } })
             put("ratesTime", loadRatesTime())

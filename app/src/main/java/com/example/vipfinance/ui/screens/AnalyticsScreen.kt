@@ -43,6 +43,7 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
     var fromText by remember { mutableStateOf("") }
     var toText by remember { mutableStateOf("") }
     var selectedSlice by remember { mutableStateOf<String?>(null) }
+    var showExportDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val now = Calendar.getInstance()
@@ -117,39 +118,13 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text("ПЕРИОД АНАЛИЗА", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
                 FilledTonalButton(
-                    onClick = {
-                        val report = buildString {
-                            appendLine("📊 VIP Finance — Финансовый отчёт ($preset)")
-                            appendLine("────────────────────")
-                            appendLine("↗ Доходы: ${money(income, c)}")
-                            appendLine("↘ Расходы: ${money(expense, c)}")
-                            appendLine("✦ Чистый поток: ${money(income - expense, c)}")
-                            appendLine("💎 Индекс здоровья: $healthScore/100 (накопления: ${"%.1f".format(savingsRate)}%)")
-                            if (cats.isNotEmpty()) {
-                                appendLine()
-                                appendLine("Топ категорий расходов:")
-                                cats.take(5).forEachIndexed { i, (catName, amount) ->
-                                    val pct = if (expense > 0.0) (amount / expense * 100.0).toInt() else 0
-                                    appendLine("${i + 1}. $catName — ${money(amount, c)} ($pct%)")
-                                }
-                            }
-                        }
-                        context.startActivity(
-                            Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, report)
-                                },
-                                "Поделиться финансовым отчётом"
-                            )
-                        )
-                    },
+                    onClick = { showExportDialog = true },
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Отчёт", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("PDF / Wrapped", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -312,6 +287,62 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
                     description = if (invalidCustomRange) "Укажите корректный диапазон дат." else "Добавьте доходы или расходы, чтобы увидеть графики и статистику.",
                     iconVector = Icons.Rounded.DonutLarge
                 )
+            }
+        }
+    }
+
+    if (showExportDialog) {
+        VipModalDialog(
+            title = "Экспорт отчёта",
+            subtitle = "Период: $preset • выберите формат выгрузки",
+            badge = "VIP REPORT",
+            iconVector = Icons.Rounded.PictureAsPdf,
+            onDismiss = { showExportDialog = false },
+            footer = {
+                ObsidianGlassButton("Закрыть", modifier = Modifier.fillMaxWidth()) { showExportDialog = false }
+            }
+        ) {
+            DialogGroup("Доступные форматы") {
+                ObsidianGoldButton(
+                    text = "Карточка итогов (Wrapped PNG)",
+                    icon = Icons.Rounded.AutoAwesome,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    showExportDialog = false
+                    ReportExporter.shareWrappedImage(context, preset, c, income, expense, healthScore, savingsRate, cats, periodTx.size)
+                }
+                ObsidianGlassButton(
+                    text = "PDF-выписка за период",
+                    icon = Icons.Rounded.PictureAsPdf,
+                    accent = ObsidianTokens.Gold,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    showExportDialog = false
+                    ReportExporter.sharePdfStatement(context, preset, c, income, expense, healthScore, savingsRate, cats, periodTx)
+                }
+                ObsidianGlassButton(
+                    text = "Текстовая сводка",
+                    icon = Icons.Rounded.Share,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    showExportDialog = false
+                    val report = buildString {
+                        appendLine("VIP Finance — Финансовый отчёт ($preset)")
+                        appendLine("Доходы: ${money(income, c)}")
+                        appendLine("Расходы: ${money(expense, c)}")
+                        appendLine("Чистый поток: ${money(income - expense, c)}")
+                        appendLine("Индекс здоровья: $healthScore/100")
+                    }
+                    context.startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, report)
+                            },
+                            "Отчёт VIP Finance"
+                        )
+                    )
+                }
             }
         }
     }

@@ -6,7 +6,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +107,9 @@ internal fun Goals(
     currency: String,
     auto: Boolean,
     rates: Map<String, Double>,
+    roundUpStep: Int,
+    roundUpGoalId: Long,
+    onUpdateRoundUp: (step: Int, goalId: Long) -> Unit,
     add: () -> Unit,
     progress: (Goal) -> Unit,
     edit: (Goal) -> Unit,
@@ -153,6 +163,56 @@ internal fun Goals(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MetricCard("Накоплено", money(saved, currency), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                         MetricCard("Осталось", money(remaining, currency), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        // ROUND-UP PIGGY BANK CARD (v11.0)
+        item {
+            val activeGoal = items.firstOrNull { it.id == roundUpGoalId } ?: items.firstOrNull()
+            VipCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = if (roundUpStep > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                            VipVectorBadge(Icons.Rounded.Savings, MaterialTheme.colorScheme.primary, size = 40.dp)
+                            Column {
+                                Text("Копилка с округлением", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (roundUpStep > 0 && activeGoal != null) "Шаг $roundUpStep $currency → «${activeGoal.name}»"
+                                    else "Автоматически округляет траты в цель",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(0 to "Выкл", 10 to "до 10", 50 to "до 50", 100 to "до 100")) { (step, lbl) ->
+                            FilterChip(
+                                selected = roundUpStep == step,
+                                onClick = {
+                                    val targetId = if (roundUpGoalId != 0L) roundUpGoalId else (items.firstOrNull()?.id ?: 0L)
+                                    onUpdateRoundUp(step, targetId)
+                                },
+                                label = { Text(lbl, fontWeight = if (roundUpStep == step) FontWeight.Bold else FontWeight.Medium) }
+                            )
+                        }
+                    }
+                    if (roundUpStep > 0 && items.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(items) { g0 ->
+                                FilterChip(
+                                    selected = (activeGoal?.id == g0.id),
+                                    onClick = { onUpdateRoundUp(roundUpStep, g0.id) },
+                                    label = { Text(g0.name) }
+                                )
+                            }
+                        }
+                    } else if (roundUpStep > 0 && items.isEmpty()) {
+                        Text("Создайте хотя бы одну цель, чтобы округление начало работать.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -233,6 +293,14 @@ internal fun Goals(
 
 @Composable
 internal fun Reminders(items: List<Reminder>, add: () -> Unit, toggle: (Reminder) -> Unit, remove: (Reminder) -> Unit) {
+    val context = LocalContext.current
+    var hasNotifPerm by remember { mutableStateOf(NotificationHelper.hasPermission(context)) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasNotifPerm = granted
+        if (granted) {
+            NotificationHelper.showNotification(context, 777, "VIP Finance • Push активны", "Уведомления о платежах и напоминаниях успешно настроены.")
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -240,13 +308,33 @@ internal fun Reminders(items: List<Reminder>, add: () -> Unit, toggle: (Reminder
     ) {
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     VipSectionHeader(
-                        eyebrow = "Расписание",
+                        eyebrow = "Расписание и Push",
                         title = "Напоминания",
-                        subtitle = "Регулярные платежи и финансовые задачи",
+                        subtitle = if (hasNotifPerm) "Push-уведомления активны (в 09:00 в день платежа)" else "Разрешите Push для оповещений",
                         action = { Button(onClick = add, shape = RoundedCornerShape(14.dp)) { Text("+ Добавить", fontWeight = FontWeight.Bold) } }
                     )
+                    OutlinedButton(
+                        onClick = {
+                            if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                NotificationHelper.showNotification(
+                                    context,
+                                    777,
+                                    "VIP Finance • Проверка Push",
+                                    "Уведомления работают! Активных напоминаний: ${items.count { !it.done }}."
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (hasNotifPerm) "Проверить Push-уведомление" else "Включить Push-уведомления", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

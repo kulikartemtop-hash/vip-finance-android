@@ -54,6 +54,8 @@ internal fun SettingsDialog(
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
     onToggleBiometric: (Boolean) -> Unit,
+    notificationsEnabled: Boolean,
+    onToggleNotifications: (Boolean) -> Unit,
     menu: List<String>,
     time: Long,
     currentPin: String,
@@ -73,6 +75,9 @@ internal fun SettingsDialog(
     var pinSavedNotice by remember { mutableStateOf(false) }
     var smsImportEnabled by remember {
         mutableStateOf(context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).getBoolean("sms_import_enabled", false))
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        onToggleNotifications(granted)
     }
     val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         smsImportEnabled = granted
@@ -250,6 +255,22 @@ internal fun SettingsDialog(
                                     context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", false).apply()
                                 } else {
                                     smsPermissionLauncher.launch(android.Manifest.permission.RECEIVE_SMS)
+                                }
+                            }
+                        )
+                    }
+
+                    item {
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.NotificationsActive,
+                            title = "Push-уведомления",
+                            subtitle = "Напоминания о платежах и подписках в 09:00",
+                            checked = notificationsEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && !com.example.vipfinance.NotificationHelper.hasPermission(context)) {
+                                    notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onToggleNotifications(enabled)
                                 }
                             }
                         )

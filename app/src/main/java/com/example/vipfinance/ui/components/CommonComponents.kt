@@ -499,7 +499,8 @@ internal fun QuickActionSheet(
     onTransfer: () -> Unit,
     onAccount: () -> Unit,
     onGoal: () -> Unit,
-    onReminder: () -> Unit
+    onReminder: () -> Unit,
+    onSplitBill: () -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -529,8 +530,11 @@ internal fun QuickActionSheet(
                 QuickSheetTile("Счёт / карта", "Новый кошелёк", Icons.Rounded.AddCard, MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { onDismiss(); onAccount() }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickSheetTile("Цель", "Накопление", Icons.Rounded.Flag, MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { onDismiss(); onGoal() }
-                QuickSheetTile("Напоминание", "Платёж по дате", Icons.Rounded.NotificationsActive, MaterialTheme.colorScheme.secondary, Modifier.weight(1f)) { onDismiss(); onReminder() }
+                QuickSheetTile("Разделить чек", "С друзьями", Icons.Rounded.Groups, ObsidianTokens.Gold, Modifier.weight(1f)) { onDismiss(); onSplitBill() }
+                QuickSheetTile("Цель", "Накопление", Icons.Rounded.Flag, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f)) { onDismiss(); onGoal() }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickSheetTile("Напоминание", "Push по дате", Icons.Rounded.NotificationsActive, MaterialTheme.colorScheme.secondary, Modifier.weight(1f)) { onDismiss(); onReminder() }
             }
         }
     }

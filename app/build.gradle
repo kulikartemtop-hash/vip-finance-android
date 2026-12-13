@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1011
-        versionName "10.1.1" // Update delivery test; app functionality unchanged
+        versionCode 1100
+        versionName "11.0.0" // Obsidian Crown Edition
     }
     buildTypes {
         release {

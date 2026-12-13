@@ -29,7 +29,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
@@ -63,6 +66,7 @@ internal fun Home(
     onRunTemplate: (QuickTemplate) -> Unit,
     onAddTemplate: (QuickTemplate) -> Unit,
     onDeleteTemplate: (QuickTemplate) -> Unit,
+    onSmartInputSubmit: (SmartParsedTx) -> Unit,
     onVoiceTransaction: (Transaction) -> Unit,
     onOpenBudgets: () -> Unit,
     onAddAccount: () -> Unit,
@@ -71,6 +75,8 @@ internal fun Home(
 ) {
     val haptic = LocalHapticFeedback.current
     var showAddTemplateDialog by remember { mutableStateOf(false) }
+    var smartInput by remember { mutableStateOf("") }
+    val smartParsed = remember(smartInput, accounts, categories, c) { SmartInputParser.parse(smartInput, accounts, categories, c) }
 
     val visible = accounts.filter { !it.hidden }
     val selectedBalance = selected?.let { n ->
@@ -262,6 +268,90 @@ internal fun Home(
                 CircularQuickAction("Доход", Icons.Rounded.ArrowUpward, MaterialTheme.colorScheme.tertiary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickIncome() }
                 CircularQuickAction("Перевод", Icons.Rounded.SwapHoriz, MaterialTheme.colorScheme.secondary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQuickTransfer() }
                 CircularQuickAction("Кэшбэк", Icons.Rounded.Percent, MaterialTheme.colorScheme.primary) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNavigate("Кэшбэк") }
+            }
+        }
+
+        // 2.5 SMART 1-LINE INPUT BAR (v11.0)
+        item {
+            VipCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                borderColor = if (smartParsed != null) ObsidianTokens.Gold.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = smartInput,
+                            onValueChange = { smartInput = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            placeholder = { Text("кофе 250 тинькофф  или  зп 90к", style = MaterialTheme.typography.bodySmall) },
+                            leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                smartParsed?.let { parsed ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSmartInputSubmit(parsed)
+                                    smartInput = ""
+                                }
+                            })
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(
+                                    if (smartParsed != null) Brush.linearGradient(listOf(ObsidianTokens.GoldLight, ObsidianTokens.Gold, ObsidianTokens.GoldDeep))
+                                    else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant))
+                                )
+                                .clickable(enabled = smartParsed != null) {
+                                    smartParsed?.let { parsed ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onSmartInputSubmit(parsed)
+                                        smartInput = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.ArrowForward,
+                                contentDescription = "Записать",
+                                tint = if (smartParsed != null) Color(0xFF1A1304) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    if (smartParsed != null) {
+                        val accent = if (smartParsed.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = accent.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.32f))
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${smartParsed.title} • ${smartParsed.category}" + if (smartParsed.accountName.isNotBlank()) " • ${smartParsed.accountName}" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    (if (smartParsed.income) "+" else "−") + money(smartParsed.amount, smartParsed.currency),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = accent
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

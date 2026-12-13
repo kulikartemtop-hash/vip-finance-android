@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -106,17 +108,17 @@ internal fun SmartCalendar(
     fun dayLabel(day:Int):String = SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Calendar.getInstance().apply{set(year,monthIndex,day)}.time).replaceFirstChar{it.uppercase()}
     LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp), contentPadding=PaddingValues(bottom=124.dp)) {
         item {
-            Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer),elevation=CardDefaults.cardElevation(2.dp)) {
+            Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF141520),contentColor=Color(0xFFF4EFE6)),border=BorderStroke(1.dp,Color(0xFFD9B86C).copy(alpha=0.45f)),elevation=CardDefaults.cardElevation(4.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                            Text("ОТКРЫТЫЙ МЕСЯЦ",style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(monthName,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.ExtraBold,color=MaterialTheme.colorScheme.onPrimaryContainer,maxLines=1)
-                            Text("Проведите по календарю влево или вправо",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha=0.78f))
+                            Text("ОТКРЫТЫЙ МЕСЯЦ",style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=Color(0xFFF4EFE6))
+                            Text(monthName,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.ExtraBold,color=Color(0xFFF4EFE6),maxLines=1)
+                            Text("Проведите по календарю влево или вправо",style=MaterialTheme.typography.bodySmall,color=Color(0xFFF4EFE6).copy(alpha=0.78f))
                         }
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                            FilledTonalIconButton(onClick={monthOffset--;selectedDay=null},modifier=Modifier.size(44.dp)){Text("‹",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)}
-                            FilledTonalIconButton(onClick={monthOffset++;selectedDay=null},modifier=Modifier.size(44.dp)){Text("›",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)}
+                            FilledTonalIconButton(onClick={monthOffset--;selectedDay=null},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft, contentDescription = "Предыдущий", tint = Color(0xFFD9B86C))}
+                            FilledTonalIconButton(onClick={monthOffset++;selectedDay=null},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronRight, contentDescription = "Следующий", tint = Color(0xFFD9B86C))}
                         }
                     }
                     if(monthOffset!=0) {
@@ -124,7 +126,7 @@ internal fun SmartCalendar(
                             Text("Вернуться к текущему месяцу")
                         }
                     } else {
-                        Text("Сейчас открыт текущий месяц",style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Сейчас открыт текущий месяц",style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=Color(0xFFF4EFE6))
                     }
                 }
             }
