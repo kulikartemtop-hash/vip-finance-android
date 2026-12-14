@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1300
-        versionName "13.0.0" // Sovereign Autopilot Edition
+        versionCode 1400
+        versionName "14.0.0" // Sovereign Autopilot Edition
     }
     buildTypes {
         release {
