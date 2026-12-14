@@ -53,6 +53,12 @@ internal fun pageIconVector(page: String): ImageVector = when (page) {
     "VIP Центр" -> Icons.Rounded.AutoAwesome
     "Кэшбэк" -> Icons.Rounded.Percent
     "Подписки" -> Icons.Rounded.Subscriptions
+    "Автопилот" -> Icons.Rounded.AutoFixHigh
+    "Конверты" -> Icons.Rounded.AccountBalanceWallet
+    "Проекты" -> Icons.Rounded.FlightTakeoff
+    "Покупки" -> Icons.Rounded.ShoppingCart
+    "Симулятор" -> Icons.Rounded.ShowChart
+    "Калькуляторы" -> Icons.Rounded.Calculate
     "Хаб" -> Icons.Rounded.GridView
     else -> Icons.Rounded.AutoAwesome
 }

@@ -138,17 +138,21 @@ internal fun Receipt(
     }
     var pendingStatementImport by remember { mutableStateOf<List<Transaction>>(emptyList()) }
     var importMessage by remember { mutableStateOf("") }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             runCatching {
-                val raw = context.contentResolver.openInputStream(u)?.bufferedReader()?.readText().orEmpty()
-                BankStatementParser.parse(raw, account)
+                val mime = context.contentResolver.getType(u).orEmpty()
+                val name = u.lastPathSegment.orEmpty().lowercase(Locale.getDefault())
+                val isPdf = mime.contains("pdf", true) || name.endsWith(".pdf")
+                val bytes = context.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: ByteArray(0)
+                if (isPdf) BankStatementParser.parsePdfBytes(bytes, account)
+                else BankStatementParser.parse(String(bytes, Charsets.UTF_8), account)
             }.onSuccess { result ->
                 pendingStatementImport = result.transactions
                 importMessage = result.message
             }.onFailure {
                 pendingStatementImport = emptyList()
-                importMessage = "Не удалось прочитать файл. Проверьте формат."
+                importMessage = "Не удалось прочитать файл. Проверьте формат PDF/CSV/TXT."
             }
         }
     }
@@ -206,10 +210,10 @@ internal fun Receipt(
                         VipVectorBadge(Icons.Rounded.AccountBalance, MaterialTheme.colorScheme.secondary, size = 46.dp)
                         Column(Modifier.weight(1f)) {
                             Text("Выписки из банка", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                            Text("Импорт операций из CSV или TXT файла банка", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Прямой парсинг PDF, CSV и TXT выписок банков", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    OutlinedButton(onClick = { importLauncher.launch("text/*") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/pdf", "text/csv", "text/plain", "text/comma-separated-values")) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Выбрать файл выписки", fontWeight = FontWeight.Bold)

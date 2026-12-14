@@ -255,6 +255,105 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
             }
         }
 
+
+        // Heatmap + No-Spend Streak (v13.0)
+        item {
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VipSectionHeader(
+                        eyebrow = "Активность 6 недель",
+                        title = "Тепловая карта трат",
+                        subtitle = "Нажмите на день, чтобы увидеть сумму"
+                    )
+                    VipSpendingHeatmap(transactions = tx, currency = c, auto = auto, rates = r)
+                }
+            }
+        }
+
+        // Latte Effect & Weekend Audit (v13.0)
+        item {
+            val allPeriodExp = periodTx.filter { !it.income }
+            val smallThreshold = conv(500.0, "RUB", c, auto, r)
+            val smallPurchases = allPeriodExp.filter { conv(it.amount, it.currency, c, auto, r) <= smallThreshold }
+            val smallTotal = smallPurchases.sumOf { conv(it.amount, it.currency, c, auto, r) }
+
+            val weekendExp = allPeriodExp.filter { t ->
+                val dow = Calendar.getInstance().apply { timeInMillis = t.timestamp }.get(Calendar.DAY_OF_WEEK)
+                dow == Calendar.FRIDAY || dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
+            }
+            val weekdayExp = allPeriodExp.filter { t ->
+                val dow = Calendar.getInstance().apply { timeInMillis = t.timestamp }.get(Calendar.DAY_OF_WEEK)
+                dow in Calendar.MONDAY..Calendar.THURSDAY
+            }
+            val weekendDaysCount = weekendExp.map { SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date(it.timestamp)) }.distinct().size.coerceAtLeast(1)
+            val weekdayDaysCount = weekdayExp.map { SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date(it.timestamp)) }.distinct().size.coerceAtLeast(1)
+            val weekendAvg = weekendExp.sumOf { conv(it.amount, it.currency, c, auto, r) } / weekendDaysCount.toDouble()
+            val weekdayAvg = weekdayExp.sumOf { conv(it.amount, it.currency, c, auto, r) } / weekdayDaysCount.toDouble()
+
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VipSectionHeader(
+                        eyebrow = "Поведенческий аудит",
+                        title = "Эффект латте и выходные",
+                        subtitle = "Мелкие покупки и сравнение дней недели"
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricCard("Мелочи ≤ 500", money(smallTotal, c), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        MetricCard("Покупок", smallPurchases.size.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(0.7f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricCard("Будни / день", money(weekdayAvg, c), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        MetricCard("Выходные / день", money(weekendAvg, c), if (weekendAvg > weekdayAvg * 1.2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // Personal Inflation (v13.0)
+        item {
+            val nowMs = System.currentTimeMillis()
+            val d30 = nowMs - 30L * 86_400_000L
+            val d120 = nowMs - 120L * 86_400_000L
+            val recentExp = tx.filter { !it.income && it.operationType != "transfer" && it.timestamp in d30..nowMs }
+            val olderExp = tx.filter { !it.income && it.operationType != "transfer" && it.timestamp in d120 until d30 }
+            val inflationRows = recentExp.groupBy { it.category }.mapNotNull { (catName, rList) ->
+                val oList = olderExp.filter { it.category == catName }
+                if (oList.isEmpty()) null else {
+                    val rAvg = rList.map { conv(it.amount, it.currency, c, auto, r) }.average()
+                    val oAvg = oList.map { conv(it.amount, it.currency, c, auto, r) }.average()
+                    if (oAvg <= 0.0) null else Triple(catName, rAvg, (rAvg - oAvg) / oAvg * 100.0)
+                }
+            }.sortedByDescending { kotlin.math.abs(it.third) }.take(4)
+
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VipSectionHeader(
+                        eyebrow = "Динамика среднего чека",
+                        title = "Личная инфляция",
+                        subtitle = "Последние 30 дней vs предыдущие 3 месяца"
+                    )
+                    if (inflationRows.isEmpty()) {
+                        Text("Накопите историю за 2+ месяца, чтобы видеть рост среднего чека по вашим категориям.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        inflationRows.forEach { (catName, avgNow, deltaPct) ->
+                            val col = if (deltaPct > 2.0) MaterialTheme.colorScheme.error else if (deltaPct < -2.0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(catName, fontWeight = FontWeight.Bold)
+                                    Text("Средний чек сейчас: ${money(avgNow, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    (if (deltaPct >= 0) "+" else "") + "%.1f%%".format(deltaPct),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = col
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Smart Signals
         item {
             val repeated = periodTx.filter { !it.income }.groupBy { it.title.trim().lowercase(Locale.getDefault()) }.filter { it.key.isNotBlank() && it.value.size >= 2 }.entries.sortedByDescending { it.value.size }.take(2)

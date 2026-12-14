@@ -61,6 +61,7 @@ internal fun Operations(
 ) {
     val haptic = LocalHapticFeedback.current
     var filtersOpen by remember { mutableStateOf(false) }
+    var viewingReceiptPath by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VipCard(modifier = Modifier.fillMaxWidth()) {
@@ -251,7 +252,14 @@ internal fun Operations(
                                     )
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                    if (t.receiptUri.isNotBlank()) {
+                                        TextButton(onClick = { viewingReceiptPath = t.receiptUri }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                            Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Чек", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                     if (!transfer) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
                                     TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
                                     TextButton(onClick = { remove(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Удалить", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
@@ -262,5 +270,9 @@ internal fun Operations(
                 }
             }
         }
+    }
+
+    viewingReceiptPath?.let { path ->
+        VipReceiptImageViewerDialog(receiptPath = path, onDismiss = { viewingReceiptPath = null })
     }
 }

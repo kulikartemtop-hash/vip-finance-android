@@ -229,8 +229,8 @@ internal fun CategoryDialog(existing: Category?, initialKind: String, close: () 
         DialogGroup("Параметры") {
             DialogField("Название категории", "Например: Кофейни, Фриланс, Спорт", name, { name = it })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ObsidianChip("Расход", selected = kind == "expense", onClick = { kind = "expense" }, icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))
-                ObsidianChip("Доход", selected = kind == "income", onClick = { kind = "income" }, icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))
+                ObsidianChip("Расход", selected = kind == "expense", icon = Icons.Rounded.ArrowDownward, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f), onClick = { kind = "expense" })
+                ObsidianChip("Доход", selected = kind == "income", icon = Icons.Rounded.ArrowUpward, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f), onClick = { kind = "income" })
             }
         }
 
@@ -345,8 +345,8 @@ internal fun DebtDialog(close: () -> Unit, save: (Debt) -> Unit) {
     ) {
         DialogGroup("Направление и сумма") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ObsidianChip("Я должен", selected = mine, onClick = { mine = true }, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f))
-                ObsidianChip("Мне должны", selected = !mine, onClick = { mine = false }, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f))
+                ObsidianChip("Я должен", selected = mine, accent = ObsidianTokens.Coral, modifier = Modifier.weight(1f), onClick = { mine = true })
+                ObsidianChip("Мне должны", selected = !mine, accent = ObsidianTokens.Mint, modifier = Modifier.weight(1f), onClick = { mine = false })
             }
             DialogField("Человек / организация", "", p, { p = it })
             DialogField("Сумма (RUB)", "", amountText, { amountText = it })

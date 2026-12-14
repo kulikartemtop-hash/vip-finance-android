@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1200
-        versionName "12.0.0" // Unified Obsidian Gold + Voice Studio + Cinematic Animations
+        versionCode 1300
+        versionName "13.0.0" // Sovereign Autopilot Edition
     }
     buildTypes {
         release {
@@ -53,6 +53,7 @@ dependencies {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.10.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation(platform("androidx.compose:compose-bom:2026.05.01"))
     implementation 'androidx.compose.ui:ui'

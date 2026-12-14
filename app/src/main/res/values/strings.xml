@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">VIP Finance</string>
+    <string name="shortcut_voice">Голосовой ввод</string>
+    <string name="shortcut_expense">Новый расход</string>
+    <string name="shortcut_income">Новый доход</string>
+    <string name="shortcut_receipt">Сканер чека</string>
+    <string name="tile_label">VIP Голос</string>
 </resources>

@@ -19,7 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import java.io.File
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -40,6 +44,7 @@ internal fun TransactionDialog(
     close: () -> Unit,
     save: (Transaction) -> Unit
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var n by remember { mutableStateOf(source?.title ?: "") }
     var a by remember { mutableStateOf(source?.amount?.takeIf { it > 0.0 }?.toString() ?: "") }
@@ -51,6 +56,20 @@ internal fun TransactionDialog(
     var rep by remember { mutableStateOf(source?.repeat ?: "Не повторять") }
     var tags by remember { mutableStateOf(source?.tags ?: "") }
     var categoryPickerOpen by remember { mutableStateOf(false) }
+    var receiptPath by remember { mutableStateOf(source?.receiptUri ?: "") }
+    var showReceiptPreview by remember { mutableStateOf(false) }
+    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val dir = File(context.filesDir, "receipts").apply { if (!exists()) mkdirs() }
+                val dest = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                receiptPath = dest.absolutePath
+            }
+        }
+    }
     var dateText by remember {
         mutableStateOf(
             source?.timestamp?.let { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(it)) }
@@ -317,6 +336,20 @@ internal fun TransactionDialog(
                                     ObsidianChip(label = x, selected = rep == x, onClick = { rep = x })
                                 }
                             }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ObsidianGlassButton(
+                                    text = if (receiptPath.isBlank()) "Прикрепить фото чека" else "Чек прикреплён ✓",
+                                    icon = Icons.Rounded.PhotoCamera,
+                                    accent = if (receiptPath.isBlank()) ObsidianTokens.WarmWhite else ObsidianTokens.Mint,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { receiptPicker.launch("image/*") }
+                                )
+                                if (receiptPath.isNotBlank()) {
+                                    ObsidianGlassButton("Фото", icon = Icons.Rounded.Visibility, accent = ObsidianTokens.Gold, onClick = { showReceiptPreview = true })
+                                    ObsidianGlassButton("✕", accent = ObsidianTokens.Coral, onClick = { receiptPath = "" })
+                                }
+                            }
                         }
                     }
                 }
@@ -350,7 +383,8 @@ internal fun TransactionDialog(
                                     note = note.trim(),
                                     repeat = rep,
                                     tags = tags.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(", "),
-                                    transferTargetAmount = if (source?.operationType == "transfer" && type == "transfer" && source.amount == (v ?: 0.0) && source.accountName == acc && source.toAccountName == toAcc) source.transferTargetAmount else null
+                                    transferTargetAmount = if (source?.operationType == "transfer" && type == "transfer" && source.amount == (v ?: 0.0) && source.accountName == acc && source.toAccountName == toAcc) source.transferTargetAmount else null,
+                                    receiptUri = receiptPath
                                 )
                             )
                         }
@@ -358,6 +392,10 @@ internal fun TransactionDialog(
                 }
             }
         }
+    }
+
+    if (showReceiptPreview && receiptPath.isNotBlank()) {
+        VipReceiptImageViewerDialog(receiptPath = receiptPath, onDismiss = { showReceiptPreview = false })
     }
 
     if (categoryPickerOpen && type != "transfer") {

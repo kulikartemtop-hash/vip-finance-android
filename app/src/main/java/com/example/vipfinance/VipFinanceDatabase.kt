@@ -1,0 +1,185 @@
+package com.example.vipfinance
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+class VipFinanceDatabase private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+
+    init {
+        runCatching { setWriteAheadLoggingEnabled(true) }
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS entity_store (
+                entity_key TEXT PRIMARY KEY NOT NULL,
+                payload TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS tx_records (
+                id INTEGER PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                amount REAL NOT NULL,
+                income INTEGER NOT NULL,
+                account_name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                currency TEXT NOT NULL,
+                operation_type TEXT NOT NULL,
+                to_account_name TEXT NOT NULL,
+                note TEXT NOT NULL,
+                repeat_rule TEXT NOT NULL,
+                tags TEXT NOT NULL,
+                transfer_target_amount REAL,
+                recurring_id INTEGER,
+                balance_applied INTEGER NOT NULL,
+                receipt_uri TEXT NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tx_timestamp ON tx_records(timestamp DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tx_account ON tx_records(account_name)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tx_category ON tx_records(category)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        onCreate(db)
+    }
+
+    fun getEntityJson(key: String): String? {
+        return runCatching {
+            readableDatabase.query(
+                "entity_store",
+                arrayOf("payload"),
+                "entity_key = ?",
+                arrayOf(key),
+                null, null, null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    fun putEntityJson(key: String, json: String) {
+        runCatching {
+            val db = writableDatabase
+            val cv = ContentValues().apply {
+                put("entity_key", key)
+                put("payload", json)
+                put("updated_at", System.currentTimeMillis())
+            }
+            db.insertWithOnConflict("entity_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    fun loadAllTransactions(): List<Transaction>? {
+        return runCatching {
+            val hasRow = readableDatabase.rawQuery("SELECT COUNT(*) FROM entity_store WHERE entity_key = 'tx_migrated'", null).use {
+                it.moveToFirst() && it.getInt(0) > 0
+            }
+            if (!hasRow) return null
+            val list = mutableListOf<Transaction>()
+            readableDatabase.query(
+                "tx_records", null, null, null, null, null, "timestamp DESC"
+            ).use { c ->
+                while (c.moveToNext()) {
+                    list.add(
+                        Transaction(
+                            id = c.getLong(c.getColumnIndexOrThrow("id")),
+                            title = c.getString(c.getColumnIndexOrThrow("title")),
+                            amount = c.getDouble(c.getColumnIndexOrThrow("amount")),
+                            income = c.getInt(c.getColumnIndexOrThrow("income")) == 1,
+                            accountName = c.getString(c.getColumnIndexOrThrow("account_name")),
+                            category = c.getString(c.getColumnIndexOrThrow("category")),
+                            timestamp = c.getLong(c.getColumnIndexOrThrow("timestamp")),
+                            currency = c.getString(c.getColumnIndexOrThrow("currency")),
+                            operationType = c.getString(c.getColumnIndexOrThrow("operation_type")),
+                            toAccountName = c.getString(c.getColumnIndexOrThrow("to_account_name")),
+                            note = c.getString(c.getColumnIndexOrThrow("note")),
+                            repeat = c.getString(c.getColumnIndexOrThrow("repeat_rule")),
+                            tags = c.getString(c.getColumnIndexOrThrow("tags")),
+                            transferTargetAmount = c.getColumnIndexOrThrow("transfer_target_amount").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) },
+                            recurringId = c.getColumnIndexOrThrow("recurring_id").let { idx -> if (c.isNull(idx)) null else c.getLong(idx) },
+                            balanceApplied = c.getInt(c.getColumnIndexOrThrow("balance_applied")) == 1,
+                            receiptUri = c.getString(c.getColumnIndexOrThrow("receipt_uri"))
+                        )
+                    )
+                }
+            }
+            list
+        }.getOrNull()
+    }
+
+    fun replaceAllTransactions(items: List<Transaction>) {
+        runCatching {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete("tx_records", null, null)
+                val cv = ContentValues()
+                items.forEach { t ->
+                    cv.clear()
+                    cv.put("id", t.id)
+                    cv.put("title", t.title)
+                    cv.put("amount", t.amount)
+                    cv.put("income", if (t.income) 1 else 0)
+                    cv.put("account_name", t.accountName)
+                    cv.put("category", t.category)
+                    cv.put("timestamp", t.timestamp)
+                    cv.put("currency", t.currency)
+                    cv.put("operation_type", t.operationType)
+                    cv.put("to_account_name", t.toAccountName)
+                    cv.put("note", t.note)
+                    cv.put("repeat_rule", t.repeat)
+                    cv.put("tags", t.tags)
+                    if (t.transferTargetAmount != null) cv.put("transfer_target_amount", t.transferTargetAmount) else cv.putNull("transfer_target_amount")
+                    if (t.recurringId != null) cv.put("recurring_id", t.recurringId) else cv.putNull("recurring_id")
+                    cv.put("balance_applied", if (t.balanceApplied) 1 else 0)
+                    cv.put("receipt_uri", t.receiptUri)
+                    db.insertWithOnConflict("tx_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                val marker = ContentValues().apply {
+                    put("entity_key", "tx_migrated")
+                    put("payload", "1")
+                    put("updated_at", System.currentTimeMillis())
+                }
+                db.insertWithOnConflict("entity_store", null, marker, SQLiteDatabase.CONFLICT_REPLACE)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun clearAll() {
+        runCatching {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete("entity_store", null, null)
+                db.delete("tx_records", null, null)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    companion object {
+        private const val DB_NAME = "vip_finance_v13.db"
+        private const val DB_VERSION = 1
+
+        @Volatile
+        private var INSTANCE: VipFinanceDatabase? = null
+
+        fun getInstance(context: Context): VipFinanceDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: VipFinanceDatabase(context).also { INSTANCE = it }
+            }
+        }
+    }
+}

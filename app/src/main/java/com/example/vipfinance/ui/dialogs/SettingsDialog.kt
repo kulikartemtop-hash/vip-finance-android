@@ -56,6 +56,16 @@ internal fun SettingsDialog(
     onToggleBiometric: (Boolean) -> Unit,
     notificationsEnabled: Boolean,
     onToggleNotifications: (Boolean) -> Unit,
+    shakeToHide: Boolean,
+    onToggleShakeToHide: (Boolean) -> Unit,
+    screenSecurity: Boolean,
+    onToggleScreenSecurity: (Boolean) -> Unit,
+    hasGuestPin: Boolean,
+    saveGuestPin: (String) -> Unit,
+    homeBlocks: List<String>,
+    onSaveHomeBlocks: (List<String>) -> Unit,
+    autoBackupEnabled: Boolean,
+    onToggleAutoBackup: (Boolean) -> Unit,
     menu: List<String>,
     time: Long,
     currentPin: String,
@@ -69,6 +79,13 @@ internal fun SettingsDialog(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var homeBuilderExpanded by remember { mutableStateOf(false) }
+    var guestPinText by remember { mutableStateOf("") }
+    var guestPinSaved by remember { mutableStateOf(false) }
+    var showEncryptExportDialog by remember { mutableStateOf(false) }
+    var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
+    var backupSnapshots by remember { mutableStateOf(com.example.vipfinance.AutoBackupManager.listSnapshots(context)) }
+    var backupNotice by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     var pinText by remember { mutableStateOf(currentPin) }
     var pinVisible by remember { mutableStateOf(false) }
@@ -86,7 +103,13 @@ internal fun SettingsDialog(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { uri0 ->
             runCatching { context.contentResolver.openInputStream(uri0)?.bufferedReader()?.use { it.readText() } }
-                .getOrNull()?.let { json -> if (importBackup(json)) (context as? Activity)?.recreate() }
+                .getOrNull()?.let { raw ->
+                    if (com.example.vipfinance.EncryptedBackup.isEncrypted(raw)) {
+                        pendingEncryptedImport = raw
+                    } else if (importBackup(raw)) {
+                        (context as? Activity)?.recreate()
+                    }
+                }
         }
     }
 
@@ -211,7 +234,79 @@ internal fun SettingsDialog(
                         }
                     }
 
+                    // 2.5 HOME SCREEN CONSTRUCTOR (v13.0)
+                    item {
+                        SettingsSection("Конструктор Главной", "Включайте и меняйте порядок блоков Главного экрана") {
+                            ObsidianGlassButton(
+                                text = if (homeBuilderExpanded) "Скрыть блоки Главной" else "Настроить блоки Главной",
+                                icon = if (homeBuilderExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ViewAgenda,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { homeBuilderExpanded = !homeBuilderExpanded }
+                            if (homeBuilderExpanded) {
+                                val allBlocks = homeBlocks + com.example.vipfinance.FinanceStore.DEFAULT_HOME_BLOCKS.filter { it !in homeBlocks }
+                                allBlocks.forEach { blockKey ->
+                                    val enabled = blockKey in homeBlocks
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            com.example.vipfinance.FinanceStore.homeBlockLabel(blockKey),
+                                            modifier = Modifier.weight(1f),
+                                            color = if (enabled) ObsidianTokens.WarmWhite else ObsidianTokens.MutedBeige,
+                                            fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                        if (enabled) {
+                                            val idx = homeBlocks.indexOf(blockKey)
+                                            IconButton(enabled = idx > 0, onClick = {
+                                                val list = homeBlocks.toMutableList()
+                                                val tmp = list[idx - 1]; list[idx - 1] = list[idx]; list[idx] = tmp
+                                                onSaveHomeBlocks(list)
+                                            }, modifier = Modifier.size(32.dp)) {
+                                                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = ObsidianTokens.Gold)
+                                            }
+                                            IconButton(enabled = idx < homeBlocks.lastIndex, onClick = {
+                                                val list = homeBlocks.toMutableList()
+                                                val tmp = list[idx + 1]; list[idx + 1] = list[idx]; list[idx] = tmp
+                                                onSaveHomeBlocks(list)
+                                            }, modifier = Modifier.size(32.dp)) {
+                                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ObsidianTokens.Gold)
+                                            }
+                                        }
+                                        Switch(
+                                            checked = enabled,
+                                            enabled = blockKey != "hero",
+                                            onCheckedChange = { on ->
+                                                val list = homeBlocks.toMutableList()
+                                                if (on && blockKey !in list) list.add(blockKey)
+                                                if (!on && blockKey != "hero") list.remove(blockKey)
+                                                onSaveHomeBlocks(list)
+                                            },
+                                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF1A1304), checkedTrackColor = ObsidianTokens.Gold)
+                                        )
+                                    }
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                                }
+                            }
+                        }
+                    }
+
                     // 3. PRIVACY & CURRENCY
+                    item {
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Vibration,
+                            title = "Встряхни, чтобы скрыть баланс",
+                            subtitle = "Shake-to-Hide: мгновенно прячет суммы в метро или кафе",
+                            checked = shakeToHide,
+                            onCheckedChange = onToggleShakeToHide
+                        )
+                    }
+                    item {
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Security,
+                            title = "Защита экрана (FLAG_SECURE)",
+                            subtitle = "Скрывает экран в списке недавних и запрещает скриншоты",
+                            checked = screenSecurity,
+                            onCheckedChange = onToggleScreenSecurity
+                        )
+                    }
                     item {
                         SettingsToggleRow(
                             icon = Icons.Rounded.VisibilityOff,
@@ -325,32 +420,81 @@ internal fun SettingsDialog(
                         }
                     }
 
-                    // 5. BACKUP
                     item {
-                        SettingsSection("Резервная копия", "Экспорт и восстановление всех данных в JSON") {
+                        SettingsSection("Ложный PIN (Режим гостя)", if (hasGuestPin) "Гостевой PIN активен — при вводе откроется запасной профиль" else "Запасной PIN для показа чистого профиля при посторонних") {
+                            ObsidianTextField(
+                                value = guestPinText,
+                                onValueChange = { guestPinText = it.filter(Char::isDigit).take(6); guestPinSaved = false },
+                                label = "Гостевой PIN (4–6 цифр)",
+                                visualTransformation = PasswordVisualTransformation()
+                            )
+                            if (guestPinSaved) Text("Гостевой PIN обновлён ✓", color = ObsidianTokens.Mint, style = MaterialTheme.typography.labelMedium)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ObsidianGoldButton(
-                                    text = "Экспорт",
-                                    icon = Icons.Rounded.UploadFile,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            Intent(Intent.ACTION_SEND).apply {
-                                                type = "application/json"
-                                                putExtra(Intent.EXTRA_TEXT, backup())
-                                            },
-                                            "Сохранить резервную копию"
-                                        )
-                                    )
+                                ObsidianGlassButton("Отключить", modifier = Modifier.weight(1f)) {
+                                    guestPinText = ""; saveGuestPin(""); guestPinSaved = true
                                 }
-                                ObsidianGlassButton(
-                                    text = "Импорт",
-                                    icon = Icons.Rounded.Download,
-                                    accent = ObsidianTokens.Gold,
-                                    modifier = Modifier.weight(1f)
-                                ) {
+                                ObsidianGoldButton("Сохранить", icon = Icons.Rounded.Shield, enabled = guestPinText.length >= 4, modifier = Modifier.weight(1.25f)) {
+                                    saveGuestPin(guestPinText); guestPinSaved = true
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. BACKUP (Plain + AES-256 Encrypted + Weekly Auto-Backup)
+                    item {
+                        SettingsSection("Резервная копия и AES-256", "Обычный JSON, зашифрованный архив и еженедельные снимки") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ObsidianGoldButton("AES-256 экспорт", icon = Icons.Rounded.EnhancedEncryption, modifier = Modifier.weight(1.15f)) {
+                                    showEncryptExportDialog = true
+                                }
+                                ObsidianGlassButton("Импорт", icon = Icons.Rounded.Download, accent = ObsidianTokens.Gold, modifier = Modifier.weight(0.85f)) {
                                     importLauncher.launch(arrayOf("application/json", "text/plain"))
+                                }
+                            }
+                            ObsidianGlassButton("Обычный JSON экспорт", icon = Icons.Rounded.UploadFile, modifier = Modifier.fillMaxWidth()) {
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_TEXT, backup())
+                                        },
+                                        "Сохранить резервную копию"
+                                    )
+                                )
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Автобэкап раз в неделю", fontWeight = FontWeight.Bold, color = ObsidianTokens.WarmWhite)
+                                    Text("Хранит до 8 последних снимков локально", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
+                                }
+                                Switch(
+                                    checked = autoBackupEnabled,
+                                    onCheckedChange = onToggleAutoBackup,
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF1A1304), checkedTrackColor = ObsidianTokens.Gold)
+                                )
+                            }
+                            ObsidianGlassButton("Сделать автоснимок сейчас", icon = Icons.Rounded.Backup, accent = ObsidianTokens.Mint, modifier = Modifier.fillMaxWidth()) {
+                                val entry = com.example.vipfinance.AutoBackupManager.createSnapshot(context, com.example.vipfinance.FinanceStore(context))
+                                backupSnapshots = com.example.vipfinance.AutoBackupManager.listSnapshots(context)
+                                backupNotice = if (entry != null) "Снимок создан (${entry.displayName})" else "Не удалось создать снимок"
+                            }
+                            if (backupNotice.isNotBlank()) {
+                                Text(backupNotice, color = ObsidianTokens.Mint, style = MaterialTheme.typography.labelSmall)
+                            }
+                            backupSnapshots.take(4).forEach { snap ->
+                                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(snap.displayName, style = MaterialTheme.typography.labelMedium, color = ObsidianTokens.WarmWhite, fontWeight = FontWeight.SemiBold)
+                                        Text("${snap.sizeKb} КБ", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
+                                    }
+                                    TextButton(onClick = {
+                                        val content = runCatching { snap.file.readText(Charsets.UTF_8) }.getOrNull()
+                                        if (content != null && importBackup(content)) (context as? Activity)?.recreate()
+                                    }) { Text("Восстановить", color = ObsidianTokens.Gold, style = MaterialTheme.typography.labelSmall) }
+                                    IconButton(onClick = { com.example.vipfinance.AutoBackupManager.shareSnapshot(context, snap.file) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, tint = ObsidianTokens.MutedBeige, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -468,6 +612,66 @@ internal fun SettingsDialog(
                 Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
                     ObsidianGoldButton("Готово", icon = Icons.Rounded.Check, modifier = Modifier.fillMaxWidth(), onClick = close)
                 }
+            }
+        }
+    }
+
+    if (showEncryptExportDialog) {
+        var encPass by remember { mutableStateOf("") }
+        VipModalDialog(
+            title = "Зашифрованный бэкап AES-256",
+            subtitle = "Придумайте пароль для шифрования резервной копии",
+            badge = "AES-256-GCM",
+            iconVector = Icons.Rounded.EnhancedEncryption,
+            onDismiss = { showEncryptExportDialog = false },
+            footer = {
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { showEncryptExportDialog = false }
+                ObsidianGoldButton("Зашифровать", icon = Icons.Rounded.Lock, enabled = encPass.length >= 4, modifier = Modifier.weight(1.3f)) {
+                    val encrypted = com.example.vipfinance.EncryptedBackup.encrypt(backup(), encPass)
+                    showEncryptExportDialog = false
+                    context.startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_TEXT, encrypted)
+                            },
+                            "Зашифрованный бэкап VIP Finance"
+                        )
+                    )
+                }
+            }
+        ) {
+            DialogGroup("Пароль шифрования (от 4 символов)") {
+                ObsidianTextField(encPass, { encPass = it }, label = "Пароль", visualTransformation = PasswordVisualTransformation())
+            }
+        }
+    }
+
+    pendingEncryptedImport?.let { rawEncrypted ->
+        var decPass by remember { mutableStateOf("") }
+        var decError by remember { mutableStateOf("") }
+        VipModalDialog(
+            title = "Расшифровка бэкапа",
+            subtitle = "Введите пароль от зашифрованного файла AES-256",
+            badge = "AES-256-GCM",
+            iconVector = Icons.Rounded.LockOpen,
+            onDismiss = { pendingEncryptedImport = null },
+            footer = {
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { pendingEncryptedImport = null }
+                ObsidianGoldButton("Восстановить", icon = Icons.Rounded.Check, enabled = decPass.length >= 4, modifier = Modifier.weight(1.3f)) {
+                    val plain = com.example.vipfinance.EncryptedBackup.decrypt(rawEncrypted, decPass)
+                    if (plain != null && importBackup(plain)) {
+                        pendingEncryptedImport = null
+                        (context as? Activity)?.recreate()
+                    } else {
+                        decError = "Неверный пароль или повреждённый файл"
+                    }
+                }
+            }
+        ) {
+            DialogGroup("Пароль") {
+                ObsidianTextField(decPass, { decPass = it; decError = "" }, label = "Введите пароль", visualTransformation = PasswordVisualTransformation())
+                if (decError.isNotBlank()) Text(decError, color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

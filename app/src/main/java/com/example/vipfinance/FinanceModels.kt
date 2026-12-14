@@ -7,7 +7,7 @@ data class Account(
     val type: String = "Счёт",
     val currency: String = "RUB",
     val icon: String = "account_balance",
-    val iconColor: String = "#5B35F5"
+    val iconColor: String = "#D9B86C"
 )
 
 data class Category(
@@ -15,7 +15,7 @@ data class Category(
     val name: String,
     val kind: String = "expense",
     val icon: String = "category",
-    val color: String = "#5B35F5"
+    val color: String = "#D9B86C"
 )
 
 data class Transaction(
@@ -34,8 +34,8 @@ data class Transaction(
     val tags: String = "",
     val transferTargetAmount: Double? = null,
     val recurringId: Long? = null,
-    // False only for a future-dated operation that has not changed its account balance yet.
-    val balanceApplied: Boolean = true
+    val balanceApplied: Boolean = true,
+    val receiptUri: String = ""
 )
 
 data class Budget(
@@ -106,5 +106,51 @@ data class Subscription(
     val nextDate: String = "",
     val active: Boolean = true,
     val icon: String = "subscriptions",
-    val color: String = "#7A68B8"
+    val color: String = "#D9B86C"
+)
+
+data class AutoCategoryRule(
+    val id: Long = System.currentTimeMillis(),
+    val keyword: String,
+    val category: String,
+    val income: Boolean = false
+)
+
+data class ShoppingItem(
+    val id: Long = System.currentTimeMillis(),
+    val name: String,
+    val estimatedPrice: Double = 0.0,
+    val checked: Boolean = false,
+    val category: String = "Продукты"
+)
+
+data class FinanceProject(
+    val id: Long = System.currentTimeMillis(),
+    val name: String,
+    val budget: Double,
+    val currency: String = "RUB",
+    val tag: String,
+    val active: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class PendingPushTx(
+    val id: Long = System.currentTimeMillis(),
+    val bankName: String,
+    val title: String,
+    val amount: Double,
+    val income: Boolean,
+    val accountName: String,
+    val category: String,
+    val currency: String = "RUB",
+    val timestamp: Long = System.currentTimeMillis(),
+    val rawText: String = ""
+)
+
+data class EnvelopeConfig(
+    val needsPct: Int = 50,
+    val wantsPct: Int = 30,
+    val savingsPct: Int = 20,
+    val needsCategories: Set<String> = setOf("Продукты", "Жильё", "Транспорт", "Топливо", "Здоровье", "Связь", "Кредиты", "Налоги и комиссии", "Автомобиль"),
+    val wantsCategories: Set<String> = setOf("Рестораны и кафе", "Развлечения", "Покупки", "Одежда и обувь", "Подписки", "Путешествия", "Спорт", "Домашние животные", "Другое")
 )

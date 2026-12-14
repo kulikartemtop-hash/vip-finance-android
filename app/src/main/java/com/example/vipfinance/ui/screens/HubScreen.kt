@@ -38,6 +38,9 @@ internal fun HubScreen(
     remindersCount: Int,
     cashbackRulesCount: Int,
     subscriptionsCount: Int,
+    pendingPushesCount: Int,
+    shoppingCount: Int,
+    projectsCount: Int,
     onSplitBill: () -> Unit,
     onNavigate: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -56,11 +59,17 @@ internal fun HubScreen(
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
         HubItem("Подписки", "Радар подписок", "$subscriptionsCount активных", Icons.Rounded.Subscriptions, primary),
+        HubItem("Автопилот", "Автопилот и пуши", if (pendingPushesCount > 0) "$pendingPushesCount новых пушей" else "Пуши банков и правила", Icons.Rounded.AutoFixHigh, if (pendingPushesCount > 0) tertiary else primary),
         HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, primary),
         HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, primary)
     )
 
     val planningItems = listOf(
+        HubItem("Конверты", "Конверты 50/30/20", "Распределение дохода", Icons.Rounded.AccountBalanceWallet, primary),
+        HubItem("Проекты", "Проекты и поездки", "$projectsCount активных", Icons.Rounded.FlightTakeoff, primary),
+        HubItem("Покупки", "Список покупок", "$shoppingCount позиций", Icons.Rounded.ShoppingCart, primary),
+        HubItem("Симулятор", "What-If симулятор", "Прогноз на 12 мес.", Icons.Rounded.ShowChart, primary),
+        HubItem("Калькуляторы", "Калькуляторы", "Вклады и кредиты", Icons.Rounded.Calculate, primary),
         HubItem("SPLIT_BILL", "Разделить чек", "С друзьями", Icons.Rounded.Groups, primary),
         HubItem("Цели", "Цели", "$goalsCount накоплений", Icons.Rounded.Flag, primary),
         HubItem("Долги", "Долги", "$debtsCount записей", Icons.Rounded.SwapHoriz, error),

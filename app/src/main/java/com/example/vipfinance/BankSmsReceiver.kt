@@ -35,7 +35,7 @@ class BankSmsReceiver : BroadcastReceiver() {
         if(digest in seen) return
         val tx=store.loadTransactions().toMutableList()
         val id=System.currentTimeMillis().let{candidate->if(tx.none{it.id==candidate})candidate else (tx.maxOfOrNull{it.id}?:candidate)+1}
-        tx.add(Transaction(id=id,title="Банковское SMS",amount=amount,income=income,accountName=account.name,category=if(income)"Доход" else "Импорт SMS",timestamp=System.currentTimeMillis(),currency=account.currency,note=text.take(160),balanceApplied=true))
+        tx.add(Transaction(id=id,title="Банковское SMS",amount=amount,income=income,accountName=account.name,category=store.resolveCategoryWithRules(text, income, store.loadCategories()) ?: if(income)"Доход" else "Импорт SMS",timestamp=System.currentTimeMillis(),currency=account.currency,note=text.take(160),balanceApplied=true))
         store.saveTransactions(tx)
         val updated=accounts.map{if(it.name==account.name)it.copy(balance=it.balance+if(income)amount else -amount)else it}
         store.saveAccounts(updated)

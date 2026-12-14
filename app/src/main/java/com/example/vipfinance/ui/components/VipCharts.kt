@@ -225,3 +225,93 @@ internal fun VipHealthGauge(
         }
     }
 }
+
+
+@Composable
+internal fun VipSpendingHeatmap(
+    transactions: List<com.example.vipfinance.Transaction>,
+    currency: String,
+    auto: Boolean,
+    rates: Map<String, Double>
+) {
+    val calToday = java.util.Calendar.getInstance()
+    val dailyTotals = remember(transactions, currency, auto, rates) {
+        val now = System.currentTimeMillis()
+        val expenses = transactions.filter { !it.income && it.operationType != "transfer" && it.timestamp <= now }
+        (41 downTo 0).map { offset ->
+            val d = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -offset) }
+            val start = (d.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
+            val end = (d.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59); set(java.util.Calendar.SECOND, 59); set(java.util.Calendar.MILLISECOND, 999) }.timeInMillis
+            val sum = expenses.filter { it.timestamp in start..end }.sumOf { com.example.vipfinance.conv(it.amount, it.currency, currency, auto, rates) }
+            val label = java.text.SimpleDateFormat("dd.MM", java.util.Locale.getDefault()).format(d.time)
+            label to sum
+        }
+    }
+
+    val maxDay = remember(dailyTotals) { (dailyTotals.maxOfOrNull { it.second } ?: 1.0).coerceAtLeast(1.0) }
+    val currentNoSpendStreak = remember(dailyTotals) {
+        var streak = 0
+        for (i in dailyTotals.lastIndex downTo 0) {
+            if (dailyTotals[i].second <= 0.001) streak++ else break
+        }
+        streak
+    }
+    val bestNoSpendStreak = remember(dailyTotals) {
+        var best = 0
+        var cur = 0
+        dailyTotals.forEach { (_, s) ->
+            if (s <= 0.001) { cur++; if (cur > best) best = cur } else cur = 0
+        }
+        best
+    }
+    var tappedDay by remember { mutableStateOf<Pair<String, Double>?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricCard("Дней без трат", "$currentNoSpendStreak дн.", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+            MetricCard("Рекорд (6 нед.)", "$bestNoSpendStreak дн.", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            dailyTotals.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    week.forEach { (lbl, amt) ->
+                        val ratio = (amt / maxDay).toFloat().coerceIn(0f, 1f)
+                        val cellColor = when {
+                            amt <= 0.001 -> MaterialTheme.colorScheme.surfaceVariant
+                            ratio < 0.25f -> ObsidianTokens.Gold.copy(alpha = 0.28f)
+                            ratio < 0.55f -> ObsidianTokens.Gold.copy(alpha = 0.55f)
+                            ratio < 0.82f -> ObsidianTokens.Gold.copy(alpha = 0.82f)
+                            else -> ObsidianTokens.Coral.copy(alpha = 0.90f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1.15f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(cellColor)
+                                .clickable { tappedDay = lbl to amt },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                lbl.substringBefore("."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (ratio >= 0.55f) Color(0xFF181204) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (ratio >= 0.55f) FontWeight.ExtraBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        tappedDay?.let { (lbl, amt) ->
+            Text(
+                "$lbl: ${if (amt <= 0.001) "День без трат ✓" else com.example.vipfinance.money(amt, currency)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (amt <= 0.001) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}

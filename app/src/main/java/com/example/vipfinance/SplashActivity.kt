@@ -47,6 +47,17 @@ class SplashActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val quickAction = intent?.getStringExtra(BalanceWidget.EXTRA_QUICK_ACTION).orEmpty()
+        if (quickAction.isNotBlank()) {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    putExtra(BalanceWidget.EXTRA_QUICK_ACTION, quickAction)
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            )
+            finish()
+            return
+        }
         replayOnly = intent?.getBooleanExtra(EXTRA_REPLAY_ONLY, false) ?: false
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {

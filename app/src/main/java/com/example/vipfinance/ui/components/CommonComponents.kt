@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -873,6 +874,131 @@ internal fun PinLock(
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+
+@Composable
+internal fun VipGoldCelebrationOverlay(
+    visible: Boolean,
+    title: String,
+    subtitle: String,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    val progress = remember { Animatable(0f) }
+    val pieces = remember {
+        List(44) { i ->
+            val x = ((i * 37 + 11) % 94 + 3) / 100f
+            val delayFrac = (i % 7) * 0.04f
+            val speed = 0.65f + (i % 5) * 0.14f
+            val size = 5f + (i % 4) * 2.5f
+            val col = when (i % 3) {
+                0 -> ObsidianTokens.GoldLight
+                1 -> ObsidianTokens.Gold
+                else -> ObsidianTokens.Mint
+            }
+            Triple(Triple(x, delayFrac, speed), size, col)
+        }
+    }
+
+    LaunchedEffect(visible) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(2200, easing = FastOutSlowInEasing))
+        kotlinx.coroutines.delay(900L)
+        onDismiss()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.72f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val p = progress.value
+                pieces.forEach { (pos, sz, col) ->
+                    val local = ((p - pos.second) / (1f - pos.second)).coerceIn(0f, 1f)
+                    if (local > 0f) {
+                        val px = size.width * pos.first + kotlin.math.sin(local * 9.0).toFloat() * 24f
+                        val py = -20f + size.height * 1.05f * local * pos.third
+                        val alpha = (1f - local).coerceIn(0f, 1f)
+                        drawCircle(col.copy(alpha = alpha), radius = sz.dp.toPx() / 2f, center = Offset(px, py))
+                    }
+                }
+            }
+            ObsidianDialogSurface(modifier = Modifier.fillMaxWidth(0.86f), accentGlow = ObsidianTokens.Gold) {
+                Column(
+                    Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(ObsidianTokens.GoldLight, ObsidianTokens.Gold, ObsidianTokens.GoldDeep))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color(0xFF1A1304), modifier = Modifier.size(34.dp))
+                    }
+                    Text("ПОЗДРАВЛЯЕМ!", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.WarmWhite, textAlign = TextAlign.Center)
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = ObsidianTokens.MutedBeige, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(4.dp))
+                    ObsidianGoldButton("Отлично", icon = Icons.Rounded.Check, modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VipReceiptImageViewerDialog(
+    receiptPath: String,
+    onDismiss: () -> Unit
+) {
+    val bitmap = remember(receiptPath) {
+        runCatching { android.graphics.BitmapFactory.decodeFile(receiptPath)?.asImageBitmap() }.getOrNull()
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ObsidianDialogSurface(modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 760.dp)) {
+            Column(Modifier.fillMaxWidth()) {
+                ObsidianDialogHeader(
+                    badge = "ДОКУМЕНТ",
+                    title = "Фото чека / гарантии",
+                    icon = Icons.Rounded.ReceiptLong,
+                    onClose = onDismiss
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 540.dp).padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bitmap != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bitmap,
+                            contentDescription = "Фото чека",
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                        )
+                    } else {
+                        Text("Файл чека не найден на устройстве.", color = ObsidianTokens.MutedBeige)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    ObsidianGlassButton("Закрыть", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+                }
+            }
         }
     }
 }

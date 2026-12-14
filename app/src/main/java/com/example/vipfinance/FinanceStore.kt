@@ -5,11 +5,45 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 class FinanceStore(context: Context) {
-    private val prefs = context.getSharedPreferences("vip_finance", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("vip_finance", Context.MODE_PRIVATE)
+    private val db = VipFinanceDatabase.getInstance(appContext)
+
+    companion object {
+        val DEFAULT_HOME_BLOCKS = listOf(
+            "hero",
+            "quick_actions",
+            "smart_input",
+            "push_inbox",
+            "safe_to_spend",
+            "templates",
+            "accounts",
+            "pulse",
+            "recent",
+            "budgets",
+            "voice"
+        )
+
+        fun homeBlockLabel(key: String): String = when (key) {
+            "hero" -> "Карточка капитала"
+            "quick_actions" -> "Быстрые кнопки"
+            "smart_input" -> "Умная строка ввода"
+            "push_inbox" -> "Входящие пуши банков"
+            "safe_to_spend" -> "Лимит на сегодня"
+            "templates" -> "Быстрые шаблоны"
+            "accounts" -> "3D-карусель счетов"
+            "pulse" -> "Финансовый пульс"
+            "recent" -> "Последние операции"
+            "budgets" -> "Бюджеты"
+            "voice" -> "Голосовой ввод"
+            else -> key
+        }
+    }
 
     private fun preserveUnreadableValue(key: String) {
         val raw = prefs.getString(key, null) ?: return
@@ -18,9 +52,25 @@ class FinanceStore(context: Context) {
         prefs.edit().putString(recoveryKey, raw).apply()
     }
 
+    private fun readEntityRaw(key: String): String {
+        val fromDb = db.getEntityJson(key)
+        if (fromDb != null) return fromDb
+        val fromPrefs = prefs.getString(key, null)
+        if (fromPrefs != null) {
+            db.putEntityJson(key, fromPrefs)
+            return fromPrefs
+        }
+        return "[]"
+    }
+
+    private fun writeEntityRaw(key: String, json: String) {
+        db.putEntityJson(key, json)
+        prefs.edit().putString(key, json).apply()
+    }
+
     private inline fun <T> loadList(key: String, crossinline parse: (JSONObject) -> T): List<T> =
         runCatching {
-            val raw = prefs.getString(key, "[]") ?: "[]"
+            val raw = readEntityRaw(key)
             val array = JSONArray(raw)
             buildList {
                 for (i in 0 until array.length()) {
@@ -36,41 +86,80 @@ class FinanceStore(context: Context) {
         }
 
     fun loadAccounts(): List<Account> = loadList("accounts") { o ->
-        Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#5B35F5"))
-    }
-
-    fun saveAccounts(items: List<Account>) {
-        val a=JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("name",x.name);put("balance",x.balance);put("hidden",x.hidden);put("type",x.type);put("currency",x.currency);put("icon",x.icon);put("iconColor",x.iconColor) }) }
-        prefs.edit().putString("accounts",a.toString()).apply()
-    }
-
-    fun loadTransactions(): List<Transaction> = loadList("transactions") { o ->
-        Transaction(
-            id = o.optLong("id"), title = o.optString("title"), amount = o.optDouble("amount"), income = o.optBoolean("income"),
-            accountName = o.optString("accountName"), category = o.optString("category", "Без категории"),
-            timestamp = o.optLong("timestamp", System.currentTimeMillis()), currency = o.optString("currency", "RUB"),
-            operationType = o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"),
-            toAccountName = o.optString("toAccountName", ""), note = o.optString("note", ""), repeat = o.optString("repeat", "Не повторять"),
-            tags = o.optString("tags", ""),
-            transferTargetAmount = if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null,
-            recurringId = if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null,
-            balanceApplied = o.optBoolean("balanceApplied", true)
+        Account(
+            o.optString("name"),
+            o.optDouble("balance"),
+            o.optBoolean("hidden"),
+            o.optString("type", "Счёт"),
+            o.optString("currency", "RUB"),
+            o.optString("icon", "account_balance"),
+            o.optString("iconColor", "#D9B86C")
         )
     }
 
+    fun saveAccounts(items: List<Account>) {
+        val a = JSONArray()
+        items.forEach { x ->
+            a.put(JSONObject().apply {
+                put("name", x.name); put("balance", x.balance); put("hidden", x.hidden)
+                put("type", x.type); put("currency", x.currency); put("icon", x.icon); put("iconColor", x.iconColor)
+            })
+        }
+        writeEntityRaw("accounts", a.toString())
+    }
+
+    fun loadTransactions(): List<Transaction> {
+        db.loadAllTransactions()?.let { return it }
+        val legacy = loadList("transactions") { o ->
+            Transaction(
+                id = o.optLong("id"),
+                title = o.optString("title"),
+                amount = o.optDouble("amount"),
+                income = o.optBoolean("income"),
+                accountName = o.optString("accountName"),
+                category = o.optString("category", "Без категории"),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                currency = o.optString("currency", "RUB"),
+                operationType = o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"),
+                toAccountName = o.optString("toAccountName", ""),
+                note = o.optString("note", ""),
+                repeat = o.optString("repeat", "Не повторять"),
+                tags = o.optString("tags", ""),
+                transferTargetAmount = if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null,
+                recurringId = if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null,
+                balanceApplied = o.optBoolean("balanceApplied", true),
+                receiptUri = o.optString("receiptUri", "")
+            )
+        }
+        db.replaceAllTransactions(legacy)
+        return legacy
+    }
+
     fun saveTransactions(items: List<Transaction>) {
-        val a=JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id",x.id);put("title",x.title);put("amount",x.amount);put("income",x.income);put("accountName",x.accountName);put("category",x.category);put("timestamp",x.timestamp);put("currency",x.currency);put("operationType",x.operationType);put("toAccountName",x.toAccountName);put("note",x.note);put("repeat",x.repeat);put("tags",x.tags);put("balanceApplied",x.balanceApplied);if(x.transferTargetAmount!=null)put("transferTargetAmount",x.transferTargetAmount);if(x.recurringId!=null)put("recurringId",x.recurringId) }) }
-        prefs.edit().putString("transactions",a.toString()).apply()
+        db.replaceAllTransactions(items)
+        val a = JSONArray()
+        items.forEach { x ->
+            a.put(JSONObject().apply {
+                put("id", x.id); put("title", x.title); put("amount", x.amount); put("income", x.income)
+                put("accountName", x.accountName); put("category", x.category); put("timestamp", x.timestamp)
+                put("currency", x.currency); put("operationType", x.operationType); put("toAccountName", x.toAccountName)
+                put("note", x.note); put("repeat", x.repeat); put("tags", x.tags); put("balanceApplied", x.balanceApplied)
+                if (x.transferTargetAmount != null) put("transferTargetAmount", x.transferTargetAmount)
+                if (x.recurringId != null) put("recurringId", x.recurringId)
+                if (x.receiptUri.isNotBlank()) put("receiptUri", x.receiptUri)
+            })
+        }
+        prefs.edit().putString("transactions", a.toString()).apply()
     }
 
     fun loadCategories(): List<Category> = loadList("categories") { o ->
-        Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#5B35F5"))
+        Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#D9B86C"))
     }
 
     fun saveCategories(items: List<Category>) {
-        val a=JSONArray();items.forEach{x->a.put(JSONObject().apply{put("id",x.id);put("name",x.name);put("kind",x.kind);put("icon",x.icon);put("color",x.color)})};prefs.edit().putString("categories",a.toString()).apply()
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("kind", x.kind); put("icon", x.icon); put("color", x.color) }) }
+        writeEntityRaw("categories", a.toString())
     }
 
     fun loadDebts(): List<Debt> = loadList("debts") { o ->
@@ -78,7 +167,9 @@ class FinanceStore(context: Context) {
     }
 
     fun saveDebts(items: List<Debt>) {
-        val a=JSONArray();items.forEach{x->a.put(JSONObject().apply{put("id",x.id);put("person",x.person);put("amount",x.amount);put("mine",x.mine);put("interest",x.interest);put("interestRate",x.interestRate);put("dueDate",x.dueDate);put("note",x.note);put("paid",x.paid)})};prefs.edit().putString("debts",a.toString()).apply()
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("person", x.person); put("amount", x.amount); put("mine", x.mine); put("interest", x.interest); put("interestRate", x.interestRate); put("dueDate", x.dueDate); put("note", x.note); put("paid", x.paid) }) }
+        writeEntityRaw("debts", a.toString())
     }
 
     fun loadGoals(): List<Goal> = loadList("goals") { o ->
@@ -86,7 +177,9 @@ class FinanceStore(context: Context) {
     }
 
     fun saveGoals(items: List<Goal>) {
-        val a=JSONArray();items.forEach{x->a.put(JSONObject().apply{put("id",x.id);put("name",x.name);put("target",x.target);put("saved",x.saved);put("currency",x.currency);put("deadline",x.deadline)})};prefs.edit().putString("goals",a.toString()).apply()
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("target", x.target); put("saved", x.saved); put("currency", x.currency); put("deadline", x.deadline) }) }
+        writeEntityRaw("goals", a.toString())
     }
 
     fun loadReminders(): List<Reminder> = loadList("reminders") { o ->
@@ -94,15 +187,131 @@ class FinanceStore(context: Context) {
     }
 
     fun saveReminders(items: List<Reminder>) {
-        val a=JSONArray();items.forEach{x->a.put(JSONObject().apply{put("id",x.id);put("title",x.title);put("amount",x.amount);put("date",x.date);put("repeat",x.repeat);put("done",x.done)})};prefs.edit().putString("reminders",a.toString()).apply()
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("date", x.date); put("repeat", x.repeat); put("done", x.done) }) }
+        writeEntityRaw("reminders", a.toString())
     }
 
-    fun loadCurrency(): String = prefs.getString("currency","RUB") ?: "RUB"
-    fun saveCurrency(v:String)=prefs.edit().putString("currency",v).apply()
-    fun loadAutoConversion():Boolean=prefs.getBoolean("auto_conversion",true)
-    fun saveAutoConversion(v:Boolean)=prefs.edit().putBoolean("auto_conversion",v).apply()
-    fun loadTheme():String=prefs.getString("theme","system") ?: "system"
-    fun saveTheme(v:String)=prefs.edit().putString("theme",v).apply()
+    fun loadBudgets(): List<Budget> = loadList("budgets") { o ->
+        Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"))
+    }
+
+    fun saveBudgets(items: List<Budget>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period) }) }
+        writeEntityRaw("budgets", a.toString())
+    }
+
+    fun loadTemplates(): List<QuickTemplate> = loadList("quick_templates") { o ->
+        QuickTemplate(o.optLong("id", System.currentTimeMillis()), o.optString("title"), o.optDouble("amount"), o.optString("category", "Продукты"), o.optString("accountName", ""), o.optBoolean("income", false), o.optString("currency", "RUB"))
+    }
+
+    fun saveTemplates(items: List<QuickTemplate>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("category", x.category); put("accountName", x.accountName); put("income", x.income); put("currency", x.currency) }) }
+        writeEntityRaw("quick_templates", a.toString())
+    }
+
+    fun loadCashbackRules(): List<CashbackRule> = loadList("cashback_rules") { o ->
+        CashbackRule(o.optLong("id", System.currentTimeMillis()), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0))
+    }
+
+    fun saveCashbackRules(items: List<CashbackRule>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) }
+        writeEntityRaw("cashback_rules", a.toString())
+    }
+
+    fun loadSubscriptions(): List<Subscription> = loadList("subscriptions") { o ->
+        Subscription(o.optLong("id", System.currentTimeMillis()), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"))
+    }
+
+    fun saveSubscriptions(items: List<Subscription>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) }
+        writeEntityRaw("subscriptions", a.toString())
+    }
+
+    // --- v13 NEW ENTITIES ---
+    fun loadAutoCategoryRules(): List<AutoCategoryRule> = loadList("auto_cat_rules") { o ->
+        AutoCategoryRule(o.optLong("id", System.currentTimeMillis()), o.optString("keyword"), o.optString("category"), o.optBoolean("income", false))
+    }
+
+    fun saveAutoCategoryRules(items: List<AutoCategoryRule>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("keyword", x.keyword); put("category", x.category); put("income", x.income) }) }
+        writeEntityRaw("auto_cat_rules", a.toString())
+    }
+
+    fun resolveCategoryWithRules(text: String, income: Boolean, categories: List<Category>): String? {
+        val low = text.lowercase(Locale.getDefault()).replace('ё', 'е')
+        val rules = loadAutoCategoryRules()
+        val matched = rules.firstOrNull { r ->
+            r.income == income && r.keyword.isNotBlank() && low.contains(r.keyword.lowercase(Locale.getDefault()).replace('ё', 'е'))
+        } ?: rules.firstOrNull { r ->
+            r.keyword.isNotBlank() && low.contains(r.keyword.lowercase(Locale.getDefault()).replace('ё', 'е'))
+        }
+        return matched?.category?.takeIf { cName -> categories.isEmpty() || categories.any { it.name.equals(cName, true) } || cName.isNotBlank() }
+    }
+
+    fun loadShoppingItems(): List<ShoppingItem> = loadList("shopping_items") { o ->
+        ShoppingItem(o.optLong("id", System.currentTimeMillis()), o.optString("name"), o.optDouble("estimatedPrice", 0.0), o.optBoolean("checked", false), o.optString("category", "Продукты"))
+    }
+
+    fun saveShoppingItems(items: List<ShoppingItem>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) }
+        writeEntityRaw("shopping_items", a.toString())
+    }
+
+    fun loadProjects(): List<FinanceProject> = loadList("finance_projects") { o ->
+        FinanceProject(o.optLong("id", System.currentTimeMillis()), o.optString("name"), o.optDouble("budget", 0.0), o.optString("currency", "RUB"), o.optString("tag"), o.optBoolean("active", true), o.optLong("createdAt", System.currentTimeMillis()))
+    }
+
+    fun saveProjects(items: List<FinanceProject>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("budget", x.budget); put("currency", x.currency); put("tag", x.tag); put("active", x.active); put("createdAt", x.createdAt) }) }
+        writeEntityRaw("finance_projects", a.toString())
+    }
+
+    fun loadPendingPushes(): List<PendingPushTx> = loadList("pending_push_tx") { o ->
+        PendingPushTx(o.optLong("id", System.currentTimeMillis()), o.optString("bankName"), o.optString("title"), o.optDouble("amount"), o.optBoolean("income", false), o.optString("accountName"), o.optString("category", "Покупки"), o.optString("currency", "RUB"), o.optLong("timestamp", System.currentTimeMillis()), o.optString("rawText", ""))
+    }
+
+    fun savePendingPushes(items: List<PendingPushTx>) {
+        val a = JSONArray()
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("bankName", x.bankName); put("title", x.title); put("amount", x.amount); put("income", x.income); put("accountName", x.accountName); put("category", x.category); put("currency", x.currency); put("timestamp", x.timestamp); put("rawText", x.rawText) }) }
+        writeEntityRaw("pending_push_tx", a.toString())
+    }
+
+    fun loadEnvelopeConfig(): EnvelopeConfig = runCatching {
+        val raw = db.getEntityJson("envelope_config") ?: prefs.getString("envelope_config", null) ?: return EnvelopeConfig()
+        val o = JSONObject(raw)
+        val needsArr = o.optJSONArray("needsCategories")
+        val wantsArr = o.optJSONArray("wantsCategories")
+        val needs = if (needsArr != null) buildSet { for (i in 0 until needsArr.length()) add(needsArr.getString(i)) } else EnvelopeConfig().needsCategories
+        val wants = if (wantsArr != null) buildSet { for (i in 0 until wantsArr.length()) add(wantsArr.getString(i)) } else EnvelopeConfig().wantsCategories
+        EnvelopeConfig(
+            needsPct = o.optInt("needsPct", 50).coerceIn(10, 80),
+            wantsPct = o.optInt("wantsPct", 30).coerceIn(5, 80),
+            savingsPct = o.optInt("savingsPct", 20).coerceIn(5, 80),
+            needsCategories = needs,
+            wantsCategories = wants
+        )
+    }.getOrDefault(EnvelopeConfig())
+
+    fun saveEnvelopeConfig(cfg: EnvelopeConfig) {
+        val j = JSONObject().apply {
+            put("needsPct", cfg.needsPct)
+            put("wantsPct", cfg.wantsPct)
+            put("savingsPct", cfg.savingsPct)
+            put("needsCategories", JSONArray(cfg.needsCategories.toList()))
+            put("wantsCategories", JSONArray(cfg.wantsCategories.toList()))
+        }.toString()
+        writeEntityRaw("envelope_config", j)
+    }
+
+    // --- SETTINGS ---
     private fun ensureUnifiedPaletteMigration() {
         if (!prefs.getBoolean("v12_unified_gold_migrated", false)) {
             prefs.edit()
@@ -112,104 +321,60 @@ class FinanceStore(context: Context) {
                 .apply()
         }
     }
-    fun loadStyle():String {
+
+    fun loadCurrency(): String = prefs.getString("currency", "RUB") ?: "RUB"
+    fun saveCurrency(v: String) = prefs.edit().putString("currency", v).apply()
+    fun loadAutoConversion(): Boolean = prefs.getBoolean("auto_conversion", true)
+    fun saveAutoConversion(v: Boolean) = prefs.edit().putBoolean("auto_conversion", v).apply()
+    fun loadTheme(): String = prefs.getString("theme", "system") ?: "system"
+    fun saveTheme(v: String) = prefs.edit().putString("theme", v).apply()
+    fun loadStyle(): String {
         ensureUnifiedPaletteMigration()
-        return when(prefs.getString("style","obsidian") ?: "obsidian"){
-            "classic" -> "obsidian"
-            "ocean" -> "emerald"
-            "graphite" -> "platinum"
-            else -> prefs.getString("style","obsidian") ?: "obsidian"
+        return when (prefs.getString("style", "obsidian") ?: "obsidian") {
+            "classic" -> "obsidian"; "ocean" -> "emerald"; "graphite" -> "platinum"
+            else -> prefs.getString("style", "obsidian") ?: "obsidian"
         }
     }
-    fun saveStyle(v:String)=prefs.edit().putString("style",v).apply()
-    fun loadBackgroundStyle():String {
+    fun saveStyle(v: String) = prefs.edit().putString("style", v).apply()
+    fun loadBackgroundStyle(): String {
         ensureUnifiedPaletteMigration()
-        return prefs.getString("bg_style","gold_glow") ?: "gold_glow"
+        return prefs.getString("bg_style", "gold_glow") ?: "gold_glow"
     }
-    fun saveBackgroundStyle(v:String)=prefs.edit().putString("bg_style",v).apply()
-    fun loadHideBalances():Boolean=prefs.getBoolean("hide_balances",false)
-    fun saveHideBalances(v:Boolean)=prefs.edit().putBoolean("hide_balances",v).apply()
-    fun loadBiometricEnabled():Boolean=prefs.getBoolean("biometric_enabled",false)
-    fun saveBiometricEnabled(v:Boolean)=prefs.edit().putBoolean("biometric_enabled",v).apply()
-    fun loadRoundUpStep():Int=prefs.getInt("roundup_step",0)
-    fun saveRoundUpStep(v:Int)=prefs.edit().putInt("roundup_step",v).apply()
-    fun loadRoundUpGoalId():Long=prefs.getLong("roundup_goal_id",0L)
-    fun saveRoundUpGoalId(v:Long)=prefs.edit().putLong("roundup_goal_id",v).apply()
-    fun loadNotificationsEnabled():Boolean=prefs.getBoolean("notifications_enabled",true)
-    fun saveNotificationsEnabled(v:Boolean)=prefs.edit().putBoolean("notifications_enabled",v).apply()
+    fun saveBackgroundStyle(v: String) = prefs.edit().putString("bg_style", v).apply()
+    fun loadHideBalances(): Boolean = prefs.getBoolean("hide_balances", false)
+    fun saveHideBalances(v: Boolean) = prefs.edit().putBoolean("hide_balances", v).apply()
+    fun loadBiometricEnabled(): Boolean = prefs.getBoolean("biometric_enabled", false)
+    fun saveBiometricEnabled(v: Boolean) = prefs.edit().putBoolean("biometric_enabled", v).apply()
+    fun loadRoundUpStep(): Int = prefs.getInt("roundup_step", 0)
+    fun saveRoundUpStep(v: Int) = prefs.edit().putInt("roundup_step", v).apply()
+    fun loadRoundUpGoalId(): Long = prefs.getLong("roundup_goal_id", 0L)
+    fun saveRoundUpGoalId(v: Long) = prefs.edit().putLong("roundup_goal_id", v).apply()
+    fun loadNotificationsEnabled(): Boolean = prefs.getBoolean("notifications_enabled", true)
+    fun saveNotificationsEnabled(v: Boolean) = prefs.edit().putBoolean("notifications_enabled", v).apply()
 
-    fun loadSubscriptions(): List<Subscription> = loadList("subscriptions") { o ->
-        Subscription(
-            id = o.optLong("id", System.currentTimeMillis()),
-            name = o.optString("name"),
-            amount = o.optDouble("amount"),
-            currency = o.optString("currency", "RUB"),
-            category = o.optString("category", "Подписки"),
-            accountName = o.optString("accountName", ""),
-            period = o.optString("period", "Месяц"),
-            nextDate = o.optString("nextDate", ""),
-            active = o.optBoolean("active", true),
-            icon = o.optString("icon", "subscriptions"),
-            color = o.optString("color", "#7A68B8")
-        )
-    }
+    // v13 settings
+    fun loadShakeToHide(): Boolean = prefs.getBoolean("shake_to_hide", true)
+    fun saveShakeToHide(v: Boolean) = prefs.edit().putBoolean("shake_to_hide", v).apply()
+    fun loadScreenSecurity(): Boolean = prefs.getBoolean("screen_security", false)
+    fun saveScreenSecurity(v: Boolean) = prefs.edit().putBoolean("screen_security", v).apply()
+    fun loadPushAutoAdd(): Boolean = prefs.getBoolean("push_auto_add", false)
+    fun savePushAutoAdd(v: Boolean) = prefs.edit().putBoolean("push_auto_add", v).apply()
+    fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean("auto_backup_enabled", true)
+    fun saveAutoBackupEnabled(v: Boolean) = prefs.edit().putBoolean("auto_backup_enabled", v).apply()
+    fun loadLastAutoBackupTime(): Long = prefs.getLong("last_auto_backup_time", 0L)
+    fun saveLastAutoBackupTime(v: Long) = prefs.edit().putLong("last_auto_backup_time", v).apply()
 
-    fun saveSubscriptions(items: List<Subscription>) {
-        val a = JSONArray()
-        items.forEach { x ->
-            a.put(JSONObject().apply {
-                put("id", x.id); put("name", x.name); put("amount", x.amount)
-                put("currency", x.currency); put("category", x.category); put("accountName", x.accountName)
-                put("period", x.period); put("nextDate", x.nextDate); put("active", x.active)
-                put("icon", x.icon); put("color", x.color)
-            })
-        }
-        prefs.edit().putString("subscriptions", a.toString()).apply()
+    fun loadHomeBlocks(): List<String> = runCatching {
+        val raw = prefs.getString("home_blocks_v13", null) ?: return DEFAULT_HOME_BLOCKS
+        val a = JSONArray(raw)
+        buildList { for (i in 0 until a.length()) add(a.getString(i)) }.filter { it in DEFAULT_HOME_BLOCKS }.distinct().ifEmpty { DEFAULT_HOME_BLOCKS }
+    }.getOrDefault(DEFAULT_HOME_BLOCKS)
+
+    fun saveHomeBlocks(blocks: List<String>) {
+        val clean = blocks.filter { it in DEFAULT_HOME_BLOCKS }.distinct().ifEmpty { listOf("hero") }
+        prefs.edit().putString("home_blocks_v13", JSONArray(clean).toString()).apply()
     }
 
-    fun loadTemplates(): List<QuickTemplate> = loadList("quick_templates") { o ->
-        QuickTemplate(
-            id = o.optLong("id", System.currentTimeMillis()),
-            title = o.optString("title"),
-            amount = o.optDouble("amount"),
-            category = o.optString("category", "Продукты"),
-            accountName = o.optString("accountName", ""),
-            income = o.optBoolean("income", false),
-            currency = o.optString("currency", "RUB")
-        )
-    }
-
-    fun saveTemplates(items: List<QuickTemplate>) {
-        val a = JSONArray()
-        items.forEach { x ->
-            a.put(JSONObject().apply {
-                put("id", x.id); put("title", x.title); put("amount", x.amount)
-                put("category", x.category); put("accountName", x.accountName)
-                put("income", x.income); put("currency", x.currency)
-            })
-        }
-        prefs.edit().putString("quick_templates", a.toString()).apply()
-    }
-
-    fun loadCashbackRules(): List<CashbackRule> = loadList("cashback_rules") { o ->
-        CashbackRule(
-            id = o.optLong("id", System.currentTimeMillis()),
-            accountName = o.optString("accountName"),
-            category = o.optString("category"),
-            percent = o.optDouble("percent", 1.0)
-        )
-    }
-
-    fun saveCashbackRules(items: List<CashbackRule>) {
-        val a = JSONArray()
-        items.forEach { x ->
-            a.put(JSONObject().apply {
-                put("id", x.id); put("accountName", x.accountName)
-                put("category", x.category); put("percent", x.percent)
-            })
-        }
-        prefs.edit().putString("cashback_rules", a.toString()).apply()
-    }
     fun loadMenu(): List<String> = runCatching {
         val savedOrder = prefs.getString("menu_order", null)
         if (!savedOrder.isNullOrBlank()) {
@@ -221,35 +386,47 @@ class FinanceStore(context: Context) {
             if (old.isNullOrEmpty()) standardOrder else standardOrder.filter { it in old }
         }
     }.getOrDefault(listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр"))
+
     fun saveMenu(v: List<String>) {
         val clean = v.distinct()
-        prefs.edit()
-            .putString("menu_order", JSONArray(clean).toString())
-            .putStringSet("menu", clean.toSet())
-            .apply()
-    }
-    fun saveRates(rates:Map<String,Double>){val j=JSONObject();rates.forEach{(k,v)->j.put(k,v)};prefs.edit().putString("rates",j.toString()).putLong("rates_time",System.currentTimeMillis()).apply()}
-    fun loadRates(): Map<String, Double> =runCatching{val j=JSONObject(prefs.getString("rates","{}"));buildMap{j.keys().forEach{k->put(k,j.optDouble(k))}}}.getOrDefault(emptyMap())
-    fun loadRatesTime():Long=prefs.getLong("rates_time",0L)
-    fun loadBudgets(): List<Budget> = loadList("budgets") { o ->
-        Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"))
+        prefs.edit().putString("menu_order", JSONArray(clean).toString()).putStringSet("menu", clean.toSet()).apply()
     }
 
-    fun saveBudgets(items: List<Budget>) {
-        val a=JSONArray();items.forEach{x->a.put(JSONObject().apply{put("id",x.id);put("name",x.name);put("category",x.category);put("accountName",x.accountName);put("limit",x.limit);put("currency",x.currency);put("period",x.period)})};prefs.edit().putString("budgets",a.toString()).apply()
+    fun saveRates(rates: Map<String, Double>) {
+        val j = JSONObject(); rates.forEach { (k, v) -> j.put(k, v) }
+        prefs.edit().putString("rates", j.toString()).putLong("rates_time", System.currentTimeMillis()).apply()
+    }
+    fun loadRates(): Map<String, Double> = runCatching {
+        val j = JSONObject(prefs.getString("rates", "{}") ?: "{}")
+        buildMap { j.keys().forEach { k -> put(k, j.optDouble(k)) } }
+    }.getOrDefault(emptyMap())
+    fun loadRatesTime(): Long = prefs.getLong("rates_time", 0L)
+
+    fun resetAllData() {
+        db.clearAll()
+        prefs.edit().clear().commit()
     }
 
-    fun resetAllData() { prefs.edit().clear().commit() }
-
+    // --- REAL PIN & GUEST DECOY PIN ---
     fun loadPin(): String = prefs.getString("app_pin", "") ?: ""
     fun hasPin(): Boolean = loadPin().isNotBlank()
+    fun hasGuestPin(): Boolean = (prefs.getString("guest_pin", "") ?: "").isNotBlank()
 
-    fun verifyPin(candidate: String): Boolean {
-        val stored = loadPin()
-        if (stored.isBlank()) return true
-        if (!stored.startsWith("pbkdf2" + '$')) {
+    fun verifyPin(candidate: String): Boolean = verifyHashed("app_pin", candidate)
+    fun verifyGuestPin(candidate: String): Boolean {
+        if (!hasGuestPin()) return false
+        return verifyHashed("guest_pin", candidate)
+    }
+
+    fun savePin(v: String) = saveHashed("app_pin", v)
+    fun saveGuestPin(v: String) = saveHashed("guest_pin", v)
+
+    private fun verifyHashed(key: String, candidate: String): Boolean {
+        val stored = prefs.getString(key, "") ?: ""
+        if (stored.isBlank()) return key == "app_pin"
+        if (!stored.startsWith("pbkdf2$")) {
             val matches = MessageDigest.isEqual(stored.toByteArray(), candidate.toByteArray())
-            if (matches) savePin(candidate)
+            if (matches) saveHashed(key, candidate)
             return matches
         }
         val parts = stored.split('$')
@@ -259,12 +436,12 @@ class FinanceStore(context: Context) {
         return MessageDigest.isEqual(pinHash(candidate, salt, parts[1].toIntOrNull() ?: 120_000), expected)
     }
 
-    fun savePin(v: String) {
-        if (v.isBlank()) { prefs.edit().remove("app_pin").apply(); return }
+    private fun saveHashed(key: String, v: String) {
+        if (v.isBlank()) { prefs.edit().remove(key).apply(); return }
         val salt = ByteArray(16).also(SecureRandom()::nextBytes)
         val hash = pinHash(v, salt, 120_000).joinToString("") { "%02x".format(it) }
-        val encoded = listOf("pbkdf2", "120000", salt.joinToString("") { "%02x".format(it) }, hash).joinToString("$" )
-        prefs.edit().putString("app_pin", encoded).apply()
+        val encoded = listOf("pbkdf2", "120000", salt.joinToString("") { "%02x".format(it) }, hash).joinToString("$")
+        prefs.edit().putString(key, encoded).apply()
     }
 
     private fun pinHash(pin: String, salt: ByteArray, iterations: Int): ByteArray {
@@ -295,40 +472,54 @@ class FinanceStore(context: Context) {
     fun importBackupJson(json: String): Boolean {
         val before = prefs.all.toMap()
         val result = runCatching {
-        val root = JSONObject(json)
-        require(root.optString("format") == "VIP Finance backup")
-        val a = root.optJSONArray("accounts") ?: JSONArray()
-        saveAccounts(buildList { for (i in 0 until a.length()) { val o=a.getJSONObject(i); add(Account(o.optString("name"),o.optDouble("balance"),o.optBoolean("hidden"),o.optString("type","Счёт"),o.optString("currency","RUB"),o.optString("icon","account_balance"),o.optString("iconColor","#5B35F5"))) } })
-        val t = root.optJSONArray("transactions") ?: JSONArray()
-        saveTransactions(buildList { for (i in 0 until t.length()) { val o=t.getJSONObject(i); add(Transaction(o.optLong("id"),o.optString("title"),o.optDouble("amount"),o.optBoolean("income"),o.optString("accountName"),o.optString("category","Без категории"),o.optLong("timestamp",System.currentTimeMillis()),o.optString("currency","RUB"),o.optString("operationType",if(o.optBoolean("income"))"income" else "expense"),o.optString("toAccountName",""),o.optString("note",""),o.optString("repeat","Не повторять"),o.optString("tags",""),if(o.has("transferTargetAmount")&&!o.isNull("transferTargetAmount"))o.optDouble("transferTargetAmount") else null,if(o.has("recurringId")&&!o.isNull("recurringId"))o.optLong("recurringId") else null,o.optBoolean("balanceApplied",true))) } })
-        val c = root.optJSONArray("categories") ?: JSONArray()
-        saveCategories(buildList { for (i in 0 until c.length()) { val o=c.getJSONObject(i); add(Category(o.optLong("id"),o.optString("name"),o.optString("kind","expense"),o.optString("icon","category"),o.optString("color","#5B35F5"))) } })
-        val b = root.optJSONArray("budgets") ?: JSONArray()
-        saveBudgets(buildList { for (i in 0 until b.length()) { val o=b.getJSONObject(i); add(Budget(o.optLong("id"),o.optString("name"),o.optString("category"),o.optString("accountName"),o.optDouble("limit"),o.optString("currency","RUB"),o.optString("period","Месяц"))) } })
-        val d = root.optJSONArray("debts") ?: JSONArray()
-        saveDebts(buildList { for (i in 0 until d.length()) { val o=d.getJSONObject(i); add(Debt(o.optLong("id"),o.optString("person"),o.optDouble("amount"),o.optBoolean("mine"),o.optBoolean("interest"),o.optDouble("interestRate"),o.optString("dueDate"),o.optString("note"),o.optDouble("paid",0.0))) } })
-        val g = root.optJSONArray("goals") ?: JSONArray()
-        saveGoals(buildList { for (i in 0 until g.length()) { val o=g.getJSONObject(i); add(Goal(o.optLong("id"),o.optString("name"),o.optDouble("target"),o.optDouble("saved"),o.optString("currency","RUB"),o.optString("deadline"))) } })
-        val rr = root.optJSONArray("reminders") ?: JSONArray()
-        saveReminders(buildList { for (i in 0 until rr.length()) { val o=rr.getJSONObject(i); add(Reminder(o.optLong("id"),o.optString("title"),o.optDouble("amount"),o.optString("date"),o.optString("repeat","Один раз"),o.optBoolean("done"))) } })
-        val qt = root.optJSONArray("quickTemplates")
-        if (qt != null) {
-            saveTemplates(buildList { for (i in 0 until qt.length()) { val o=qt.getJSONObject(i); add(QuickTemplate(o.optLong("id"),o.optString("title"),o.optDouble("amount"),o.optString("category","Продукты"),o.optString("accountName",""),o.optBoolean("income",false),o.optString("currency","RUB"))) } })
-        }
-        val subs = root.optJSONArray("subscriptions")
-        if (subs != null) {
-            saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o=subs.getJSONObject(i); add(Subscription(o.optLong("id"),o.optString("name"),o.optDouble("amount"),o.optString("currency","RUB"),o.optString("category","Подписки"),o.optString("accountName",""),o.optString("period","Месяц"),o.optString("nextDate",""),o.optBoolean("active",true),o.optString("icon","subscriptions"),o.optString("color","#7A68B8"))) } })
-        }
-        val cb = root.optJSONArray("cashbackRules")
-        if (cb != null) {
-            saveCashbackRules(buildList { for (i in 0 until cb.length()) { val o=cb.getJSONObject(i); add(CashbackRule(o.optLong("id"),o.optString("accountName"),o.optString("category"),o.optDouble("percent",1.0))) } })
-        }
-        root.optJSONObject("settings")?.let { q ->
-            saveCurrency(q.optString("currency","RUB")); saveAutoConversion(q.optBoolean("autoConversion",true)); saveTheme(q.optString("theme","system")); saveStyle(q.optString("style","obsidian")); saveBackgroundStyle(q.optString("bgStyle","aurora")); saveHideBalances(q.optBoolean("hideBalances",false)); saveBiometricEnabled(q.optBoolean("biometricEnabled",false)); saveRoundUpStep(q.optInt("roundUpStep",0)); saveRoundUpGoalId(q.optLong("roundUpGoalId",0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled",true))
-            val menuArr=q.optJSONArray("menu"); if(menuArr!=null){ saveMenu(buildList { for(i in 0 until menuArr.length()) add(menuArr.getString(i)) }) }
-            val ratesObj=q.optJSONObject("rates"); if(ratesObj!=null){ val map=buildMap<String,Double>{ ratesObj.keys().forEach{ k->put(k,ratesObj.optDouble(k)) } }; saveRates(map) }; if(q.has("ratesTime")) prefs.edit().putLong("rates_time",q.optLong("ratesTime")).apply()
-        }
-        true
+            val root = JSONObject(json)
+            require(root.optString("format") == "VIP Finance backup")
+            val a = root.optJSONArray("accounts") ?: JSONArray()
+            saveAccounts(buildList { for (i in 0 until a.length()) { val o = a.getJSONObject(i); add(Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#D9B86C"))) } })
+            val t = root.optJSONArray("transactions") ?: JSONArray()
+            saveTransactions(buildList { for (i in 0 until t.length()) { val o = t.getJSONObject(i); add(Transaction(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optBoolean("income"), o.optString("accountName"), o.optString("category", "Без категории"), o.optLong("timestamp", System.currentTimeMillis()), o.optString("currency", "RUB"), o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"), o.optString("toAccountName", ""), o.optString("note", ""), o.optString("repeat", "Не повторять"), o.optString("tags", ""), if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null, if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null, o.optBoolean("balanceApplied", true), o.optString("receiptUri", ""))) } })
+            val c = root.optJSONArray("categories") ?: JSONArray()
+            saveCategories(buildList { for (i in 0 until c.length()) { val o = c.getJSONObject(i); add(Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#D9B86C"))) } })
+            val b = root.optJSONArray("budgets") ?: JSONArray()
+            saveBudgets(buildList { for (i in 0 until b.length()) { val o = b.getJSONObject(i); add(Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"))) } })
+            val d = root.optJSONArray("debts") ?: JSONArray()
+            saveDebts(buildList { for (i in 0 until d.length()) { val o = d.getJSONObject(i); add(Debt(o.optLong("id"), o.optString("person"), o.optDouble("amount"), o.optBoolean("mine"), o.optBoolean("interest"), o.optDouble("interestRate"), o.optString("dueDate"), o.optString("note"), o.optDouble("paid", 0.0))) } })
+            val g = root.optJSONArray("goals") ?: JSONArray()
+            saveGoals(buildList { for (i in 0 until g.length()) { val o = g.getJSONObject(i); add(Goal(o.optLong("id"), o.optString("name"), o.optDouble("target"), o.optDouble("saved"), o.optString("currency", "RUB"), o.optString("deadline"))) } })
+            val rr = root.optJSONArray("reminders") ?: JSONArray()
+            saveReminders(buildList { for (i in 0 until rr.length()) { val o = rr.getJSONObject(i); add(Reminder(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("date"), o.optString("repeat", "Один раз"), o.optBoolean("done"))) } })
+            root.optJSONArray("quickTemplates")?.let { qt ->
+                saveTemplates(buildList { for (i in 0 until qt.length()) { val o = qt.getJSONObject(i); add(QuickTemplate(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("category", "Продукты"), o.optString("accountName", ""), o.optBoolean("income", false), o.optString("currency", "RUB"))) } })
+            }
+            root.optJSONArray("subscriptions")?.let { subs ->
+                saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o = subs.getJSONObject(i); add(Subscription(o.optLong("id"), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"))) } })
+            }
+            root.optJSONArray("cashbackRules")?.let { cb ->
+                saveCashbackRules(buildList { for (i in 0 until cb.length()) { val o = cb.getJSONObject(i); add(CashbackRule(o.optLong("id"), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0))) } })
+            }
+            root.optJSONArray("autoCategoryRules")?.let { ar ->
+                saveAutoCategoryRules(buildList { for (i in 0 until ar.length()) { val o = ar.getJSONObject(i); add(AutoCategoryRule(o.optLong("id"), o.optString("keyword"), o.optString("category"), o.optBoolean("income", false))) } })
+            }
+            root.optJSONArray("shoppingItems")?.let { si ->
+                saveShoppingItems(buildList { for (i in 0 until si.length()) { val o = si.getJSONObject(i); add(ShoppingItem(o.optLong("id"), o.optString("name"), o.optDouble("estimatedPrice", 0.0), o.optBoolean("checked", false), o.optString("category", "Продукты"))) } })
+            }
+            root.optJSONArray("projects")?.let { pr ->
+                saveProjects(buildList { for (i in 0 until pr.length()) { val o = pr.getJSONObject(i); add(FinanceProject(o.optLong("id"), o.optString("name"), o.optDouble("budget", 0.0), o.optString("currency", "RUB"), o.optString("tag"), o.optBoolean("active", true), o.optLong("createdAt", System.currentTimeMillis()))) } })
+            }
+            root.optJSONObject("settings")?.let { q ->
+                saveCurrency(q.optString("currency", "RUB")); saveAutoConversion(q.optBoolean("autoConversion", true))
+                saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", "obsidian"))
+                saveBackgroundStyle(q.optString("bgStyle", "gold_glow")); saveHideBalances(q.optBoolean("hideBalances", false))
+                saveBiometricEnabled(q.optBoolean("biometricEnabled", false)); saveRoundUpStep(q.optInt("roundUpStep", 0))
+                saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))
+                saveShakeToHide(q.optBoolean("shakeToHide", true)); saveScreenSecurity(q.optBoolean("screenSecurity", false))
+                savePushAutoAdd(q.optBoolean("pushAutoAdd", false)); saveAutoBackupEnabled(q.optBoolean("autoBackupEnabled", true))
+                q.optJSONArray("menu")?.let { arr -> saveMenu(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
+                q.optJSONArray("homeBlocks")?.let { arr -> saveHomeBlocks(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
+                q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
+                if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
+            }
+            true
         }
         if (result.isFailure) restorePreferences(before)
         return result.getOrDefault(false)
@@ -337,56 +528,35 @@ class FinanceStore(context: Context) {
     fun exportBackupJson(): String {
         val root = JSONObject()
         root.put("format", "VIP Finance backup")
-        root.put("version", 1)
+        root.put("version", 2)
         fun arr(block: (JSONArray) -> Unit): JSONArray = JSONArray().also(block)
 
-        root.put("accounts", arr { a -> loadAccounts().forEach { x ->
-            a.put(JSONObject().apply { put("name",x.name);put("balance",x.balance);put("hidden",x.hidden);put("type",x.type);put("currency",x.currency);put("icon",x.icon);put("iconColor",x.iconColor) })
-        }})
-        root.put("transactions", arr { a -> loadTransactions().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("title",x.title);put("amount",x.amount);put("income",x.income);put("accountName",x.accountName);put("category",x.category);put("timestamp",x.timestamp);put("currency",x.currency);put("operationType",x.operationType);put("toAccountName",x.toAccountName);put("note",x.note);put("repeat",x.repeat);put("tags",x.tags);put("balanceApplied",x.balanceApplied);if(x.transferTargetAmount!=null)put("transferTargetAmount",x.transferTargetAmount);if(x.recurringId!=null)put("recurringId",x.recurringId) })
-        }})
-        root.put("categories", arr { a -> loadCategories().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("name",x.name);put("kind",x.kind);put("icon",x.icon);put("color",x.color) })
-        }})
-        root.put("budgets", arr { a -> loadBudgets().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("name",x.name);put("category",x.category);put("accountName",x.accountName);put("limit",x.limit);put("currency",x.currency);put("period",x.period) })
-        }})
-        root.put("debts", arr { a -> loadDebts().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("person",x.person);put("amount",x.amount);put("mine",x.mine);put("interest",x.interest);put("interestRate",x.interestRate);put("dueDate",x.dueDate);put("note",x.note);put("paid",x.paid) })
-        }})
-        root.put("goals", arr { a -> loadGoals().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("name",x.name);put("target",x.target);put("saved",x.saved);put("currency",x.currency);put("deadline",x.deadline) })
-        }})
-        root.put("reminders", arr { a -> loadReminders().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("title",x.title);put("amount",x.amount);put("date",x.date);put("repeat",x.repeat);put("done",x.done) })
-        }})
-        root.put("quickTemplates", arr { a -> loadTemplates().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("title",x.title);put("amount",x.amount);put("category",x.category);put("accountName",x.accountName);put("income",x.income);put("currency",x.currency) })
-        }})
-        root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("name",x.name);put("amount",x.amount);put("currency",x.currency);put("category",x.category);put("accountName",x.accountName);put("period",x.period);put("nextDate",x.nextDate);put("active",x.active);put("icon",x.icon);put("color",x.color) })
-        }})
-        root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x ->
-            a.put(JSONObject().apply { put("id",x.id);put("accountName",x.accountName);put("category",x.category);put("percent",x.percent) })
-        }})
+        root.put("accounts", arr { a -> loadAccounts().forEach { x -> a.put(JSONObject().apply { put("name", x.name); put("balance", x.balance); put("hidden", x.hidden); put("type", x.type); put("currency", x.currency); put("icon", x.icon); put("iconColor", x.iconColor) }) } })
+        root.put("transactions", arr { a -> loadTransactions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("income", x.income); put("accountName", x.accountName); put("category", x.category); put("timestamp", x.timestamp); put("currency", x.currency); put("operationType", x.operationType); put("toAccountName", x.toAccountName); put("note", x.note); put("repeat", x.repeat); put("tags", x.tags); put("balanceApplied", x.balanceApplied); if (x.transferTargetAmount != null) put("transferTargetAmount", x.transferTargetAmount); if (x.recurringId != null) put("recurringId", x.recurringId); if (x.receiptUri.isNotBlank()) put("receiptUri", x.receiptUri) }) } })
+        root.put("categories", arr { a -> loadCategories().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("kind", x.kind); put("icon", x.icon); put("color", x.color) }) } })
+        root.put("budgets", arr { a -> loadBudgets().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period) }) } })
+        root.put("debts", arr { a -> loadDebts().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("person", x.person); put("amount", x.amount); put("mine", x.mine); put("interest", x.interest); put("interestRate", x.interestRate); put("dueDate", x.dueDate); put("note", x.note); put("paid", x.paid) }) } })
+        root.put("goals", arr { a -> loadGoals().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("target", x.target); put("saved", x.saved); put("currency", x.currency); put("deadline", x.deadline) }) } })
+        root.put("reminders", arr { a -> loadReminders().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("date", x.date); put("repeat", x.repeat); put("done", x.done) }) } })
+        root.put("quickTemplates", arr { a -> loadTemplates().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("category", x.category); put("accountName", x.accountName); put("income", x.income); put("currency", x.currency) }) } })
+        root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) } })
+        root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) } })
+        root.put("autoCategoryRules", arr { a -> loadAutoCategoryRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("keyword", x.keyword); put("category", x.category); put("income", x.income) }) } })
+        root.put("shoppingItems", arr { a -> loadShoppingItems().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) } })
+        root.put("projects", arr { a -> loadProjects().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("budget", x.budget); put("currency", x.currency); put("tag", x.tag); put("active", x.active); put("createdAt", x.createdAt) }) } })
         root.put("settings", JSONObject().apply {
-            put("currency", loadCurrency())
-            put("autoConversion", loadAutoConversion())
-            put("theme", loadTheme())
-            put("style", loadStyle())
-            put("bgStyle", loadBackgroundStyle())
-            put("hideBalances", loadHideBalances())
-            put("biometricEnabled", loadBiometricEnabled())
-            put("roundUpStep", loadRoundUpStep())
-            put("roundUpGoalId", loadRoundUpGoalId())
-            put("notificationsEnabled", loadNotificationsEnabled())
+            put("currency", loadCurrency()); put("autoConversion", loadAutoConversion())
+            put("theme", loadTheme()); put("style", loadStyle()); put("bgStyle", loadBackgroundStyle())
+            put("hideBalances", loadHideBalances()); put("biometricEnabled", loadBiometricEnabled())
+            put("roundUpStep", loadRoundUpStep()); put("roundUpGoalId", loadRoundUpGoalId())
+            put("notificationsEnabled", loadNotificationsEnabled()); put("shakeToHide", loadShakeToHide())
+            put("screenSecurity", loadScreenSecurity()); put("pushAutoAdd", loadPushAutoAdd())
+            put("autoBackupEnabled", loadAutoBackupEnabled())
             put("menu", JSONArray(loadMenu().toList()))
-            put("rates", JSONObject().apply { loadRates().forEach { (k,v) -> put(k,v) } })
+            put("homeBlocks", JSONArray(loadHomeBlocks().toList()))
+            put("rates", JSONObject().apply { loadRates().forEach { (k, v) -> put(k, v) } })
             put("ratesTime", loadRatesTime())
         })
         return root.toString(2)
     }
-
-
 }
