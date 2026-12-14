@@ -1,0 +1,4 @@
+Trigger signed VIP Finance 13.0.0 release from migrated Sovereign source.
+Expected versionCode: 1300
+Expected versionName: 13.0.0
+Application ID: com.example.vipfinance
