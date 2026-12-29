@@ -49,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 private val voiceExamples = listOf(
+    "Получил зарплату 2000",
     "Потратил 2800 на бензин с карты Тинькофф",
     "Перевёл 5000 с Тинькофф на наличку",
     "Пришла зарплата 85 тысяч на Тинькофф",
@@ -238,7 +239,7 @@ internal fun VoiceStudioDialog(
 
     fun updateTranscriptAndParse(newText: String, allCandidates: List<String> = listOf(newText)) {
         val (bestText, parsed) = VoiceTransactionParser.chooseBestCandidate(allCandidates, accounts, categories)
-        transcript = bestText.ifBlank { newText }
+        transcript = bestText.ifBlank { VoiceTransactionParser.normalizeRecognizedAmounts(newText) }
         drafts = parsed
         statusText = when {
             parsed.size > 1 -> "Распознано операций: ${parsed.size}. Проверьте и сохраните."
@@ -334,8 +335,8 @@ internal fun VoiceStudioDialog(
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     if (partial.isNotBlank()) {
-                        transcript = partial
-                        drafts = VoiceTransactionParser.parseAll(partial, accounts, categories)
+                        transcript = VoiceTransactionParser.normalizeRecognizedAmounts(partial)
+                        drafts = VoiceTransactionParser.parseAll(transcript, accounts, categories)
                     }
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
@@ -526,7 +527,7 @@ internal fun VoiceStudioDialog(
                                                     )
                                                 }
                                                 Text(
-                                                    (if (isTransfer) "⇄ " else if (t.income) "+ " else "− ") + money(t.amount, t.currency),
+                                                    (if (isTransfer) "⇄ " else if (t.income) "+ " else "− ") + formatVoiceAmount(t.amount) + " " + sym(t.currency),
                                                     style = MaterialTheme.typography.titleLarge,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = accent
