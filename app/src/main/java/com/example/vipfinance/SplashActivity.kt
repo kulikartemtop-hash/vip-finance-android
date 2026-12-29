@@ -5,18 +5,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -27,11 +25,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -88,7 +88,6 @@ private val bronze = Color(0xFF81531F)
 private val obsidian = Color(0xFF11141D)
 private val taupe = Color(0xFFA69B8B)
 private val tau = (2 * PI).toFloat()
-private const val SPLASH_MS = 3400
 
 private fun smooth(t: Float, start: Float, end: Float): Float {
     val x = ((t - start) / (end - start)).coerceIn(0f, 1f)
@@ -123,9 +122,10 @@ private fun DrawScope.star(at: Offset, radius: Float, opacity: Float) {
 
 @Composable
 private fun LuxurySplashScreen(onFinished: () -> Unit) {
-    // One frame-clock timeline: all elements remain synchronised, including on slower devices
-    // and when Android's system animation-duration scale is set to zero.
-    val timeline = remember { Animatable(0f) }
+    // Animatable obeys Android's animator duration scale; zero made the old splash
+    // finish immediately. Use real monotonic frame time instead, after first content draw.
+    val timeline = remember { mutableFloatStateOf(0f) }
+    val firstDraw = remember { CompletableDeferred<Unit>() }
     val latestFinish by rememberUpdatedState(onFinished)
     val sparks = remember {
         List(49) { i ->
@@ -134,14 +134,26 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        timeline.animateTo(1f, tween(SPLASH_MS, easing = LinearEasing))
+    LaunchedEffect(firstDraw) {
+        firstDraw.await()
+        val start = withFrameNanos { it }
+        if (BuildConfig.DEBUG) android.util.Log.d("VIP_SPLASH", "timeline-start durationMs=$SPLASH_DURATION_MS")
+        var elapsedNanos = 0L
+        do {
+            elapsedNanos = withFrameNanos { frame -> (frame - start).coerceAtLeast(0L) }
+            timeline.floatValue = splashProgress(elapsedNanos)
+        } while (elapsedNanos < SPLASH_DURATION_MS * 1_000_000L)
+        if (BuildConfig.DEBUG) android.util.Log.d("VIP_SPLASH", "timeline-finish elapsedMs=${elapsedNanos / 1_000_000L}")
         latestFinish()
     }
 
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .background(Color(0xFF08090E))
+            .drawWithContent {
+                drawContent()
+                if (!firstDraw.isCompleted) firstDraw.complete(Unit)
+            }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onFinished)
     ) {
         val emblemSize = minOf(maxWidth * .79f, maxHeight * .40f, 290.dp)
@@ -151,8 +163,8 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
 
         Canvas(Modifier.fillMaxSize()) {
             val t = timeline.value
-            val reveal = smooth(t, 0f, .21f)
-            val exit = 1f - smooth(t, .92f, 1f)
+            val reveal = smooth(t, 0f, .085f)
+            val exit = 1f - smooth(t, .945f, 1f)
             val c = Offset(size.width / 2f, size.height * .40f)
             val r = max(size.width * .91f, size.height * .48f)
             drawRect(Brush.verticalGradient(listOf(Color(0xFF08090E), Color(0xFF151820), Color(0xFF0A0B11), Color(0xFF100D0A))))
@@ -163,15 +175,15 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
             )
             // Restrained, moving diagonal light curtains behind the jewel.
             for (i in 0..2) {
-                val x = size.width * (.12f + i * .36f + .07f * sin(t * tau + i))
+                val x = size.width * (.12f + i * .36f + .07f * sin(t * tau * 2f + i))
                 drawLine(Brush.linearGradient(listOf(Color.Transparent, champagne.copy(alpha = .045f * reveal * exit), Color.Transparent),
                     Offset(x, 0f), Offset(x + size.width * .3f, size.height)),
                     Offset(x, 0f), Offset(x + size.width * .3f, size.height), strokeWidth = size.width * .12f)
             }
             for ((i, p) in sparks.withIndex()) {
-                val y = (p.y - t * (.07f + p.depth * .16f) + 1f) % 1f
-                val x = (p.x + .021f * sin(t * tau + p.phase * tau)).coerceIn(0f, 1f)
-                val wave = .5f + .5f * sin(t * tau * 2.1f + p.phase * tau)
+                val y = (p.y - t * (.16f + p.depth * .48f) + 1f) % 1f
+                val x = (p.x + .021f * sin(t * tau * 3f + p.phase * tau)).coerceIn(0f, 1f)
+                val wave = .5f + .5f * sin(t * tau * 5.1f + p.phase * tau)
                 val a = (sin(y * PI).toFloat().coerceIn(0f, 1f) * reveal * exit * (.10f + .65f * wave) * p.depth).coerceIn(0f, 1f)
                 val point = Offset(size.width * x, size.height * y)
                 if (i % 5 == 0) star(point, (2.5f + p.depth * 3.8f).dp.toPx() * (.55f + wave * .45f), a)
@@ -182,7 +194,7 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
         Column(
             Modifier.align(Alignment.Center).padding(horizontal = 18.dp)
                 .graphicsLayer {
-                    val e = smooth(timeline.value, .92f, 1f)
+                    val e = smooth(timeline.value, .945f, 1f)
                     alpha = 1f - e
                     scaleX = 1f + .035f * e
                     scaleY = scaleX
@@ -204,14 +216,14 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
                 softWrap = false,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
-                    val a = smooth(timeline.value, .27f, .53f)
+                    val a = smooth(timeline.value, .07f, .18f)
                     alpha = a
                     translationY = (1f - a) * 12.dp.toPx()
                 }
             )
             Spacer(Modifier.height(12.dp))
             Canvas(Modifier.width(144.dp).height(10.dp)) {
-                val reveal = smooth(timeline.value, .40f, .67f)
+                val reveal = smooth(timeline.value, .14f, .26f)
                 val c = Offset(size.width / 2f, size.height / 2f)
                 val extent = size.width * .5f * reveal
                 if (extent > 0f) {
@@ -226,7 +238,7 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
                 fontSize = if (narrow) 8.sp else 9.sp,
                 letterSpacing = 2.2.sp, color = champagne, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .42f, .70f) }
+                modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .16f, .29f) }
             )
         }
 
@@ -237,9 +249,9 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
         ) {
             Canvas(Modifier.fillMaxWidth().height(10.dp)) {
                 val t = timeline.value
-                val a = smooth(t, 0f, .12f) * (1f - smooth(t, .92f, 1f))
+                val a = smooth(t, 0f, .045f) * (1f - smooth(t, .945f, 1f))
                 val y = size.height * .5f
-                val endX = (size.width * (t / .91f).coerceIn(0f, 1f))
+                val endX = (size.width * (t / .945f).coerceIn(0f, 1f))
                 drawLine(champagne.copy(alpha = .16f * a), Offset(0f, y), Offset(size.width, y), 1.3.dp.toPx(), StrokeCap.Round)
                 if (endX > 1f) {
                     drawLine(Brush.horizontalGradient(listOf(bronze.copy(alpha = a), champagne.copy(alpha = a), paleGold.copy(alpha = a)), endX = endX),
@@ -248,7 +260,7 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
                 }
             }
             Text("Нажмите, чтобы пропустить", color = taupe, fontSize = 11.sp,
-                modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .15f, .35f) * (1f - smooth(timeline.value, .92f, 1f)) })
+                modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .025f, .08f) * (1f - smooth(timeline.value, .945f, 1f)) })
         }
     }
 }
@@ -260,11 +272,11 @@ private fun stateRadius(reveal: Float, height: Float) = reveal * height * .38f
 private fun DrawScope.drawLuxuryJewel(t: Float) {
     val c = center
     val u = size.minDimension * .5f
-    val appear = smooth(t, .025f, .24f)
-    val orbitReveal = smooth(t, 0f, .25f)
-    val orbitPhase = t * tau * 1.08f
+    val appear = smooth(t, 0f, .085f)
+    val orbitReveal = smooth(t, 0f, .12f)
+    val orbitPhase = t * tau * 3.25f
     val radius = u * .89f
-    val flare = smooth(t, .16f, .30f) * (1f - smooth(t, .31f, .50f))
+    val flare = smooth(t, .055f, .10f) * (1f - smooth(t, .11f, .19f))
 
     // The orbital trails are elliptical, inclined and counter-rotating, not a flat spinner.
     drawCircle(brush = Brush.radialGradient(listOf(champagne.copy(alpha = .16f * appear), Color.Transparent), c, u),
@@ -293,13 +305,13 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
     trail(-orbitPhase * .77f + 1.8f, .53f, .72f, radius * .97f, false)
     drawCircle(champagne.copy(alpha = .075f * orbitReveal), radius = u * .97f, center = c, style = Stroke(.7.dp.toPx()))
     if (flare > 0f) {
-        drawCircle(champagne.copy(alpha = flare * .35f), radius = u * (.55f + smooth(t, .16f, .50f) * .45f), center = c, style = Stroke(1.1.dp.toPx()))
+        drawCircle(champagne.copy(alpha = flare * .35f), radius = u * (.55f + smooth(t, .055f, .19f) * .45f), center = c, style = Stroke(1.1.dp.toPx()))
     }
 
     // A slow, graceful 3D turn settles to face-on, with no hard resets or clipping.
-    val settle = smooth(t, .02f, .30f)
-    val yaw = (-1.05f * (1f - settle)) + .29f * sin(t * tau * 1.23f) * (1f - smooth(t, .76f, .94f))
-    val pitch = .23f * (1f - settle) - .11f + .12f * sin(t * tau)
+    val settle = smooth(t, 0f, .16f)
+    val yaw = (-1.05f * (1f - settle)) + .29f * sin(t * tau * 3.1f) * (1f - smooth(t, .88f, .97f))
+    val pitch = .23f * (1f - settle) - .11f + .12f * sin(t * tau * 3.2f)
     val scale = u * (.77f + .23f * appear)
     val hover = -u * .029f * sin(t * tau)
     fun rotated(p: P3): P3 {
@@ -328,8 +340,8 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
     for (i in 0..3) {
         val j = (i + 1) % 4
         val edge = poly(listOf(front[i], front[j], inset[j], inset[i]))
-        val a = .5f + .5f * sin(t * tau * 1.5f + i * 1.57f)
-        drawPath(edge, Brush.linearGradient(listOf(bronze.copy(alpha = appear), (if (a > .45f) paleGold else champagne).copy(alpha = appear), bronze.copy(alpha = appear)), project(front[i]), project(inset[j])))
+        val a = .5f + .5f * sin(t * tau * 4.0f + i * 1.57f)
+        drawPath(edge, Brush.linearGradient(listOf(bronze.copy(alpha = appear), lerp(champagne, paleGold, a).copy(alpha = appear), bronze.copy(alpha = appear)), project(front[i]), project(inset[j])))
     }
     val face = poly(inset)
     drawPath(face, Brush.linearGradient(listOf(Color(0xFF444552).copy(alpha = appear), obsidian.copy(alpha = appear), Color(0xFF07090E).copy(alpha = appear)), project(inset[0]), project(inset[2])))
@@ -349,12 +361,13 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
     for (shape in listOf(v, crown)) {
         drawPath(poly(shape.map { P3(it.x + .015f,it.y + .018f,it.z - .012f) }), Color(0xFF65451B).copy(alpha = appear))
         val p = poly(shape)
-        val shift = u * (.7f * sin(t * tau * 1.35f))
+        val shift = u * (.7f * sin(t * tau * 3.7f))
         drawPath(p, Brush.linearGradient(listOf(bronze.copy(alpha = appear), champagne.copy(alpha = appear), paleGold.copy(alpha = appear), Color(0xFFAF792E).copy(alpha = appear)),
             c + Offset(-u * .55f + shift, -u * .45f), c + Offset(u * .45f + shift, u * .40f)))
         drawPath(p, paleGold.copy(alpha = .65f * appear), style = Stroke(.65.dp.toPx()))
     }
-    val sweep = smooth(t, .32f, .70f)
+    val sweepCycle = (t * 3.7f + .05f) % 1f
+    val sweep = smooth(sweepCycle, .12f, .70f)
     if (sweep > 0f && sweep < 1f) {
         clipPath(face) {
             val sx = c.x + u * (-1.15f + sweep * 2.30f)
@@ -364,9 +377,9 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
         }
     }
     // Crisp four-point highlights anchored to the rotating physical corners.
-    star(project(front[0]), u * .105f, appear * (.55f + .45f * sin(t * tau * 2f)))
-    star(project(front[1]), u * .072f, appear * (.48f + .48f * cos(t * tau * 2.4f)))
-    star(project(crown[0]), u * .074f, appear * smooth(t, .30f, .51f) * (1f - smooth(t, .62f, .83f)))
+    star(project(front[0]), u * .105f, appear * (.55f + .45f * sin(t * tau * 5f)))
+    star(project(front[1]), u * .072f, appear * (.48f + .48f * cos(t * tau * 6f)))
+    star(project(crown[0]), u * .074f, appear * (.3f + .7f * sin(t * tau * 4.4f).let { it * it }))
 
     trail(orbitPhase, -.42f, .60f, radius, true)
     trail(-orbitPhase * .77f + 1.8f, .53f, .72f, radius * .97f, true)
