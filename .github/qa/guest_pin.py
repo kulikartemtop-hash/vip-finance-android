@@ -1,12 +1,16 @@
 """Reproduce the guest PIN storage isolation issue with fictitious test data."""
 from functional import *
 
-def scroll_until(label,limit=15):
+def scroll_until(label,limit=15,exact=False):
     for _ in range(limit):
         _,nodes=dump()
         found=match(nodes,label)
+        if exact: found=[n for n in found if label in (n.get("text"),n.get("content-desc"))]
         if found: return found[0]
-        adb("shell","input","swipe",540,1900,540,650,550)
+        if not any(n.get("package")==PKG for n in nodes):
+            snap("guest_settings_left_app")
+            raise RuntimeError("Not inside app while scrolling settings")
+        adb("shell","input","swipe",540,1400,540,680,550)
         time.sleep(.5)
     raise RuntimeError(f"Unable to reach settings item {label}")
 
@@ -24,12 +28,13 @@ def setting_field(label, value):
 def configure():
     click("Настройки")
     seek("Настройки")
+    snap("guest_settings_open")
     setting_field("PIN-код (4–6 цифр)","1357")
-    click("Сохранить PIN",scroll=True)
+    scroll_until("Сохранить PIN"); click("Сохранить PIN")
     seek("PIN-код обновлён")
     setting_field("Гостевой PIN (4–6 цифр)","2468")
     # Settings form contains a separate save control for the guest PIN.
-    click("Сохранить",bottom=True,scroll=True)
+    tap(scroll_until("Сохранить",exact=True))
     seek("Гостевой PIN обновлён")
     snap("guest_01_both_pins_set")
     click("Закрыть")
