@@ -16,9 +16,23 @@ data class VoiceParsedDraft(
 object VoiceTransactionParser {
 
     private val splitConnectors = Regex(
-        """\s*(?:,|;|\bи\s+ещ[её]\b|\bа\s+также\b|\bа\s+ещ[её]\b|\bплюс\b|\bпотом\b|\bзатем\b)\s*""",
+        """\s*(?:(?<!\d),|,(?!\d)|;|\bи\s+ещ[её]\b|\bа\s+также\b|\bа\s+ещ[её]\b|\bплюс\b|\bпотом\b|\bзатем\b)\s*""",
         RegexOption.IGNORE_CASE
     )
+
+    // Russian speech recognition may insert a period, comma, or non-breaking
+    // space as a thousands separator. Match groups of exactly three digits,
+    // never the 1–2 decimal digits used for real kopecks.
+    private val groupedAmount = Regex(
+        """(?<![\d.,])([1-9]\d{0,2}(?:[ .,\u00A0\u202F]\d{3})+)([.,]\d{1,2})?(?!\d|[.,]\d)"""
+    )
+    private val plainAmount = Regex("""(?<![\d.,])\d+(?:[.,]\d{1,2})?(?!\d|[.,]\d)""")
+
+    fun normalizeRecognizedAmounts(text: String): String = groupedAmount.replace(text) { match ->
+        val whole = match.groupValues[1].filter { it.isDigit() }
+        val fractional = match.groupValues[2].replace('.', ',')
+        whole + fractional
+    }
 
     private val transferKeywords = listOf(
         "перевел", "перевела", "перевести", "перевод", "перекинул", "перекинула",
@@ -143,12 +157,12 @@ object VoiceTransactionParser {
         now: Long = System.currentTimeMillis()
     ): Pair<String, List<VoiceParsedDraft>> {
         if (candidates.isEmpty()) return "" to emptyList()
-        var bestText = candidates.first().trim()
+        var bestText = normalizeRecognizedAmounts(candidates.first().trim())
         var bestDrafts = parseAll(bestText, accounts, categories, now)
         var bestScore = scoreHypothesis(bestText, bestDrafts)
 
         candidates.drop(1).forEach { raw ->
-            val trimmed = raw.trim()
+            val trimmed = normalizeRecognizedAmounts(raw.trim())
             if (trimmed.isBlank()) return@forEach
             val drafts = parseAll(trimmed, accounts, categories, now)
             val score = scoreHypothesis(trimmed, drafts)
@@ -174,7 +188,7 @@ object VoiceTransactionParser {
         categories: List<Category>,
         now: Long = System.currentTimeMillis()
     ): List<VoiceParsedDraft> {
-        val cleaned = text.trim()
+        val cleaned = normalizeRecognizedAmounts(text.trim())
         if (cleaned.isBlank()) return emptyList()
 
         // Try splitting into multiple chained operations ONLY if each clause yields a valid amount
@@ -195,13 +209,13 @@ object VoiceTransactionParser {
         now: Long = System.currentTimeMillis()
     ): VoiceParsedDraft? {
         if (rawText.isBlank()) return null
-        val normalized = rawText.lowercase(Locale.getDefault())
+        val normalized = normalizeRecognizedAmounts(rawText).lowercase(Locale.getDefault())
             .replace('ё', 'е')
             .replace(Regex("""\s+"""), " ")
             .trim()
 
         val amount = extractSmartAmount(normalized) ?: return null
-        if (amount <= 0.0) return null
+        if (!amount.isFinite() || amount <= 0.0) return null
 
         val (timestamp, dateLabel) = extractDate(normalized, now)
         val currencyOverride = extractCurrency(normalized)
@@ -528,31 +542,27 @@ object VoiceTransactionParser {
         }
 
         // 2. Digit with explicit multiplier suffix: "90к", "2.5к", "3,5 тыщи", "15 тысяч", "2 800"
-        val scaledDigit = Regex("""(?<!\d)(\d+(?:[.,]\d{1,2})?)\s*(к|k|тыс\.?|тысяч\w*|тыщ\w*|млн|миллион\w*|лям\w*)(?=\s|$|[^а-яa-z])""")
+        val scaledDigit = Regex("""(?<![\d.,])(\d+(?:[.,]\d{1,2})?)\s*(к|k|тыс\.?|тысяч[а-я]*|тыщ[а-я]*|млн|миллион[а-я]*|лям[а-я]*)(?=\s|$|[^а-яa-z])""")
         scaledDigit.find(text)?.let { m ->
             val base = m.groupValues[1].replace(',', '.').toDoubleOrNull()
             val unit = m.groupValues[2]
-            if (base != null && base > 0.0) {
+            if (base != null && base.isFinite() && base > 0.0) {
                 val mult = if (unit.startsWith("м") || unit.startsWith("л")) 1_000_000.0 else 1000.0
-                return base * mult
+                return (base * mult).takeIf { it.isFinite() }
             }
         }
 
-        // 3. Grouped or plain numbers ("2 800", "2800.50", "1500,5")
-        val numeric = Regex("""(?<!\d)\d{1,3}(?:[ ]\d{3})+(?:[.,]\d{1,2})?(?!\d)|(?<!\d)\d+(?:[.,]\d{1,2})?(?!\d)""")
-            .findAll(text).map { it.value }.toList()
-        if (numeric.isNotEmpty()) {
-            // Handle "27 рублей 50 копеек"
-            val rubKop = Regex("""(\d+)\s*рубл\w*\s*(\d{1,2})\s*копе\w*""").find(text)
-            if (rubKop != null) {
-                val r = rubKop.groupValues[1].toDoubleOrNull() ?: 0.0
-                val k = rubKop.groupValues[2].toDoubleOrNull() ?: 0.0
-                return r + k / 100.0
-            }
-            val token = numeric.first()
-            val compact = token.replace(" ", "")
-            val parsed = compact.replace(',', '.').toDoubleOrNull()
-            if (parsed != null && parsed > 0.0) return parsed
+        // 3. Thousands separators were normalised before splitting clauses.
+        // A period/comma followed by 1–2 digits is still a true decimal amount.
+        val rubKop = Regex("""(?<![\d.,])(\d+)\s*(?:руб(?:лей|ля|ль)?\.?|₽)\s*(\d{1,2})\s*коп(?:еек|ейка|ейки|ейку|\.?)\b""").find(text)
+        if (rubKop != null) {
+            val r = rubKop.groupValues[1].toDoubleOrNull() ?: return null
+            val k = rubKop.groupValues[2].toDoubleOrNull() ?: return null
+            return (r + k / 100.0).takeIf { it.isFinite() && it > 0.0 }
+        }
+        plainAmount.find(text)?.let { match ->
+            val parsed = match.value.replace(',', '.').toDoubleOrNull()
+            if (parsed != null && parsed.isFinite() && parsed > 0.0) return parsed
         }
 
         // 4. Full spoken Russian words ("две тысячи восемьсот пятьдесят")
@@ -623,4 +633,10 @@ object VoiceTransactionParser {
 
 fun parseVoiceTransaction(text: String, accounts: List<Account>, categories: List<Category>, timestamp: Long): Transaction? {
     return VoiceTransactionParser.parseSingle(text, accounts, categories, timestamp)?.transaction
+}
+
+/** A voice draft shows whole rubles without inserted grouping or zero kopecks. */
+internal fun formatVoiceAmount(amount: Double): String {
+    val pattern = if (amount % 1.0 == 0.0) "%.0f" else "%.2f"
+    return String.format(Locale.ROOT, pattern, amount).replace('.', ',')
 }
