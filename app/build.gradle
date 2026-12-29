@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1600
-        versionName "16.0.0" // Signature Themes Edition
+        versionCode 1601
+        versionName "16.0.1" // Currency glyph compatibility
     }
     buildTypes {
         release {

@@ -122,8 +122,8 @@ internal fun PremiumHomeHero(
                             Icon(if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Скрыть или показать баланс", tint = f.highlight)
                         }
                     }
-                    Text(masked(balance), color = f.text, fontSize = 34.sp, lineHeight = 40.sp,
-                        fontFamily = if (f.key == VipStyles.CARBON) FontFamily.SansSerif else FontFamily.Serif,
+                    Text(heroBalanceText(balance, currency, hidden, serifDigits = f.key != VipStyles.CARBON), color = f.text, fontSize = 34.sp, lineHeight = 40.sp,
+                        fontFamily = FontFamily.Default,
                         fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(when (f.key) { VipStyles.SAPPHIRE -> "ROYAL SAPPHIRE"; VipStyles.CARBON -> "TITANIUM CARBON"; else -> "GRAPHITE GOLD" }, color = f.highlight, fontSize = 10.sp, letterSpacing = 1.9.sp, fontWeight = FontWeight.SemiBold)
                 }
