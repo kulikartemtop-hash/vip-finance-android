@@ -146,7 +146,8 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
     ) {
         val emblemSize = minOf(maxWidth * .79f, maxHeight * .40f, 290.dp)
         val compact = maxHeight < 560.dp
-        val typeSize = if (maxWidth < 350.dp) 27.sp else 32.sp
+        val narrow = maxWidth < 350.dp
+        val typeSize = if (narrow) 27.sp else 32.sp
 
         Canvas(Modifier.fillMaxSize()) {
             val t = timeline.value
@@ -198,7 +199,7 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
                 color = paleGold,
                 fontSize = typeSize,
                 fontWeight = FontWeight.Light,
-                letterSpacing = if (maxWidth < 350.dp) 2.0.sp else 3.3.sp,
+                letterSpacing = if (narrow) 2.0.sp else 3.3.sp,
                 maxLines = 1,
                 softWrap = false,
                 textAlign = TextAlign.Center,
@@ -222,7 +223,7 @@ private fun LuxurySplashScreen(onFinished: () -> Unit) {
             Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
             Text(
                 "OBSIDIAN PRIVATE WEALTH",
-                fontSize = if (maxWidth < 350.dp) 8.sp else 9.sp,
+                fontSize = if (narrow) 8.sp else 9.sp,
                 letterSpacing = 2.2.sp, color = champagne, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .42f, .70f) }
