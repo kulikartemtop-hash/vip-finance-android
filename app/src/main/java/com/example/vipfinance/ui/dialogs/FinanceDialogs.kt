@@ -97,6 +97,7 @@ private fun VipColorGrid(selectedHex: String, onSelect: (String) -> Unit) {
 @Composable
 internal fun AccountDialog(
     existing: Account? = null,
+    otherNames: List<String>,
     close: () -> Unit,
     save: (Account) -> Unit
 ) {
@@ -107,6 +108,7 @@ internal fun AccountDialog(
     var icon by remember(existing?.icon) { mutableStateOf(existing?.icon ?: if (t == "Карта") "credit_card" else "account_balance") }
     var iconColor by remember(existing?.iconColor) { mutableStateOf(existing?.iconColor ?: colorChoices.first()) }
     val balance = b.replace(',', '.').toDoubleOrNull()
+    val duplicateName = isDuplicateAccountName(n, otherNames)
     val cardAccent = softLuxuryColor(iconColor)
 
     VipModalDialog(
@@ -120,7 +122,7 @@ internal fun AccountDialog(
             ObsidianGoldButton(
                 text = "Сохранить",
                 icon = Icons.Rounded.Check,
-                enabled = n.isNotBlank() && balance != null,
+                enabled = n.isNotBlank() && !duplicateName && balance != null && balance.isFinite(),
                 modifier = Modifier.weight(1.4f),
                 onClick = { save(Account(n.trim(), balance ?: 0.0, existing?.hidden ?: false, t, c, icon, iconColor)) }
             )
@@ -149,6 +151,7 @@ internal fun AccountDialog(
 
         DialogGroup("Основные данные") {
             DialogField("Название", "Например: Тинькофф, Наличные", n, { n = it })
+            if (duplicateName) Text("Счёт с таким названием уже существует", color = ObsidianTokens.Coral, style = MaterialTheme.typography.labelSmall)
             DialogField(if (existing == null) "Начальный баланс ($c)" else "Текущий баланс ($c)", "", b, { b = it })
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf("Счёт", "Карта", "Наличные", "Накопления")) { itemType ->
@@ -555,3 +558,4 @@ internal fun ReminderDialog(close: () -> Unit, save: (Reminder) -> Unit) {
         }
     }
 }
+

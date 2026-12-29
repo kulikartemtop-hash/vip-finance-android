@@ -24,6 +24,7 @@ import com.example.vipfinance.ui.components.*
 
 @Composable
 internal fun AutomationScreen(
+    guestMode: Boolean = false,
     pendingPushes: List<PendingPushTx>,
     autoRules: List<AutoCategoryRule>,
     categories: List<Category>,
@@ -36,11 +37,11 @@ internal fun AutomationScreen(
     onDeleteRule: (AutoCategoryRule) -> Unit
 ) {
     val context = LocalContext.current
-    var listenerActive by remember { mutableStateOf(BankNotificationListener.isEnabled(context)) }
+    var listenerActive by remember { mutableStateOf(!guestMode && BankNotificationListener.isEnabled(context)) }
     var showAddRule by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        listenerActive = BankNotificationListener.isEnabled(context)
+        listenerActive = !guestMode && BankNotificationListener.isEnabled(context)
         onRefreshPushes()
     }
 
@@ -49,8 +50,8 @@ internal fun AutomationScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 128.dp)
     ) {
-        // 1. Bank Push Interceptor Card
-        item {
+        // 1. Bank Push Interceptor Card (not available in a disposable guest session).
+        if (!guestMode) item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
@@ -237,3 +238,4 @@ internal fun AutomationScreen(
         }
     }
 }
+

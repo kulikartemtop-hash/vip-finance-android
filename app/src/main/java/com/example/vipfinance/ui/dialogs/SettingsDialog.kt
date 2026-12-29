@@ -45,6 +45,7 @@ import java.util.Locale
 
 @Composable
 internal fun SettingsDialog(
+    guestMode: Boolean = false,
     c: String,
     auto: Boolean,
     theme: String,
@@ -84,21 +85,23 @@ internal fun SettingsDialog(
     var guestPinSaved by remember { mutableStateOf(false) }
     var showEncryptExportDialog by remember { mutableStateOf(false) }
     var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
-    var backupSnapshots by remember { mutableStateOf(com.example.vipfinance.AutoBackupManager.listSnapshots(context)) }
+    var backupSnapshots by remember { mutableStateOf(if (guestMode) emptyList() else com.example.vipfinance.AutoBackupManager.listSnapshots(context)) }
     var backupNotice by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     var pinText by remember { mutableStateOf(currentPin) }
     var pinVisible by remember { mutableStateOf(false) }
     var pinSavedNotice by remember { mutableStateOf(false) }
     var smsImportEnabled by remember {
-        mutableStateOf(context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).getBoolean("sms_import_enabled", false))
+        mutableStateOf(!guestMode && context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).getBoolean("sms_import_enabled", false))
     }
     val notifPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        onToggleNotifications(granted)
+        if (!guestMode) onToggleNotifications(granted)
     }
     val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        smsImportEnabled = granted
-        context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", granted).apply()
+        if (!guestMode) {
+            smsImportEnabled = granted
+            context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", granted).apply()
+        }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { uri0 ->
@@ -338,6 +341,7 @@ internal fun SettingsDialog(
                         )
                     }
 
+                    if (!guestMode) {
                     item {
                         SettingsToggleRow(
                             icon = Icons.Rounded.Sms,
@@ -500,6 +504,8 @@ internal fun SettingsDialog(
                         }
                     }
 
+                    }
+
                     // 6. MENU ORDER
                     item {
                         SettingsSection("Разделы меню", if (menuExpanded) "Настройте видимость и порядок" else "Управляйте списком разделов") {
@@ -585,7 +591,7 @@ internal fun SettingsDialog(
                     }
 
                     // 7. DANGER ZONE
-                    item {
+                    if (!guestMode) item {
                         SettingsSection("Опасная зона", "Полный сброс всех записей и настроек") {
                             ObsidianGlassButton(
                                 text = "Сбросить все данные",
@@ -817,3 +823,4 @@ private fun SettingsToggleRow(
         }
     }
 }
+

@@ -39,6 +39,7 @@ import java.util.Locale
 internal fun TransactionDialog(
     accounts: List<Account>,
     categories: List<Category>,
+    rates: Map<String, Double>,
     defaultIncome: Boolean,
     source: Transaction?,
     close: () -> Unit,
@@ -82,6 +83,13 @@ internal fun TransactionDialog(
     val parsedDate = runCatching { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).apply { isLenient = false }.parse(dateText)?.time }.getOrNull()
     val parsed = parsedDate ?: System.currentTimeMillis()
     val other = accounts.filter { it.name != acc }
+    val sourceAccount = accounts.singleOrNull { it.name == acc }
+    val destination = other.singleOrNull { it.name == toAcc }
+    val transferValid = sourceAccount != null && destination != null &&
+        rateFactor(sourceAccount.currency, destination.currency, rates) != null
+    LaunchedEffect(acc, type, accounts) {
+        if (type == "transfer" && (toAcc == acc || other.none { it.name == toAcc })) toAcc = ""
+    }
     val availableCategories = categories.filter { it.kind == if (type == "income") "income" else "expense" }
 
     val badge = when (type) {
@@ -264,7 +272,12 @@ internal fun TransactionDialog(
                                         selected = acc == x.name,
                                         icon = vipIconVector(x.icon),
                                         accent = ObsidianTokens.Gold,
-                                        onClick = { acc = x.name }
+                                        onClick = {
+                                            if (acc != x.name) {
+                                                acc = x.name
+                                                if (type == "transfer") toAcc = ""
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -274,6 +287,11 @@ internal fun TransactionDialog(
                     if (type == "transfer") {
                         item {
                             DialogGroup("Куда перевести") {
+                                if (destination == null) {
+                                    Text("Выберите другой счёт для перевода", color = ObsidianTokens.Coral, style = MaterialTheme.typography.labelSmall)
+                                } else if (!transferValid) {
+                                    Text("Нет актуального курса для перевода между валютами", color = ObsidianTokens.Coral, style = MaterialTheme.typography.labelSmall)
+                                }
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(other) { x ->
                                         ObsidianChip(
@@ -364,7 +382,7 @@ internal fun TransactionDialog(
                     ObsidianGoldButton(
                         text = "Сохранить",
                         icon = Icons.Rounded.Check,
-                        enabled = n.isNotBlank() && v != null && v > 0 && acc.isNotBlank() && parsedDate != null && (type != "transfer" || toAcc.isNotBlank()),
+                        enabled = n.isNotBlank() && v != null && v.isFinite() && v > 0 && sourceAccount != null && parsedDate != null && (type != "transfer" || transferValid),
                         modifier = Modifier.weight(1.4f),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -489,3 +507,4 @@ internal fun CategoryPickerDialog(
         }
     }
 }
+
