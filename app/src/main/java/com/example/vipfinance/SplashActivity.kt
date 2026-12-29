@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -24,18 +23,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.max
 
 class SplashActivity : ComponentActivity() {
     companion object {
@@ -81,408 +81,293 @@ class SplashActivity : ComponentActivity() {
     }
 }
 
-private data class GoldParticle(
-    val xFraction: Float,
-    val startY: Float,
-    val speed: Float,
-    val radiusDp: Float,
-    val alpha: Float
-)
+
+private val champagne = Color(0xFFF5D997)
+private val paleGold = Color(0xFFFFF3C8)
+private val bronze = Color(0xFF81531F)
+private val obsidian = Color(0xFF11141D)
+private val taupe = Color(0xFFA69B8B)
+private val tau = (2 * PI).toFloat()
+private const val SPLASH_MS = 3400
+
+private fun smooth(t: Float, start: Float, end: Float): Float {
+    val x = ((t - start) / (end - start)).coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
+
+private data class Spark(val x: Float, val y: Float, val depth: Float, val phase: Float)
+private data class P3(val x: Float, val y: Float, val z: Float = 0f)
+
+private fun polygon(points: List<Offset>) = Path().apply {
+    moveTo(points.first().x, points.first().y)
+    points.drop(1).forEach { lineTo(it.x, it.y) }
+    close()
+}
+
+private fun DrawScope.star(at: Offset, radius: Float, opacity: Float) {
+    if (opacity < .02f || radius <= 0f) return
+    drawCircle(
+        brush = Brush.radialGradient(listOf(champagne.copy(alpha = opacity * .35f), Color.Transparent), at, radius * 2.2f),
+        radius = radius * 2.2f, center = at
+    )
+    val path = Path().apply {
+        moveTo(at.x, at.y - radius)
+        quadraticBezierTo(at.x + radius * .10f, at.y - radius * .12f, at.x + radius * .76f, at.y)
+        quadraticBezierTo(at.x + radius * .10f, at.y + radius * .12f, at.x, at.y + radius)
+        quadraticBezierTo(at.x - radius * .10f, at.y + radius * .12f, at.x - radius * .76f, at.y)
+        quadraticBezierTo(at.x - radius * .10f, at.y - radius * .12f, at.x, at.y - radius)
+        close()
+    }
+    drawPath(path, paleGold.copy(alpha = opacity))
+}
 
 @Composable
 private fun LuxurySplashScreen(onFinished: () -> Unit) {
-    val goldLight = Color(0xFFF5E0A8)
-    val gold = Color(0xFFD9B86C)
-    val goldDeep = Color(0xFF9A7520)
-    val warmWhite = Color(0xFFF4EFE6)
-    val stone = Color(0xFF9C968B)
-
-    val particles = remember {
-        List(26) { i ->
-            val seed = (i * 37 + 13) % 100
-            GoldParticle(
-                xFraction = ((i * 29 + 7) % 94 + 3) / 100f,
-                startY = ((i * 41 + 19) % 100) / 100f,
-                speed = 0.25f + (seed % 40) / 100f,
-                radiusDp = 1.2f + (i % 3) * 0.9f,
-                alpha = 0.22f + (i % 5) * 0.11f
-            )
+    // One frame-clock timeline: all elements remain synchronised, including on slower devices
+    // and when Android's system animation-duration scale is set to zero.
+    val timeline = remember { Animatable(0f) }
+    val latestFinish by rememberUpdatedState(onFinished)
+    val sparks = remember {
+        List(49) { i ->
+            Spark(((i * 73 + 17) % 101) / 100f, ((i * 41 + 31) % 103) / 102f,
+                .28f + (i % 7) * .11f, ((i * 19) % 67) / 67f)
         }
     }
-
-    val ringProgress = remember { Animatable(0f) }
-    val innerRingProgress = remember { Animatable(0f) }
-    val emblemScale = remember { Animatable(0.45f) }
-    val emblemAlpha = remember { Animatable(0f) }
-    val ripple1 = remember { Animatable(0f) }
-    val ripple2 = remember { Animatable(0f) }
-    val lineWidth = remember { Animatable(0f) }
-    val subtitleAlpha = remember { Animatable(0f) }
-    val shimmerPos = remember { Animatable(-0.5f) }
-    val loaderProgress = remember { Animatable(0f) }
-    val exitAlpha = remember { Animatable(1f) }
-    val exitScale = remember { Animatable(1f) }
-
-    val brandLetters = remember { "VIP FINANCE".toList() }
-    val letterProgress = remember { brandLetters.map { Animatable(0f) } }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "splashInfinite")
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
-        label = "orbitAngle"
-    )
-    val reverseOrbit by infiniteTransition.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(7200, easing = LinearEasing)),
-        label = "reverseOrbit"
-    )
-    val particlePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing)),
-        label = "particlePhase"
-    )
-    val glowPulse by infiniteTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            tween(1300, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowPulse"
-    )
 
     LaunchedEffect(Unit) {
-        // Wait for Android system launch window fade so user sees 100% of the choreography
-        delay(260L)
-
-        // Stage 1: Loader starts smoothly across the full 3.0s choreography
-        launch { loaderProgress.animateTo(1f, tween(2750, easing = FastOutSlowInEasing)) }
-
-        // Stage 2: Emblem springs in + concentric golden ripples radiate outward
-        launch { emblemAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
-        launch {
-            emblemScale.animateTo(
-                1f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
-            )
-        }
-        launch { ringProgress.animateTo(1f, tween(980, easing = FastOutSlowInEasing)) }
-        launch {
-            delay(140L)
-            innerRingProgress.animateTo(1f, tween(880, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(180L)
-            ripple1.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(420L)
-            ripple2.animateTo(1f, tween(1150, easing = FastOutSlowInEasing))
-        }
-
-        // Stage 3: Staggered letter-by-letter reveal of VIP FINANCE
-        delay(420L)
-        letterProgress.forEachIndexed { idx, anim ->
-            launch {
-                delay(idx * 45L)
-                anim.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
-            }
-        }
-
-        // Stage 4: Golden hairline & subtitle reveal
-        delay(480L)
-        launch { lineWidth.animateTo(1f, tween(560, easing = FastOutSlowInEasing)) }
-        launch { subtitleAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
-
-        // Stage 5: Specular metallic shimmer sweep across the diamond emblem
-        delay(220L)
-        shimmerPos.animateTo(1.6f, tween(760, easing = FastOutSlowInEasing))
-
-        // Hold cleanly so user can admire the finished state
-        delay(560L)
-
-        // Silky zoom-fade exit
-        launch { exitScale.animateTo(1.06f, tween(320, easing = FastOutSlowInEasing)) }
-        exitAlpha.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
-        onFinished()
+        timeline.animateTo(1f, tween(SPLASH_MS, easing = LinearEasing))
+        latestFinish()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF07070C), Color(0xFF100F18), Color(0xFF17130E))
-                )
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onFinished
-            )
-            .graphicsLayer {
-                alpha = exitAlpha.value
-                scaleX = exitScale.value
-                scaleY = exitScale.value
-            }
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(Color(0xFF08090E))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onFinished)
     ) {
-        // Floating golden stardust + ambient spotlight
+        val emblemSize = minOf(maxWidth * .79f, maxHeight * .40f, 290.dp)
+        val compact = maxHeight < 560.dp
+        val narrow = maxWidth < 350.dp
+        val typeSize = if (narrow) 27.sp else 32.sp
+
         Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height * 0.43f)
+            val t = timeline.value
+            val reveal = smooth(t, 0f, .21f)
+            val exit = 1f - smooth(t, .92f, 1f)
+            val c = Offset(size.width / 2f, size.height * .40f)
+            val r = max(size.width * .91f, size.height * .48f)
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF08090E), Color(0xFF151820), Color(0xFF0A0B11), Color(0xFF100D0A))))
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(gold.copy(alpha = 0.24f * emblemAlpha.value), Color.Transparent),
-                    center = center,
-                    radius = size.width * 0.68f * glowPulse
-                ),
-                center = center,
-                radius = size.width * 0.68f * glowPulse
+                Brush.radialGradient(listOf(Color(0xFF8E6634).copy(alpha = .22f * reveal * exit),
+                    Color(0xFF323341).copy(alpha = .16f * reveal), Color.Transparent), c, r),
+                radius = r, center = c
             )
-
-            // Expanding golden shockwave ripples
-            if (ripple1.value > 0f && ripple1.value < 1f) {
-                drawCircle(
-                    color = gold.copy(alpha = (1f - ripple1.value) * 0.36f),
-                    radius = size.width * (0.18f + ripple1.value * 0.46f),
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx())
-                )
+            // Restrained, moving diagonal light curtains behind the jewel.
+            for (i in 0..2) {
+                val x = size.width * (.12f + i * .36f + .07f * sin(t * tau + i))
+                drawLine(Brush.linearGradient(listOf(Color.Transparent, champagne.copy(alpha = .045f * reveal * exit), Color.Transparent),
+                    Offset(x, 0f), Offset(x + size.width * .3f, size.height)),
+                    Offset(x, 0f), Offset(x + size.width * .3f, size.height), strokeWidth = size.width * .12f)
             }
-            if (ripple2.value > 0f && ripple2.value < 1f) {
-                drawCircle(
-                    color = goldLight.copy(alpha = (1f - ripple2.value) * 0.26f),
-                    radius = size.width * (0.18f + ripple2.value * 0.56f),
-                    center = center,
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
-            }
-
-            // Drifting golden stardust particles
-            particles.forEach { p ->
-                val yNorm = (p.startY - particlePhase * p.speed + 1f) % 1f
-                val px = size.width * p.xFraction
-                val py = size.height * yNorm
-                val edgeFade = sin(yNorm * PI).toFloat().coerceIn(0f, 1f)
-                drawCircle(
-                    color = goldLight.copy(alpha = p.alpha * edgeFade * emblemAlpha.value),
-                    radius = p.radiusDp.dp.toPx(),
-                    center = Offset(px, py)
-                )
+            for ((i, p) in sparks.withIndex()) {
+                val y = (p.y - t * (.07f + p.depth * .16f) + 1f) % 1f
+                val x = (p.x + .021f * sin(t * tau + p.phase * tau)).coerceIn(0f, 1f)
+                val wave = .5f + .5f * sin(t * tau * 2.1f + p.phase * tau)
+                val a = (sin(y * PI).toFloat().coerceIn(0f, 1f) * reveal * exit * (.10f + .65f * wave) * p.depth).coerceIn(0f, 1f)
+                val point = Offset(size.width * x, size.height * y)
+                if (i % 5 == 0) star(point, (2.5f + p.depth * 3.8f).dp.toPx() * (.55f + wave * .45f), a)
+                else drawCircle(champagne.copy(alpha = a * .7f), (.55f + p.depth * 1.25f).dp.toPx(), point)
             }
         }
 
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 28.dp)
-                .padding(bottom = 36.dp)
+            Modifier.align(Alignment.Center).padding(horizontal = 18.dp)
+                .graphicsLayer {
+                    val e = smooth(timeline.value, .92f, 1f)
+                    alpha = 1f - e
+                    scaleX = 1f + .035f * e
+                    scaleY = scaleX
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Large 216.dp Centerpiece Emblem
-            Box(
-                modifier = Modifier
-                    .size(216.dp)
-                    .graphicsLayer {
-                        scaleX = emblemScale.value
-                        scaleY = emblemScale.value
-                        alpha = emblemAlpha.value
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val outerStroke = 3.2.dp.toPx()
-                    val pad = 8.dp.toPx()
-                    val outerSize = Size(size.width - pad * 2, size.height - pad * 2)
-                    val outerTopLeft = Offset(pad, pad)
-
-                    // Base ring
-                    drawArc(
-                        color = gold.copy(alpha = 0.14f),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = outerTopLeft,
-                        size = outerSize,
-                        style = Stroke(width = outerStroke)
-                    )
-
-                    // Outer rotating golden orbital arc
-                    rotate(orbitAngle) {
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                listOf(Color.Transparent, goldDeep, gold, goldLight, Color.White.copy(alpha = 0.9f), Color.Transparent)
-                            ),
-                            startAngle = -90f,
-                            sweepAngle = 300f * ringProgress.value,
-                            useCenter = false,
-                            topLeft = outerTopLeft,
-                            size = outerSize,
-                            style = Stroke(width = outerStroke, cap = StrokeCap.Round)
-                        )
-                    }
-
-                    // Watchmaker precision ticks inside outer ring
-                    val tickOuterR = size.width / 2f - 17.dp.toPx()
-                    val tickInnerR = tickOuterR - 5.dp.toPx()
-                    rotate(reverseOrbit * 0.25f) {
-                        for (i in 0 until 36) {
-                            val angleRad = (i * 10.0) * PI / 180.0
-                            val isMajor = i % 3 == 0
-                            val rIn = if (isMajor) tickInnerR - 2.dp.toPx() else tickInnerR
-                            val start = Offset(cx + (rIn * cos(angleRad)).toFloat(), cy + (rIn * sin(angleRad)).toFloat())
-                            val end = Offset(cx + (tickOuterR * cos(angleRad)).toFloat(), cy + (tickOuterR * sin(angleRad)).toFloat())
-                            drawLine(
-                                color = gold.copy(alpha = (if (isMajor) 0.48f else 0.20f) * innerRingProgress.value),
-                                start = start,
-                                end = end,
-                                strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx()
-                            )
-                        }
-                    }
-
-                    // Inner sculpted obsidian diamond
-                    val r = size.width * 0.30f
-                    val diamond = Path().apply {
-                        moveTo(cx, cy - r)
-                        lineTo(cx + r, cy)
-                        lineTo(cx, cy + r)
-                        lineTo(cx - r, cy)
-                        close()
-                    }
-                    drawPath(
-                        path = diamond,
-                        brush = Brush.linearGradient(listOf(Color(0xFF1F1D2B), Color(0xFF100F18)))
-                    )
-                    drawPath(
-                        path = diamond,
-                        brush = Brush.linearGradient(listOf(goldLight, gold, goldDeep)),
-                        style = Stroke(width = 2.6.dp.toPx())
-                    )
-
-                    // Sculpted Gold V Monogram
-                    val vPath = Path().apply {
-                        moveTo(cx - r * 0.44f, cy - r * 0.22f)
-                        lineTo(cx - r * 0.22f, cy - r * 0.22f)
-                        lineTo(cx, cy + r * 0.32f)
-                        lineTo(cx + r * 0.22f, cy - r * 0.22f)
-                        lineTo(cx + r * 0.44f, cy - r * 0.22f)
-                        lineTo(cx + r * 0.10f, cy + r * 0.56f)
-                        lineTo(cx - r * 0.10f, cy + r * 0.56f)
-                        close()
-                    }
-                    drawPath(
-                        path = vPath,
-                        brush = Brush.linearGradient(listOf(goldLight, gold, goldDeep))
-                    )
-
-                    // Crown diamond accent dot
-                    val crown = Path().apply {
-                        moveTo(cx, cy - r * 0.64f)
-                        lineTo(cx + r * 0.11f, cy - r * 0.48f)
-                        lineTo(cx, cy - r * 0.32f)
-                        lineTo(cx - r * 0.11f, cy - r * 0.48f)
-                        close()
-                    }
-                    drawPath(path = crown, color = goldLight)
-
-                    // Specular shimmer sweep across emblem
-                    val sx = size.width * shimmerPos.value
-                    drawLine(
-                        brush = Brush.linearGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.30f), Color.Transparent),
-                            start = Offset(sx - 44f, 0f),
-                            end = Offset(sx + 44f, size.height)
-                        ),
-                        start = Offset(sx - 34f, 0f),
-                        end = Offset(sx + 34f, size.height),
-                        strokeWidth = 28.dp.toPx()
-                    )
-                }
+            Canvas(Modifier.size(emblemSize)) {
+                val t = timeline.value
+                drawLuxuryJewel(t)
             }
-
-            Spacer(Modifier.height(28.dp))
-
-            // Staggered letter-by-letter brand title reveal
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                brandLetters.forEachIndexed { idx, ch ->
-                    val p = letterProgress[idx].value
-                    Text(
-                        text = ch.toString(),
-                        color = warmWhite,
-                        fontSize = 31.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .padding(horizontal = if (ch == ' ') 6.dp else 1.8.dp)
-                            .graphicsLayer {
-                                alpha = p
-                                translationY = (1f - p) * 22f
-                            }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Box(
-                modifier = Modifier
-                    .width(176.dp * lineWidth.value)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, goldDeep, goldLight, goldDeep, Color.Transparent)))
-            )
-
-            Spacer(Modifier.height(14.dp))
-
+            Spacer(Modifier.height(if (compact) 4.dp else 18.dp))
             Text(
-                text = "OBSIDIAN PRIVATE WEALTH",
-                color = gold,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 3.2.sp,
-                modifier = Modifier.alpha(subtitleAlpha.value)
+                text = "VIP FINANCE",
+                color = paleGold,
+                fontSize = typeSize,
+                fontWeight = FontWeight.Light,
+                letterSpacing = if (narrow) 2.0.sp else 3.3.sp,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer {
+                    val a = smooth(timeline.value, .27f, .53f)
+                    alpha = a
+                    translationY = (1f - a) * 12.dp.toPx()
+                }
+            )
+            Spacer(Modifier.height(12.dp))
+            Canvas(Modifier.width(144.dp).height(10.dp)) {
+                val reveal = smooth(timeline.value, .40f, .67f)
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val extent = size.width * .5f * reveal
+                if (extent > 0f) {
+                    drawLine(Brush.horizontalGradient(listOf(Color.Transparent, champagne.copy(alpha = reveal), Color.Transparent)),
+                        Offset(c.x - extent, c.y), Offset(c.x + extent, c.y), 1.dp.toPx())
+                    star(c, stateRadius(reveal, size.height), reveal)
+                }
+            }
+            Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
+            Text(
+                "OBSIDIAN PRIVATE WEALTH",
+                fontSize = if (narrow) 8.sp else 9.sp,
+                letterSpacing = 2.2.sp, color = champagne, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .42f, .70f) }
             )
         }
 
-        // Bottom metallic progress line + subtle skip hint
         Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 44.dp, vertical = 34.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 36.dp, vertical = if (compact) 12.dp else 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.08f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(loaderProgress.value)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .background(Brush.horizontalGradient(listOf(goldDeep, gold, goldLight)))
-                )
+            Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                val t = timeline.value
+                val a = smooth(t, 0f, .12f) * (1f - smooth(t, .92f, 1f))
+                val y = size.height * .5f
+                val endX = (size.width * (t / .91f).coerceIn(0f, 1f))
+                drawLine(champagne.copy(alpha = .16f * a), Offset(0f, y), Offset(size.width, y), 1.3.dp.toPx(), StrokeCap.Round)
+                if (endX > 1f) {
+                    drawLine(Brush.horizontalGradient(listOf(bronze.copy(alpha = a), champagne.copy(alpha = a), paleGold.copy(alpha = a)), endX = endX),
+                        Offset(0f, y), Offset(endX, y), 1.8.dp.toPx(), StrokeCap.Round)
+                    star(Offset(endX, y), 4.dp.toPx(), a)
+                }
             }
-            Text(
-                text = "Нажмите, чтобы пропустить",
-                color = stone.copy(alpha = 0.55f * subtitleAlpha.value),
-                fontSize = 11.sp,
-                letterSpacing = 0.6.sp
-            )
+            Text("Нажмите, чтобы пропустить", color = taupe, fontSize = 11.sp,
+                modifier = Modifier.graphicsLayer { alpha = smooth(timeline.value, .15f, .35f) * (1f - smooth(timeline.value, .92f, 1f)) })
         }
     }
+}
+
+private fun stateRadius(reveal: Float, height: Float) = reveal * height * .38f
+
+/** A perspective-projected, bevelled solid: each visible side responds to the moving light.
+ * The front facets, monogram, and reflections share the same three-dimensional transform. */
+private fun DrawScope.drawLuxuryJewel(t: Float) {
+    val c = center
+    val u = size.minDimension * .5f
+    val appear = smooth(t, .025f, .24f)
+    val orbitReveal = smooth(t, 0f, .25f)
+    val orbitPhase = t * tau * 1.08f
+    val radius = u * .89f
+    val flare = smooth(t, .16f, .30f) * (1f - smooth(t, .31f, .50f))
+
+    // The orbital trails are elliptical, inclined and counter-rotating, not a flat spinner.
+    drawCircle(brush = Brush.radialGradient(listOf(champagne.copy(alpha = .16f * appear), Color.Transparent), c, u),
+        radius = u, center = c)
+    fun orbitalPoint(angle: Float, tilt: Float, squash: Float, r: Float): Offset {
+        val xx = r * cos(angle)
+        val yy = r * squash * sin(angle)
+        return c + Offset(xx * cos(tilt) - yy * sin(tilt), xx * sin(tilt) + yy * cos(tilt))
+    }
+    fun trail(phase: Float, tilt: Float, squash: Float, r: Float, front: Boolean) {
+        for (i in 0 until 72) {
+            val a0 = i * tau / 72
+            val a1 = (i + 1) * tau / 72
+            if ((sin(a0 + .045f) > 0f) != front) continue
+            val distance = ((phase - a0) % tau + tau) % tau
+            val glow = (1f - distance / (tau * .64f)).coerceIn(0f, 1f)
+            val opacity = (if (front) .10f + glow * glow * .70f else .055f + glow * glow * .30f) * orbitReveal
+            drawLine(champagne.copy(alpha = opacity), orbitalPoint(a0, tilt, squash, r), orbitalPoint(a1, tilt, squash, r),
+                (if (front) .8f + glow * 1.2f else .7f).dp.toPx(), StrokeCap.Round)
+        }
+        if ((sin(phase) > 0f) == front) {
+            star(orbitalPoint(phase, tilt, squash, r), u * .052f, orbitReveal * if (front) .95f else .55f)
+        }
+    }
+    trail(orbitPhase, -.42f, .60f, radius, false)
+    trail(-orbitPhase * .77f + 1.8f, .53f, .72f, radius * .97f, false)
+    drawCircle(champagne.copy(alpha = .075f * orbitReveal), radius = u * .97f, center = c, style = Stroke(.7.dp.toPx()))
+    if (flare > 0f) {
+        drawCircle(champagne.copy(alpha = flare * .35f), radius = u * (.55f + smooth(t, .16f, .50f) * .45f), center = c, style = Stroke(1.1.dp.toPx()))
+    }
+
+    // A slow, graceful 3D turn settles to face-on, with no hard resets or clipping.
+    val settle = smooth(t, .02f, .30f)
+    val yaw = (-1.05f * (1f - settle)) + .29f * sin(t * tau * 1.23f) * (1f - smooth(t, .76f, .94f))
+    val pitch = .23f * (1f - settle) - .11f + .12f * sin(t * tau)
+    val scale = u * (.77f + .23f * appear)
+    val hover = -u * .029f * sin(t * tau)
+    fun rotated(p: P3): P3 {
+        val x = p.x * cos(yaw) + p.z * sin(yaw)
+        val z = -p.x * sin(yaw) + p.z * cos(yaw)
+        return P3(x, p.y * cos(pitch) - z * sin(pitch), p.y * sin(pitch) + z * cos(pitch))
+    }
+    fun project(p: P3): Offset {
+        val q = rotated(p)
+        val pers = 3.8f / (3.8f - q.z)
+        return c + Offset(q.x * scale * pers, q.y * scale * pers + hover)
+    }
+    fun poly(points: List<P3>) = polygon(points.map(::project))
+    fun diamond(r: Float, z: Float) = listOf(P3(0f, -r, z), P3(r, 0f, z), P3(0f, r, z), P3(-r, 0f, z))
+    val front = diamond(.66f, .105f)
+    val back = diamond(.66f, -.105f)
+    val inset = diamond(.58f, .16f)
+    // Side faces and bevels ordered from far to near.
+    val sideOrder = (0..3).sortedBy { i -> (rotated(front[i]).z + rotated(front[(i + 1) % 4]).z) / 2f }
+    for (i in sideOrder) {
+        val j = (i + 1) % 4
+        val face = poly(listOf(back[i], back[j], front[j], front[i]))
+        drawPath(face, Brush.linearGradient(listOf(bronze.copy(alpha = appear), Color(0xFFCC9951).copy(alpha = appear), Color(0xFF493018).copy(alpha = appear)),
+            project(back[i]), project(front[j])))
+    }
+    for (i in 0..3) {
+        val j = (i + 1) % 4
+        val edge = poly(listOf(front[i], front[j], inset[j], inset[i]))
+        val a = .5f + .5f * sin(t * tau * 1.5f + i * 1.57f)
+        drawPath(edge, Brush.linearGradient(listOf(bronze.copy(alpha = appear), (if (a > .45f) paleGold else champagne).copy(alpha = appear), bronze.copy(alpha = appear)), project(front[i]), project(inset[j])))
+    }
+    val face = poly(inset)
+    drawPath(face, Brush.linearGradient(listOf(Color(0xFF444552).copy(alpha = appear), obsidian.copy(alpha = appear), Color(0xFF07090E).copy(alpha = appear)), project(inset[0]), project(inset[2])))
+    // Dark jewel facets create the sensation of cut crystal.
+    val core = P3(-.035f, -.025f, .16f)
+    val facets = listOf(Color(0xFF323542), Color(0xFF171923), Color(0xFF080A11), Color(0xFF222532))
+    for (i in 0..3) {
+        drawPath(poly(listOf(inset[i], inset[(i + 1) % 4], core)), facets[i].copy(alpha = .68f * appear))
+    }
+    drawPath(face, champagne.copy(alpha = .75f * appear), style = Stroke(.85.dp.toPx()))
+    drawPath(poly(front), paleGold.copy(alpha = .45f * appear), style = Stroke(.7.dp.toPx()))
+
+    // Sculpted V and floating crown inset, with extruded metallic shadow and moving specular.
+    val v = listOf(P3(-.257f,-.14f,.181f), P3(-.142f,-.14f,.181f), P3(0f,.19f,.181f),
+        P3(.142f,-.14f,.181f), P3(.257f,-.14f,.181f), P3(.065f,.31f,.181f), P3(-.065f,.31f,.181f))
+    val crown = listOf(P3(0f,-.39f,.181f),P3(.073f,-.295f,.181f),P3(0f,-.20f,.181f),P3(-.073f,-.295f,.181f))
+    for (shape in listOf(v, crown)) {
+        drawPath(poly(shape.map { P3(it.x + .015f,it.y + .018f,it.z - .012f) }), Color(0xFF65451B).copy(alpha = appear))
+        val p = poly(shape)
+        val shift = u * (.7f * sin(t * tau * 1.35f))
+        drawPath(p, Brush.linearGradient(listOf(bronze.copy(alpha = appear), champagne.copy(alpha = appear), paleGold.copy(alpha = appear), Color(0xFFAF792E).copy(alpha = appear)),
+            c + Offset(-u * .55f + shift, -u * .45f), c + Offset(u * .45f + shift, u * .40f)))
+        drawPath(p, paleGold.copy(alpha = .65f * appear), style = Stroke(.65.dp.toPx()))
+    }
+    val sweep = smooth(t, .32f, .70f)
+    if (sweep > 0f && sweep < 1f) {
+        clipPath(face) {
+            val sx = c.x + u * (-1.15f + sweep * 2.30f)
+            drawRect(Brush.linearGradient(listOf(Color.Transparent, paleGold.copy(alpha = .21f * appear), Color.Transparent),
+                Offset(sx - u * .15f, c.y - u), Offset(sx + u * .37f, c.y + u)),
+                topLeft = Offset(sx - u * .37f, c.y - u), size = Size(u * .9f, u * 2f))
+        }
+    }
+    // Crisp four-point highlights anchored to the rotating physical corners.
+    star(project(front[0]), u * .105f, appear * (.55f + .45f * sin(t * tau * 2f)))
+    star(project(front[1]), u * .072f, appear * (.48f + .48f * cos(t * tau * 2.4f)))
+    star(project(crown[0]), u * .074f, appear * smooth(t, .30f, .51f) * (1f - smooth(t, .62f, .83f)))
+
+    trail(orbitPhase, -.42f, .60f, radius, true)
+    trail(-orbitPhase * .77f + 1.8f, .53f, .72f, radius * .97f, true)
 }
