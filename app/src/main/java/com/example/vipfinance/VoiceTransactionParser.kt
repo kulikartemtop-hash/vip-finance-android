@@ -554,7 +554,7 @@ object VoiceTransactionParser {
 
         // 3. Thousands separators were normalised before splitting clauses.
         // A period/comma followed by 1–2 digits is still a true decimal amount.
-        val rubKop = Regex("""(?<![\d.,])(\d+)\s*(?:руб(?:лей|ля|ль)?\.?|₽)\s*(\d{1,2})\s*коп(?:еек|ейка|ейки|ейку|\.?)\b""").find(text)
+        val rubKop = Regex("""(?<![\d.,])(\d+)\s*(?:руб(?:лей|ля|ль)?\.?|₽)\s*(\d{1,2})\s*коп(?:еек|ейка|ейки|ейку|\.?)(?=$|[^а-яa-z0-9])""").find(text)
         if (rubKop != null) {
             val r = rubKop.groupValues[1].toDoubleOrNull() ?: return null
             val k = rubKop.groupValues[2].toDoubleOrNull() ?: return null
