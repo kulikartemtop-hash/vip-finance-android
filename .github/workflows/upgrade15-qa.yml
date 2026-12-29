@@ -1,0 +1,59 @@
+name: VIP Finance 15 signed in-place upgrade verification
+on:
+  push:
+    branches: [qa/upgrade-15]
+permissions:
+  contents: read
+jobs:
+  verify-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+      - uses: android-actions/setup-android@v4
+      - name: Install Android emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-35;google_apis;x86_64"
+      - name: Download original signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p qa-results
+          gh release download v14.0.0 --pattern VIP-Finance.apk --output old.apk
+          echo "bee89b82297739606bdcd0018900968bfc0875a50ba382389e7f3c50c6f345e8  old.apk" | sha256sum -c -
+      - name: Boot Android
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 > qa-results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install -g old.apk
+      - name: Verify actual public APK upgrade without clearing data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u .github/qa/upgrade15.py
+      - name: Capture logs
+        if: always()
+        run: |
+          mkdir -p qa-results
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade15-evidence
+          path: qa-results/
+          retention-days: 7
