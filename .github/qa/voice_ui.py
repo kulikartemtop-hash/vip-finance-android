@@ -11,7 +11,7 @@ def voice_open():
         time.sleep(.5)
     else:
         raise AssertionError("Voice Input card not visible")
-    seek("Распознанная фраза",scroll=True)
+    seek("РАСПОЗНАННАЯ ФРАЗА",scroll=True)
     click("Получил зарплату 2000",scroll=True)
     # The inserted draft moves the examples downward; return to transcript.
     for _ in range(6):
