@@ -1,0 +1,63 @@
+name: VIP Finance v14 guest PIN data isolation QA
+on:
+  push:
+    branches: [qa/vip-finance-guest-pin]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android emulator
+        run: |
+          set -e
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-35;google_apis;x86_64"
+      - name: Boot fresh virtual Android device
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 > qa-results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell getprop ro.build.version.release
+      - name: Download exact published signed VIP Finance APK
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "https://github.com/kulikartemtop-hash/vip-finance-android/releases/download/v14.0.0/VIP-Finance.apk" -o VIP-Finance.apk
+          echo "bee89b82297739606bdcd0018900968bfc0875a50ba382389e7f3c50c6f345e8  VIP-Finance.apk" | sha256sum -c
+          adb install -g VIP-Finance.apk
+          adb shell dumpsys package com.example.vipfinance | grep -E "versionCode=|versionName="
+      - name: Exercise app through Android touchscreen and UI
+        run: python3 -u .github/qa/guest_pin.py
+      - name: Collect UI screenshots and logs
+        if: always()
+        run: |
+          mkdir -p qa-results
+          adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-finance-v14-guest-qa-evidence
+          path: qa-results/
+          retention-days: 7
+          if-no-files-found: warn
