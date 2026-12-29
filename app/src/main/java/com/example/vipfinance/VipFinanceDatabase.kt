@@ -5,8 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class VipFinanceDatabase private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+class VipFinanceDatabase private constructor(context: Context, databaseName: String? = DB_NAME) :
+    SQLiteOpenHelper(context.applicationContext, databaseName, null, DB_VERSION) {
 
     init {
         runCatching { setWriteAheadLoggingEnabled(true) }
@@ -38,7 +38,10 @@ class VipFinanceDatabase private constructor(context: Context) :
                 transfer_target_amount REAL,
                 recurring_id INTEGER,
                 balance_applied INTEGER NOT NULL,
-                receipt_uri TEXT NOT NULL
+                receipt_uri TEXT NOT NULL,
+                roundup_goal_id INTEGER,
+                roundup_debit REAL,
+                roundup_credit REAL
             )
         """.trimIndent())
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tx_timestamp ON tx_records(timestamp DESC)")
@@ -48,6 +51,14 @@ class VipFinanceDatabase private constructor(context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
+        if (oldVersion < 2) {
+            val existing = db.rawQuery("PRAGMA table_info(tx_records)", null).use { cursor ->
+                buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) }
+            }
+            if ("roundup_goal_id" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN roundup_goal_id INTEGER")
+            if ("roundup_debit" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN roundup_debit REAL")
+            if ("roundup_credit" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN roundup_credit REAL")
+        }
     }
 
     fun getEntityJson(key: String): String? {
@@ -105,7 +116,10 @@ class VipFinanceDatabase private constructor(context: Context) :
                             transferTargetAmount = c.getColumnIndexOrThrow("transfer_target_amount").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) },
                             recurringId = c.getColumnIndexOrThrow("recurring_id").let { idx -> if (c.isNull(idx)) null else c.getLong(idx) },
                             balanceApplied = c.getInt(c.getColumnIndexOrThrow("balance_applied")) == 1,
-                            receiptUri = c.getString(c.getColumnIndexOrThrow("receipt_uri"))
+                            receiptUri = c.getString(c.getColumnIndexOrThrow("receipt_uri")),
+                            roundUpGoalId = c.getColumnIndexOrThrow("roundup_goal_id").let { idx -> if (c.isNull(idx)) null else c.getLong(idx) },
+                            roundUpDebit = c.getColumnIndexOrThrow("roundup_debit").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) },
+                            roundUpCredit = c.getColumnIndexOrThrow("roundup_credit").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) }
                         )
                     )
                 }
@@ -140,6 +154,9 @@ class VipFinanceDatabase private constructor(context: Context) :
                     if (t.recurringId != null) cv.put("recurring_id", t.recurringId) else cv.putNull("recurring_id")
                     cv.put("balance_applied", if (t.balanceApplied) 1 else 0)
                     cv.put("receipt_uri", t.receiptUri)
+                    if (t.roundUpGoalId != null) cv.put("roundup_goal_id", t.roundUpGoalId) else cv.putNull("roundup_goal_id")
+                    if (t.roundUpDebit != null) cv.put("roundup_debit", t.roundUpDebit) else cv.putNull("roundup_debit")
+                    if (t.roundUpCredit != null) cv.put("roundup_credit", t.roundUpCredit) else cv.putNull("roundup_credit")
                     db.insertWithOnConflict("tx_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                 }
                 val marker = ContentValues().apply {
@@ -171,10 +188,13 @@ class VipFinanceDatabase private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "vip_finance_v13.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         @Volatile
         private var INSTANCE: VipFinanceDatabase? = null
+
+        // An in-memory database never shares files or records with the private profile.
+        internal fun createGuest(context: Context): VipFinanceDatabase = VipFinanceDatabase(context, null)
 
         fun getInstance(context: Context): VipFinanceDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -183,3 +203,4 @@ class VipFinanceDatabase private constructor(context: Context) :
         }
     }
 }
+

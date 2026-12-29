@@ -11,7 +11,7 @@ import java.util.Locale
 import kotlin.math.max
 
 @Composable
-fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction>, debts: List<Debt>, goals: List<Goal>, budgets: List<Budget>, currency: String, auto: Boolean, rates: Map<String,Double>) {
+fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction>, debts: List<Debt>, goals: List<Goal>, budgets: List<Budget>, currency: String, auto: Boolean, rates: Map<String,Double>, guestMode: Boolean = false) {
     val visible=accounts.filter{!it.hidden}
     val balance=visible.sumOf{conv(it.balance,it.currency,currency,auto,rates)}
     val expenses=tx.filter{!it.income&&it.operationType!="transfer"}
@@ -31,9 +31,9 @@ fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction
     }
     val yearly=recurring.sumOf{it.second}*12
     val score=(100-(if(net<0)30 else 0)-(if(monthIncome>0&&monthExpenses/monthIncome>.8)20 else 0)-(if(debtPayable>balance&&balance>0)15 else 0)).coerceIn(0,100)
-    val prefs=context.getSharedPreferences("vip_premium",Context.MODE_PRIVATE)
-    var family by remember{mutableStateOf(prefs.getBoolean("family_mode",false))}
-    var conservative by remember{mutableStateOf(prefs.getBoolean("conservative",false))}
+    val prefs=if(guestMode) null else context.getSharedPreferences("vip_premium",Context.MODE_PRIVATE)
+    var family by remember{mutableStateOf(prefs?.getBoolean("family_mode",false) ?: false)}
+    var conservative by remember{mutableStateOf(prefs?.getBoolean("conservative",false) ?: false)}
 
     if(BuildConfig.VERSION_NAME>="4.9"){
         PremiumCard("🤖 VIP AI-ассистент","Умный разбор текущей ситуации"){
@@ -72,22 +72,23 @@ fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction
             goals.filter{it.saved<it.target}.take(5).forEach{g->val left=(g.target-g.saved).coerceAtLeast(0.0);val monthly=max(conv(net,currency,g.currency,auto,rates),0.0);val monthlyExpenses=conv(monthExpenses,currency,g.currency,auto,rates);Text(g.name+": осталось "+money(left,g.currency));Text(if(monthly>0)"При текущем темпе ≈ "+("%.1f".format(left/monthly))+" мес." else "Нужен положительный темп накопления.");Text("С дополнительной экономией 10% расходов: "+("%.1f".format(left/max(monthly+monthlyExpenses*.10,1.0)))+" мес.")}
             if(goals.none{it.saved<it.target})Text("Добавьте цель для персонального сценария.")
         }
-        PremiumCard("🧪 Сценарии «Что если?»","Сократите расходы и увидите эффект"){val a=monthExpenses*.10;val b=monthExpenses*.20;Text("−10%: +"+money(a,currency)+"/мес. • +"+money(a*12,currency)+"/год");Text("−20%: +"+money(b,currency)+"/мес. • +"+money(b*12,currency)+"/год");Text("Консервативный режим");Switch(conservative,{conservative=it;prefs.edit().putBoolean("conservative",it).apply()})}
+        PremiumCard("🧪 Сценарии «Что если?»","Сократите расходы и увидите эффект"){val a=monthExpenses*.10;val b=monthExpenses*.20;Text("−10%: +"+money(a,currency)+"/мес. • +"+money(a*12,currency)+"/год");Text("−20%: +"+money(b,currency)+"/мес. • +"+money(b*12,currency)+"/год");Text("Консервативный режим");Switch(conservative,{conservative=it;prefs?.edit()?.putBoolean("conservative",it)?.apply()})}
     }
     if(BuildConfig.VERSION_NAME>="5.2"){
 
     }
     if(BuildConfig.VERSION_NAME>="5.3"){
-        PremiumCard("👨‍👩‍👧 Семейные финансы","Общий обзор на одном устройстве"){Text(if(family)"Семейный режим включён" else "Личный режим");Switch(family,{family=it;prefs.edit().putBoolean("family_mode",it).apply()});if(family){Text("Общий баланс: "+money(balance,currency),fontWeight=FontWeight.Bold);Text("Общий капитал: "+money(netWorth,currency))}}
+        PremiumCard("👨‍👩‍👧 Семейные финансы","Общий обзор на одном устройстве"){Text(if(family)"Семейный режим включён" else "Личный режим");Switch(family,{family=it;prefs?.edit()?.putBoolean("family_mode",it)?.apply()});if(family){Text("Общий баланс: "+money(balance,currency),fontWeight=FontWeight.Bold);Text("Общий капитал: "+money(netWorth,currency))}}
     }
     if(BuildConfig.VERSION_NAME>="5.4"){
         PremiumCard("📱 VIP-виджеты","Быстрый доступ с рабочего стола"){Text("Виджет баланса доступен в Android.");Text("Добавьте его через меню виджетов → VIP Finance.");Text("Он показывает сумму видимых счетов.")}
     }
     if(BuildConfig.VERSION_NAME>="5.5"){
         val keys=listOf("ai" to "AI","subs" to "Подписки","score" to "VIP Score","goals" to "Цели","family" to "Семья","widgets" to "Виджеты")
-        PremiumCard("🎛️ Настройка VIP-экрана","Выберите нужные блоки"){Text("Настройки сохраняются на этом устройстве.");keys.forEach{(key,label)->var enabled by remember{mutableStateOf(prefs.getBoolean("dash_"+key,true))};Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(label);Switch(enabled,{enabled=it;prefs.edit().putBoolean("dash_"+key,it).apply()})}}}
+        PremiumCard("🎛️ Настройка VIP-экрана","Выберите нужные блоки"){Text("Настройки сохраняются на этом устройстве.");keys.forEach{(key,label)->var enabled by remember{mutableStateOf(prefs?.getBoolean("dash_"+key,true) ?: true)};Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(label);Switch(enabled,{enabled=it;prefs?.edit()?.putBoolean("dash_"+key,it)?.apply()})}}}
         PremiumCard("✨ VIP 5.5","Персональный финансовый центр"){Text("AI • подписки • капитал • цели • семья • виджеты",fontWeight=FontWeight.Bold);Text("Новые модули работают поверх существующих данных.")}
     }
 }
 
 @Composable private fun PremiumCard(title:String,subtitle:String,content:@Composable ColumnScope.()->Unit){Card(shape=MaterialTheme.shapes.large){Column(Modifier.padding(17.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Column(verticalArrangement=Arrangement.spacedBy(5.dp),content=content)}}}
+

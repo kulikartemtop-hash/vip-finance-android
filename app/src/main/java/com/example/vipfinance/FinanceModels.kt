@@ -35,7 +35,11 @@ data class Transaction(
     val transferTargetAmount: Double? = null,
     val recurringId: Long? = null,
     val balanceApplied: Boolean = true,
-    val receiptUri: String = ""
+    val receiptUri: String = "",
+    // The automatic savings attached to this expense, stored for exact edit/delete/undo.
+    val roundUpGoalId: Long? = null,
+    val roundUpDebit: Double? = null,
+    val roundUpCredit: Double? = null
 )
 
 data class Budget(
@@ -154,3 +158,4 @@ data class EnvelopeConfig(
     val needsCategories: Set<String> = setOf("Продукты", "Жильё", "Транспорт", "Топливо", "Здоровье", "Связь", "Кредиты", "Налоги и комиссии", "Автомобиль"),
     val wantsCategories: Set<String> = setOf("Рестораны и кафе", "Развлечения", "Покупки", "Одежда и обувь", "Подписки", "Путешествия", "Спорт", "Домашние животные", "Другое")
 )
+

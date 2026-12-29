@@ -36,7 +36,8 @@ fun SmartCenter(
     budgets: List<Budget>, categories: List<Category>, currency: String, auto: Boolean, rates: Map<String,Double>,
     onVoiceTransaction: (Transaction) -> Unit,
     onImportTransactions: (List<Transaction>) -> Unit,
-    backupJson: () -> String
+    backupJson: () -> String,
+    guestMode: Boolean = false
 ) {
     val visible=accounts.filter{!it.hidden}
     val balance=visible.sumOf{conv(it.balance,it.currency,currency,auto,rates)}
@@ -82,7 +83,7 @@ fun SmartCenter(
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use{it.write(backupJson())}}
     }
     LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=128.dp)){
-        item { PremiumSuite(context, accounts, tx, debts, goals, budgets, currency, auto, rates) }
+        item { PremiumSuite(context, accounts, tx, debts, goals, budgets, currency, auto, rates, guestMode) }
         item{SmartCard("Финансовый помощник","Локальный анализ без отправки финансовых данных"){
             Text(when{
                 monthIncome<=0&&monthExpenses>0->"В этом месяце есть расходы без зафиксированного дохода."
@@ -202,3 +203,4 @@ private fun SmartCard(title: String, subtitle: String, content: @Composable Colu
         }
     }
 }
+

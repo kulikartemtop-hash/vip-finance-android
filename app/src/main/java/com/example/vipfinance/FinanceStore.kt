@@ -9,10 +9,22 @@ import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-class FinanceStore(context: Context) {
+class FinanceStore(context: Context, private val guestSession: Boolean = false) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("vip_finance", Context.MODE_PRIVATE)
-    private val db = VipFinanceDatabase.getInstance(appContext)
+    private val prefs = appContext.getSharedPreferences(if (guestSession) "vip_finance_guest_session" else "vip_finance", Context.MODE_PRIVATE)
+    private val db = if (guestSession) VipFinanceDatabase.createGuest(appContext) else VipFinanceDatabase.getInstance(appContext)
+
+    init {
+        // Only the disposable guest preferences are cleared; the owner's store is never touched.
+        if (guestSession) prefs.edit().clear().commit()
+    }
+
+    internal fun closeGuestSession() {
+        if (guestSession) {
+            db.close()
+            prefs.edit().clear().commit()
+        }
+    }
 
     companion object {
         val DEFAULT_HOME_BLOCKS = listOf(
@@ -85,19 +97,24 @@ class FinanceStore(context: Context) {
             emptyList()
         }
 
-    fun loadAccounts(): List<Account> = loadList("accounts") { o ->
-        Account(
-            o.optString("name"),
-            o.optDouble("balance"),
-            o.optBoolean("hidden"),
-            o.optString("type", "Счёт"),
-            o.optString("currency", "RUB"),
-            o.optString("icon", "account_balance"),
-            o.optString("iconColor", "#D9B86C")
-        )
+    fun loadAccounts(): List<Account> {
+        val items = loadList("accounts") { o ->
+            Account(
+                o.optString("name"),
+                o.optDouble("balance"),
+                o.optBoolean("hidden"),
+                o.optString("type", "Счёт"),
+                o.optString("currency", "RUB"),
+                o.optString("icon", "account_balance"),
+                o.optString("iconColor", "#D9B86C")
+            )
+        }
+        val safe = uniqueAccountNames(items)
+        if (safe != items) saveAccounts(items)
+        return safe
     }
 
-    fun saveAccounts(items: List<Account>) {
+    private fun accountsJson(items: List<Account>): String {
         val a = JSONArray()
         items.forEach { x ->
             a.put(JSONObject().apply {
@@ -105,7 +122,25 @@ class FinanceStore(context: Context) {
                 put("type", x.type); put("currency", x.currency); put("icon", x.icon); put("iconColor", x.iconColor)
             })
         }
-        writeEntityRaw("accounts", a.toString())
+        return a.toString()
+    }
+
+    fun saveAccounts(items: List<Account>) {
+        val safe = uniqueAccountNames(items)
+        if (safe != items) {
+            // Preserve all account balances and the original duplicate data; historical references
+            // remain with the first exact-name account because old versions had no unique IDs.
+            val editor = prefs.edit().putBoolean("duplicate_accounts_repaired_notice", true)
+            if (!prefs.contains("recovery_duplicate_accounts")) editor.putString("recovery_duplicate_accounts", accountsJson(items))
+            editor.commit()
+        }
+        writeEntityRaw("accounts", accountsJson(safe))
+    }
+
+    internal fun consumeDuplicateAccountRepairNotice(): Boolean {
+        val pending = prefs.getBoolean("duplicate_accounts_repaired_notice", false)
+        if (pending) prefs.edit().remove("duplicate_accounts_repaired_notice").apply()
+        return pending
     }
 
     fun loadTransactions(): List<Transaction> {
@@ -128,7 +163,10 @@ class FinanceStore(context: Context) {
                 transferTargetAmount = if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null,
                 recurringId = if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null,
                 balanceApplied = o.optBoolean("balanceApplied", true),
-                receiptUri = o.optString("receiptUri", "")
+                receiptUri = o.optString("receiptUri", ""),
+                roundUpGoalId = if (o.has("roundUpGoalId") && !o.isNull("roundUpGoalId")) o.optLong("roundUpGoalId") else null,
+                roundUpDebit = if (o.has("roundUpDebit") && !o.isNull("roundUpDebit")) o.optDouble("roundUpDebit") else null,
+                roundUpCredit = if (o.has("roundUpCredit") && !o.isNull("roundUpCredit")) o.optDouble("roundUpCredit") else null
             )
         }
         db.replaceAllTransactions(legacy)
@@ -147,6 +185,9 @@ class FinanceStore(context: Context) {
                 if (x.transferTargetAmount != null) put("transferTargetAmount", x.transferTargetAmount)
                 if (x.recurringId != null) put("recurringId", x.recurringId)
                 if (x.receiptUri.isNotBlank()) put("receiptUri", x.receiptUri)
+                if (x.roundUpGoalId != null) put("roundUpGoalId", x.roundUpGoalId)
+                if (x.roundUpDebit != null) put("roundUpDebit", x.roundUpDebit)
+                if (x.roundUpCredit != null) put("roundUpCredit", x.roundUpCredit)
             })
         }
         prefs.edit().putString("transactions", a.toString()).apply()
@@ -477,7 +518,7 @@ class FinanceStore(context: Context) {
             val a = root.optJSONArray("accounts") ?: JSONArray()
             saveAccounts(buildList { for (i in 0 until a.length()) { val o = a.getJSONObject(i); add(Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#D9B86C"))) } })
             val t = root.optJSONArray("transactions") ?: JSONArray()
-            saveTransactions(buildList { for (i in 0 until t.length()) { val o = t.getJSONObject(i); add(Transaction(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optBoolean("income"), o.optString("accountName"), o.optString("category", "Без категории"), o.optLong("timestamp", System.currentTimeMillis()), o.optString("currency", "RUB"), o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"), o.optString("toAccountName", ""), o.optString("note", ""), o.optString("repeat", "Не повторять"), o.optString("tags", ""), if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null, if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null, o.optBoolean("balanceApplied", true), o.optString("receiptUri", ""))) } })
+            saveTransactions(buildList { for (i in 0 until t.length()) { val o = t.getJSONObject(i); add(Transaction(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optBoolean("income"), o.optString("accountName"), o.optString("category", "Без категории"), o.optLong("timestamp", System.currentTimeMillis()), o.optString("currency", "RUB"), o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"), o.optString("toAccountName", ""), o.optString("note", ""), o.optString("repeat", "Не повторять"), o.optString("tags", ""), if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null, if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null, o.optBoolean("balanceApplied", true), o.optString("receiptUri", ""), if (o.has("roundUpGoalId") && !o.isNull("roundUpGoalId")) o.optLong("roundUpGoalId") else null, if (o.has("roundUpDebit") && !o.isNull("roundUpDebit")) o.optDouble("roundUpDebit") else null, if (o.has("roundUpCredit") && !o.isNull("roundUpCredit")) o.optDouble("roundUpCredit") else null)) } })
             val c = root.optJSONArray("categories") ?: JSONArray()
             saveCategories(buildList { for (i in 0 until c.length()) { val o = c.getJSONObject(i); add(Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#D9B86C"))) } })
             val b = root.optJSONArray("budgets") ?: JSONArray()
@@ -532,7 +573,7 @@ class FinanceStore(context: Context) {
         fun arr(block: (JSONArray) -> Unit): JSONArray = JSONArray().also(block)
 
         root.put("accounts", arr { a -> loadAccounts().forEach { x -> a.put(JSONObject().apply { put("name", x.name); put("balance", x.balance); put("hidden", x.hidden); put("type", x.type); put("currency", x.currency); put("icon", x.icon); put("iconColor", x.iconColor) }) } })
-        root.put("transactions", arr { a -> loadTransactions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("income", x.income); put("accountName", x.accountName); put("category", x.category); put("timestamp", x.timestamp); put("currency", x.currency); put("operationType", x.operationType); put("toAccountName", x.toAccountName); put("note", x.note); put("repeat", x.repeat); put("tags", x.tags); put("balanceApplied", x.balanceApplied); if (x.transferTargetAmount != null) put("transferTargetAmount", x.transferTargetAmount); if (x.recurringId != null) put("recurringId", x.recurringId); if (x.receiptUri.isNotBlank()) put("receiptUri", x.receiptUri) }) } })
+        root.put("transactions", arr { a -> loadTransactions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("income", x.income); put("accountName", x.accountName); put("category", x.category); put("timestamp", x.timestamp); put("currency", x.currency); put("operationType", x.operationType); put("toAccountName", x.toAccountName); put("note", x.note); put("repeat", x.repeat); put("tags", x.tags); put("balanceApplied", x.balanceApplied); if (x.transferTargetAmount != null) put("transferTargetAmount", x.transferTargetAmount); if (x.recurringId != null) put("recurringId", x.recurringId); if (x.receiptUri.isNotBlank()) put("receiptUri", x.receiptUri); if (x.roundUpGoalId != null) put("roundUpGoalId", x.roundUpGoalId); if (x.roundUpDebit != null) put("roundUpDebit", x.roundUpDebit); if (x.roundUpCredit != null) put("roundUpCredit", x.roundUpCredit) }) } })
         root.put("categories", arr { a -> loadCategories().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("kind", x.kind); put("icon", x.icon); put("color", x.color) }) } })
         root.put("budgets", arr { a -> loadBudgets().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period) }) } })
         root.put("debts", arr { a -> loadDebts().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("person", x.person); put("amount", x.amount); put("mine", x.mine); put("interest", x.interest); put("interestRate", x.interestRate); put("dueDate", x.dueDate); put("note", x.note); put("paid", x.paid) }) } })
@@ -560,3 +601,4 @@ class FinanceStore(context: Context) {
         return root.toString(2)
     }
 }
+
