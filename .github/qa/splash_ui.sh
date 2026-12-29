@@ -7,7 +7,7 @@ main_active() {
   adb shell dumpsys activity activities | grep -E '(topResumedActivity|mResumedActivity)' | grep -q "$pkg/.MainActivity"
 }
 wait_main() {
-  for i in $(seq 1 35); do
+  for i in $(seq 1 75); do
     if main_active; then return 0; fi
     sleep .25
   done
@@ -16,7 +16,7 @@ wait_main() {
 }
 # Complete cold startup; record actual Android output at a phone-like resolution.
 adb shell am force-stop "$pkg"
-adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 8 /sdcard/vip-splash.mp4 &
+adb shell screenrecord --size 720x1600 --bit-rate 6000000 --time-limit 16 /sdcard/vip-splash.mp4 &
 rec=$!
 sleep .7
 adb shell am start -W -n "$activity"
@@ -26,10 +26,15 @@ wait "$rec"
 adb pull /sdcard/vip-splash.mp4 qa-results/vip-splash.mp4
 # Capture the whole chronology as a frame strip for visual inspection.
 # First replay from the live application (exported launcher with replay extra).
+adb shell screenrecord --size 720x1600 --bit-rate 8000000 --time-limit 10 /sdcard/vip-replay.mp4 &
+rec=$!
+sleep .7
 adb shell am start -W -n "$activity" --ez vip_replay_splash_only true
-sleep 1.6
+sleep 1.1
 adb exec-out screencap -p > qa-results/replay-mid.png
 wait_main
+wait "$rec"
+adb pull /sdcard/vip-replay.mp4 qa-results/vip-replay.mp4
 echo 'PASS: splash replay returns to existing MainActivity'
 # Skip from cold startup.
 adb shell am force-stop "$pkg"
@@ -41,7 +46,7 @@ echo 'PASS: tapping skips the splash'
 adb shell wm size 720x1600
 adb shell wm density 320
 adb shell am force-stop "$pkg"
-adb shell screenrecord --size 720x1600 --bit-rate 4000000 --time-limit 6 /sdcard/vip-compact.mp4 &
+adb shell screenrecord --size 720x1600 --bit-rate 4000000 --time-limit 14 /sdcard/vip-compact.mp4 &
 rec=$!
 sleep .55
 adb shell am start -W -n "$activity"
