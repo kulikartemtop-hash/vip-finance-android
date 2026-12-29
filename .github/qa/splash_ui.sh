@@ -25,7 +25,6 @@ echo 'PASS: animated cold launch reaches MainActivity'
 wait "$rec"
 adb pull /sdcard/vip-splash.mp4 qa-results/vip-splash.mp4
 # Capture the whole chronology as a frame strip for visual inspection.
-ffmpeg -hide_banner -loglevel error -i qa-results/vip-splash.mp4 -vf 'fps=3,scale=216:-1,tile=6x3' -frames:v 1 qa-results/splash-timeline.png
 # First replay from the live application (exported launcher with replay extra).
 adb shell am start -W -n "$activity" --ez vip_replay_splash_only true
 sleep 1.6
@@ -49,7 +48,6 @@ adb shell am start -W -n "$activity"
 wait_main
 wait "$rec"
 adb pull /sdcard/vip-compact.mp4 qa-results/vip-compact.mp4
-ffmpeg -hide_banner -loglevel error -i qa-results/vip-compact.mp4 -vf 'fps=3,scale=216:-1,tile=6x3' -frames:v 1 qa-results/compact-timeline.png
 echo 'PASS: compact portrait startup'
 # Honour Android reduced-motion duration setting, with no animation stall.
 adb shell settings put global animator_duration_scale 0
