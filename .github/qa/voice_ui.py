@@ -1,9 +1,17 @@
 from functional import *
 
 def voice_open():
-    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity","--es","vip_quick_action","voice")
-    time.sleep(1.0)
-    seek("Распознанная фраза")
+    # Enter through the same dashboard Voice Input card as the user.
+    for _ in range(14):
+        _,nodes=dump()
+        matches=match(nodes,"Голосовой ввод")
+        if matches:
+            tap(matches[0]);break
+        adb("shell","input","swipe",540,1400,540,650,450)
+        time.sleep(.5)
+    else:
+        raise AssertionError("Voice Input card not visible")
+    seek("Распознанная фраза",scroll=True)
     click("Получил зарплату 2000",scroll=True)
     # The inserted draft moves the examples downward; return to transcript.
     for _ in range(6):
@@ -32,21 +40,30 @@ def salary_replace(number, expected, screenshot):
     click("Записать",bottom=True)
     time.sleep(.8)
 
+def home_top():
+    click("Главная",bottom=True)
+    for _ in range(14):
+        _,nodes=dump()
+        if match(nodes,"ОБЩИЙ БАЛАНС"):return
+        adb("shell","input","swipe",540,650,540,1400,420)
+        time.sleep(.5)
+    raise AssertionError("Main balance not visible")
+
 def voice_test():
     new_account("QAVoice",0)
     salary_replace("2.000","2000 ₽","voice_salary_2dot000")
-    home()
+    home_top()
     assert_amount("voice_balance_2000",2000)
     salary_replace("2,800","2800 ₽","voice_salary_2comma800")
-    home()
+    home_top()
     assert_amount("voice_balance_4800",4800)
     salary_replace("2,50","2,50 ₽","voice_salary_real_kopecks")
-    home()
+    home_top()
     assert_amount("voice_balance_4802_50",4802.5)
     adb("shell","am","force-stop",PKG);launch()
     assert_amount("voice_balance_persisted",4802.5)
     click("Операции",bottom=True)
-    seek("Зарплату",scroll=True)
+    seek("Зарплат",scroll=True)
     n=snap("voice_income_history")
     ui=" | ".join(values(n)).replace("\u00a0"," ").replace("\u202f"," ")
     assert cash_text(2000) in ui and cash_text(2800) in ui and cash_text(2.5) in ui,ui
