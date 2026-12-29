@@ -22,14 +22,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 
-private fun smartBudgetPeriodBounds(period:String, now:Long=System.currentTimeMillis()):Pair<Long,Long>{
-    val start=Calendar.getInstance().apply{timeInMillis=now;set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}
-    when(period){ "Неделя"->start.add(Calendar.DAY_OF_MONTH,-6); "3 месяца"->{start.set(Calendar.DAY_OF_MONTH,1);start.add(Calendar.MONTH,-2)}; "6 месяцев"->{start.set(Calendar.DAY_OF_MONTH,1);start.add(Calendar.MONTH,-5)}; "Год"->start.set(Calendar.DAY_OF_YEAR,1); else->start.set(Calendar.DAY_OF_MONTH,1) }
-    val end=Calendar.getInstance().apply{timeInMillis=start.timeInMillis}
-    when(period){ "Неделя"->end.add(Calendar.DAY_OF_MONTH,7); "3 месяца"->end.add(Calendar.MONTH,3); "6 месяцев"->end.add(Calendar.MONTH,6); "Год"->end.add(Calendar.YEAR,1); else->end.add(Calendar.MONTH,1) }
-    return start.timeInMillis to end.timeInMillis
-}
-
 @Composable
 fun SmartCenter(
     accounts: List<Account>, tx: List<Transaction>, debts: List<Debt>, goals: List<Goal>,
@@ -71,11 +63,7 @@ fun SmartCenter(
     val debtOutstanding=conv(debtOutstandingRub,"RUB",currency,auto,rates)
     val debtReceivable=conv(debtReceivableRub,"RUB",currency,auto,rates)
     val warnings=budgets.mapNotNull{b->
-        val bounds=smartBudgetPeriodBounds(b.period)
-        val spent=expenses.asSequence().filter{it.timestamp>=bounds.first&&it.timestamp<bounds.second&&it.timestamp<=now}
-            .filter{b.category.isBlank()||it.category==b.category}
-            .filter{b.accountName.isBlank()||it.accountName==b.accountName}
-            .sumOf{conv(it.amount,it.currency,b.currency,auto,rates)}
+        val spent=budgetSpent(b,tx,auto,rates,now)
         if(b.limit>0&&spent/b.limit>=.8)b.name to spent/b.limit*100 else null
     }
     val context=androidx.compose.ui.platform.LocalContext.current
@@ -203,4 +191,5 @@ private fun SmartCard(title: String, subtitle: String, content: @Composable Colu
         }
     }
 }
+
 

@@ -86,16 +86,9 @@ internal fun budgetPeriodBounds(period: String, now: Long = System.currentTimeMi
     return BudgetPeriodBounds(start.timeInMillis, end.timeInMillis)
 }
 
-internal fun budgetSpent(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double {
-    val bounds = budgetPeriodBounds(budget.period, now)
-    return transactions.asSequence()
-        .filter { !it.income && it.operationType != "transfer" }
-        .filter { it.timestamp <= now }
-        .filter { it.timestamp >= bounds.start && it.timestamp < bounds.end }
-        .filter { budget.category.isBlank() || it.category == budget.category }
-        .filter { budget.accountName.isBlank() || it.accountName == budget.accountName }
+internal fun budgetSpent(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double =
+    budgetMatchingTransactions(budget, transactions, now)
         .sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
-}
 
 internal fun budgetHistoricalAverage(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double {
     val current = budgetPeriodBounds(budget.period, now)
@@ -109,12 +102,7 @@ internal fun budgetHistoricalAverage(budget: Budget, transactions: List<Transact
         "Год" -> historyStart.add(Calendar.YEAR, -periods)
         else -> historyStart.add(Calendar.MONTH, -periods)
     }
-    val total = transactions.asSequence()
-        .filter { !it.income && it.operationType != "transfer" }
-        .filter { it.timestamp <= now }
-        .filter { it.timestamp >= historyStart.timeInMillis && it.timestamp < current.start }
-        .filter { budget.category.isBlank() || it.category == budget.category }
-        .filter { budget.accountName.isBlank() || it.accountName == budget.accountName }
+    val total = budgetTransactionsInRange(budget, transactions, historyStart.timeInMillis, current.start, now)
         .sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
     return total / periods
 }
@@ -175,3 +163,4 @@ internal fun goalDeadlineFromPreset(key:String):String{
     }
     return SimpleDateFormat("dd.MM.yyyy",Locale.getDefault()).format(cal.time)
 }
+

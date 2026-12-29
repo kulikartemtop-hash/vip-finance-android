@@ -114,12 +114,20 @@ internal fun Budgets(
     remove: (Budget) -> Unit
 ) {
     val now = System.currentTimeMillis()
-    val current = budgets.map { it to budgetSpent(it, transactions, auto, rates, now) }
+    val matched = budgets.associate { it.id to budgetMatchingTransactions(it, transactions, now) }
+    val current = budgets.map { budget ->
+        budget to matched[budget.id].orEmpty().sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
+    }
     val totalLimit = current.sumOf { conv(it.first.limit, it.first.currency, c, auto, rates) }
+    // The allocation summary must reconcile with each budget. Also show unique actual
+    // expenses separately if several overlapping budgets count the same transaction.
     val totalSpent = current.sumOf { conv(it.second, it.first.currency, c, auto, rates) }
+    val allMatched = matched.values.flatten()
+    val uniqueMatched = allMatched.distinctBy { it.id }
+    val uniqueSpent = uniqueMatched.sumOf { conv(it.amount, it.currency, c, auto, rates) }
     val totalRemaining = totalLimit - totalSpent
     val totalPercent = if (totalLimit > 0) (totalSpent / totalLimit * 100).coerceAtLeast(0.0) else 0.0
-    val exceeded = current.count { it.first.limit > 0 && it.second >= it.first.limit }
+    val exceeded = current.count { it.first.limit > 0 && it.second > it.first.limit + 0.000001 }
     var aiCollapsed by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -139,7 +147,7 @@ internal fun Budgets(
                     if (budgets.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MetricCard("Лимит", money(totalLimit, c), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                            MetricCard("Потрачено", money(totalSpent, c), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                            MetricCard("Учтено", money(totalSpent, c), MaterialTheme.colorScheme.error, Modifier.weight(1f))
                         }
                         VipAnimatedProgressBar(
                             progress = (totalPercent / 100.0).toFloat(),
@@ -150,6 +158,9 @@ internal fun Budgets(
                             Text("${totalPercent.toInt()}% использовано", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Остаток: ${money(totalRemaining, c)}", fontWeight = FontWeight.Bold, color = if (totalRemaining >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                         }
+                        if (allMatched.size != uniqueMatched.size) {
+                            Text("Бюджеты пересекаются. Расходы без повторов: ${money(uniqueSpent, c)}.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -158,7 +169,7 @@ internal fun Budgets(
             item {
                 PremiumEmptyState(
                     title = "Бюджетов пока нет",
-                    description = "Создайте первый лимит расходов по любой категории.",
+                    description = "Создайте первый лимит по названию расхода или по категории.",
                     actionLabel = "Создать бюджет",
                     onAction = add,
                     symbol = "◔"
@@ -169,7 +180,8 @@ internal fun Budgets(
             val ratio = if (x.limit > 0) spent / x.limit else 0.0
             val remaining = x.limit - spent
             val status = when {
-                spent >= x.limit -> "Лимит превышен"
+                spent > x.limit + 0.000001 -> "Лимит превышен"
+                spent >= x.limit - 0.000001 -> "Лимит исчерпан"
                 spent >= x.limit * .9 -> "Осталось меньше 10%"
                 spent >= x.limit * .75 -> "Использовано >75%"
                 else -> "В норме"
@@ -184,7 +196,8 @@ internal fun Budgets(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Text(x.name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(listOf(x.period, x.category.ifBlank { "Все категории" }, x.accountName.ifBlank { "Все счета" }).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(listOf(x.period, if (x.matchingMode == BUDGET_MATCH_SMART) "По названию" else x.category.ifBlank { "Все категории" }, x.accountName.ifBlank { "Все счета" }).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Учтено операций: ${matched[x.id].orEmpty().size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("${(ratio * 100).toInt()}%", fontWeight = FontWeight.ExtraBold, color = statusColor, style = MaterialTheme.typography.titleMedium)
                     }
@@ -208,3 +221,4 @@ internal fun Budgets(
         }
     }
 }
+
