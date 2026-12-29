@@ -55,8 +55,8 @@ jobs:
         if: always()
         run: |
           mkdir -p qa-results
-          adb logcat -d -v brief > qa-results/full-logcat.txt || true
-          adb exec-out screencap -p > qa-results/last-screen.png || true
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
