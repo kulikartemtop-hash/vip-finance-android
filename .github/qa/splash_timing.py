@@ -69,7 +69,15 @@ def skip():
 def replay():
     adb("logcat","-c")
     click("Меню",bottom=True)
-    click("Повторить анимацию запуска",scroll=True)
+    for _ in range(13):
+        _,nodes=dump()
+        found=match(nodes,"Повторить анимацию запуска")
+        if found:
+            tap(found[0]);break
+        adb("shell","input","swipe",540,1400,540,650,450)
+        time.sleep(.5)
+    else:
+        raise AssertionError("Replay menu card not found")
     time_start()
     screen("replay_initial")
     ms=finish()
