@@ -52,8 +52,11 @@ class ReleaseGuardTest(unittest.TestCase):
     def test_manifest_and_signer_parsing(self):
         self.assertEqual(apk_metadata("package: name='com.example.vipfinance' versionCode='1410' versionName='14.1.0' platformBuildVersionName='16'\n"), meta())
         self.assertEqual(certificates("Signer #1 certificate SHA-256 digest: " + "A" * 64 + "\n"), ["a" * 64])
-        with self.assertRaises(ValueError):
-            certificates("unsigned")
+        self.assertEqual(certificates("  Signer #1 certificate #1 SHA-256 digest: " + ":".join(["AB"] * 32) + "\r\n"), ["ab" * 32])
+        self.assertEqual(certificates("Signer (minSdkVersion=24, maxSdkVersion=35) certificate SHA-256 digest: " + "b" * 64 + "\n"), ["b" * 64])
+        for invalid in ("unsigned", "Signer #1 public key SHA-256 digest: " + "a" * 64):
+            with self.assertRaises(ValueError):
+                certificates(invalid)
 
     def test_version_code_must_increase(self):
         verify_compatibility(meta(), meta("14.0.0", 1400), meta(), "v14.0.0", ["a"], ["a"])

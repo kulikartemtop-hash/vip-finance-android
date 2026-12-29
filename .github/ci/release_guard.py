@@ -101,7 +101,7 @@ def apk_metadata(badging):
 
 
 def certificates(output):
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$", output, re.MULTILINE)
+    digests = re.findall(r"^[ \t]*Signer(?:[ \t]+#\d+|[ \t]+\([^\r\n]+\))?[ \t]+certificate(?:[ \t]+#\d+)?[ \t]+SHA-256[ \t]+digest:[ \t]*([0-9a-fA-F:]+)[ \t]*\r?$", output, re.MULTILINE)
     normalized = [digest.lower().replace(":", "") for digest in digests]
     if not normalized or any(len(digest) != 64 for digest in normalized):
         raise ValueError("No valid signing certificate SHA-256 found")
@@ -130,8 +130,14 @@ def verify_apks(args):
     check_asset_bytes(args.previous_size, args.previous_digest, args.previous)
     old = apk_metadata(run_tool(build_tools / "aapt", "dump", "badging", args.previous))
     new = apk_metadata(run_tool(build_tools / "aapt", "dump", "badging", args.candidate))
-    old_signers = certificates(run_tool(build_tools / "apksigner", "verify", "--print-certs", args.previous))
-    new_signers = certificates(run_tool(build_tools / "apksigner", "verify", "--print-certs", args.candidate))
+    old_output = run_tool(build_tools / "apksigner", "verify", "--print-certs", args.previous)
+    new_output = run_tool(build_tools / "apksigner", "verify", "--print-certs", args.candidate)
+    # These public certificate fingerprints are already embedded in the APKs.
+    # Log both successful verification outputs to diagnose SDK output-format changes.
+    print("Previous APK apksigner verification:\n" + old_output)
+    print("Candidate APK apksigner verification:\n" + new_output)
+    old_signers = certificates(old_output)
+    new_signers = certificates(new_output)
     verify_compatibility(new, old, gradle_metadata(args.gradle), args.previous_tag, new_signers, old_signers)
     print(f"Verified package, signature continuity and version upgrade: {old['name']} ({old['code']}) -> {new['name']} ({new['code']})")
 
