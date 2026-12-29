@@ -101,7 +101,7 @@ def apk_metadata(badging):
 
 
 def certificates(output):
-    digests = re.findall(r"^[ \t]*Signer(?:[ \t]+#\d+|[ \t]+\([^\r\n]+\))?[ \t]+certificate(?:[ \t]+#\d+)?[ \t]+SHA-256[ \t]+digest:[ \t]*([0-9a-fA-F:]+)[ \t]*\r?$", output, re.MULTILINE)
+    digests = re.findall(r"^[ \t]*(?:Signer(?:[ \t]+#\d+|[ \t]+\([^\r\n]+\))?|V(?:1|2|3(?:\.1)?|4)[ \t]+Signer(?:[ \t]+#\d+)?:)[ \t]+certificate(?:[ \t]+#\d+)?[ \t]+SHA-256[ \t]+digest:[ \t]*([0-9a-fA-F:]+)[ \t]*\r?$", output, re.MULTILINE)
     normalized = [digest.lower().replace(":", "") for digest in digests]
     if not normalized or any(len(digest) != 64 for digest in normalized):
         raise ValueError("No valid signing certificate SHA-256 found")

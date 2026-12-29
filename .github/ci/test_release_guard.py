@@ -54,6 +54,7 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertEqual(certificates("Signer #1 certificate SHA-256 digest: " + "A" * 64 + "\n"), ["a" * 64])
         self.assertEqual(certificates("  Signer #1 certificate #1 SHA-256 digest: " + ":".join(["AB"] * 32) + "\r\n"), ["ab" * 32])
         self.assertEqual(certificates("Signer (minSdkVersion=24, maxSdkVersion=35) certificate SHA-256 digest: " + "b" * 64 + "\n"), ["b" * 64])
+        self.assertEqual(certificates("V2 Signer: certificate SHA-256 digest: 07ab966b50feefc33f82365a773b6fad897bc003c4f3390f33a0c23c56c933ed\n"), ["07ab966b50feefc33f82365a773b6fad897bc003c4f3390f33a0c23c56c933ed"])
         for invalid in ("unsigned", "Signer #1 public key SHA-256 digest: " + "a" * 64):
             with self.assertRaises(ValueError):
                 certificates(invalid)
