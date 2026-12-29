@@ -143,17 +143,17 @@ internal fun SettingsDialog(
                 ) {
                     // 1. THEME GALLERY & BRIGHTNESS
                     item {
-                        SettingsSection("Цветовой стиль", "Выберите премиальную палитру оформления") {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(vipThemeCatalog) { meta ->
+                        SettingsSection("Цветовой стиль", "Три премиальные темы оформления") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                vipThemeCatalog.forEach { meta ->
                                     val active = style == meta.key
                                     Surface(
                                         modifier = Modifier
-                                            .width(138.dp)
+                                            .fillMaxWidth()
                                             .clip(RoundedCornerShape(18.dp))
                                             .clickable {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                save(c, auto, theme, meta.key, bgStyle, hideBalances, menu)
+                                                save(c, auto, "dark", meta.key, bgStyle, hideBalances, menu)
                                             },
                                         shape = RoundedCornerShape(18.dp),
                                         color = meta.swatchBg,
@@ -162,18 +162,17 @@ internal fun SettingsDialog(
                                             color = if (active) meta.swatchPrimary else Color.White.copy(alpha = 0.14f)
                                         )
                                     ) {
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(meta.swatchPrimary))
-                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(meta.swatchSecondary))
-                                                }
-                                                if (active) {
-                                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = meta.swatchPrimary, modifier = Modifier.size(18.dp))
-                                                }
+                                        Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Box(Modifier.size(48.dp, 38.dp).clip(RoundedCornerShape(10.dp)).background(
+                                                androidx.compose.ui.graphics.Brush.linearGradient(listOf(meta.swatchBg, meta.swatchPrimary.copy(alpha = 0.7f), meta.swatchSecondary))
+                                            ).border(1.dp, meta.swatchPrimary.copy(alpha = 0.6f), RoundedCornerShape(10.dp)))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(meta.title, color = Color(0xFFF4F6F9), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                                Text(meta.subtitle, color = Color(0xFFBFC8D4), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                             }
-                                            Text(meta.title, color = ObsidianTokens.WarmWhite, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                            Text(meta.subtitle, color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            if (active) {
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Выбрана: ${meta.title}", tint = meta.swatchPrimary, modifier = Modifier.size(24.dp))
+                                            }
                                         }
                                     }
                                 }

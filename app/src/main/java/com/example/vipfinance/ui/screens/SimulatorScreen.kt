@@ -62,6 +62,9 @@ internal fun SimulatorScreen(
     val simPoints = remember(currentCapital, simNet) { (0..12).map { m -> currentCapital + simNet * m } }
     val yearEndSim = simPoints.last()
     val yearDelta = yearEndSim - basePoints.last()
+    val chartMuted = ObsidianTokens.MutedBeige
+    val chartAccent = ObsidianTokens.Gold
+    val chartDeep = ObsidianTokens.GoldDeep
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -72,10 +75,10 @@ internal fun SimulatorScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF13121B), contentColor = ObsidianTokens.WarmWhite),
+                colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
                 border = BorderStroke(1.2.dp, ObsidianTokens.Gold.copy(alpha = 0.45f))
             ) {
-                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF111019), Color(0xFF191824), Color(0xFF211C14)))).padding(20.dp)) {
+                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(ObsidianTokens.ShellTop, ObsidianTokens.ShellMid, ObsidianTokens.ShellBottom))).padding(20.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("WHAT-IF СИМУЛЯТОР • ЧЕРЕЗ 12 МЕСЯЦЕВ", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
                         Text(money(yearEndSim, currency), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.WarmWhite)
@@ -111,7 +114,7 @@ internal fun SimulatorScreen(
                             }
                             drawPath(
                                 path = basePath,
-                                color = ObsidianTokens.MutedBeige.copy(alpha = 0.55f),
+                                color = chartMuted.copy(alpha = 0.55f),
                                 style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)))
                             )
 
@@ -134,11 +137,11 @@ internal fun SimulatorScreen(
 
                             drawPath(
                                 path = fillPath,
-                                brush = Brush.verticalGradient(listOf(ObsidianTokens.Gold.copy(alpha = 0.28f), Color.Transparent))
+                                brush = Brush.verticalGradient(listOf(chartAccent.copy(alpha = 0.28f), Color.Transparent))
                             )
                             drawPath(
                                 path = simPath,
-                                brush = Brush.horizontalGradient(listOf(ObsidianTokens.GoldDeep, ObsidianTokens.Gold, ObsidianTokens.Mint)),
+                                brush = Brush.horizontalGradient(listOf(chartDeep, chartAccent, ObsidianTokens.Mint)),
                                 style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
                             )
                             val endPt = pointAt(12, yearEndSim)

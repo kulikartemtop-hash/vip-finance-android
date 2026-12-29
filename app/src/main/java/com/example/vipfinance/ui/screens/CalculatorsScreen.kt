@@ -87,7 +87,7 @@ internal fun CalculatorsScreen(currency: String) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF13121B), contentColor = ObsidianTokens.WarmWhite),
+                    colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
                     border = BorderStroke(1.2.dp, ObsidianTokens.Gold.copy(alpha = 0.45f))
                 ) {
                     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF111019), Color(0xFF1A1924), Color(0xFF211C14)))).padding(20.dp)) {
@@ -155,7 +155,7 @@ internal fun CalculatorsScreen(currency: String) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF13121B), contentColor = ObsidianTokens.WarmWhite),
+                    colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
                     border = BorderStroke(1.2.dp, ObsidianTokens.Gold.copy(alpha = 0.45f))
                 ) {
                     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF111019), Color(0xFF1A1924), Color(0xFF211C14)))).padding(20.dp)) {

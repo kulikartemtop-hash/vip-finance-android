@@ -73,6 +73,7 @@ fun VoiceInputCard(
         }
     }
 
+    val cardAccent = ObsidianTokens.Gold
     val pulseTransition = rememberInfiniteTransition(label = "voiceCardPulse")
     val orbScale by pulseTransition.animateFloat(
         initialValue = 0.94f,
@@ -90,7 +91,7 @@ fun VoiceInputCard(
                 studioOpen = true
             },
         shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF13121C), contentColor = ObsidianTokens.WarmWhite),
+        colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
         border = BorderStroke(1.1.dp, ObsidianTokens.Gold.copy(alpha = 0.42f)),
         elevation = CardDefaults.cardElevation(4.dp)
     ) {
@@ -99,14 +100,14 @@ fun VoiceInputCard(
                 .fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        listOf(Color(0xFF13121C), Color(0xFF191726), Color(0xFF211C14))
+                        listOf(ObsidianTokens.ShellTop, ObsidianTokens.ShellMid, ObsidianTokens.ShellBottom)
                     )
                 )
         ) {
             Canvas(Modifier.matchParentSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(ObsidianTokens.Gold.copy(alpha = 0.16f), Color.Transparent),
+                        listOf(cardAccent.copy(alpha = 0.16f), Color.Transparent),
                         center = Offset(size.width * 0.12f, size.height * 0.5f),
                         radius = size.width * 0.45f * orbScale
                     ),
@@ -637,6 +638,8 @@ private fun VoiceOrbAndEqualizer(
         animationSpec = tween(110),
         label = "smoothRms"
     )
+    val equalizerAccent = ObsidianTokens.Gold
+    val equalizerDeep = ObsidianTokens.GoldDeep
     val orbColor by animateColorAsState(
         targetValue = if (isListening) ObsidianTokens.Mint else ObsidianTokens.Gold,
         label = "orbCol"
@@ -703,8 +706,8 @@ private fun VoiceOrbAndEqualizer(
                 val y = (size.height - h) / 2f
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        if (isListening) listOf(ObsidianTokens.Mint, ObsidianTokens.Gold)
-                        else listOf(ObsidianTokens.Gold.copy(alpha = 0.55f), ObsidianTokens.GoldDeep.copy(alpha = 0.35f))
+                        if (isListening) listOf(ObsidianTokens.Mint, equalizerAccent)
+                        else listOf(equalizerAccent.copy(alpha = 0.55f), equalizerDeep.copy(alpha = 0.35f))
                     ),
                     topLeft = Offset(x, y),
                     size = Size(barW, h),
