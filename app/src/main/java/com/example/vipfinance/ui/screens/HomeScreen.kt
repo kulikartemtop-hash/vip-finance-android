@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.example.vipfinance.*
 import com.example.vipfinance.core.*
 import com.example.vipfinance.ui.components.*
+import com.example.vipfinance.ui.theme.LocalVipFinish
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -147,16 +148,14 @@ internal fun Home(
     }
 
     fun masked(amount: Double, currencyCode: String) = if (hideBalances) "••••••" else money(amount, currencyCode)
-    val themeAccent = MaterialTheme.colorScheme.primary
-    val heroSheenTransition = rememberInfiniteTransition(label = "heroSheen")
-    val sheenOffset by heroSheenTransition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.8f,
-        animationSpec = infiniteRepeatable(tween(4800, delayMillis = 1600, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "sheenOffset"
-    )
+    val finish = LocalVipFinish.current
     val accountsListState = rememberLazyListState()
-    val orderedBlocks = remember(homeBlocks) { homeBlocks.ifEmpty { FinanceStore.DEFAULT_HOME_BLOCKS } }
+    val orderedBlocks = remember(homeBlocks) {
+        val blocks = homeBlocks.ifEmpty { FinanceStore.DEFAULT_HOME_BLOCKS }
+        if (blocks == FinanceStore.DEFAULT_HOME_BLOCKS) {
+            listOf("hero", "accounts", "budgets") + blocks.filterNot { it in setOf("hero", "accounts", "budgets") }
+        } else blocks
+    }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -165,70 +164,11 @@ internal fun Home(
         orderedBlocks.forEachIndexed { blockIdx, blockKey ->
             when (blockKey) {
                 "hero" -> item(key = "blk_hero") {
-                    VipStaggeredAppear(blockIdx) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(30.dp),
-                            elevation = CardDefaults.cardElevation(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1119), contentColor = Color(0xFFF7F4EC)),
-                            border = BorderStroke(1.2.dp, Color(0xFFD9B86C).copy(alpha = 0.45f))
-                        ) {
-                            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF0E111A), Color(0xFF171C2B), Color(0xFF211D16))))) {
-                                Canvas(Modifier.matchParentSize()) {
-                                    drawCircle(
-                                        brush = Brush.radialGradient(listOf(themeAccent.copy(alpha = 0.24f), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.08f), radius = size.width * 0.65f),
-                                        center = Offset(size.width * 0.92f, size.height * 0.08f),
-                                        radius = size.width * 0.65f
-                                    )
-                                    val sx = size.width * sheenOffset
-                                    drawLine(
-                                        brush = Brush.linearGradient(listOf(Color.Transparent, Color(0xFFF3DC9B).copy(alpha = 0.14f), Color.Transparent), start = Offset(sx - 90f, 0f), end = Offset(sx + 90f, size.height)),
-                                        start = Offset(sx - 60f, 0f),
-                                        end = Offset(sx + 60f, size.height),
-                                        strokeWidth = 84f
-                                    )
-                                }
-                                Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFD9B86C)))
-                                            Text("VIP FINANCE  •  PRIVATE", color = Color(0xFFD9B86C), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
-                                        }
-                                        Surface(
-                                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onToggleHideBalances()
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color.White.copy(alpha = 0.09f),
-                                            contentColor = Color(0xFFF7F4EC),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-                                        ) {
-                                            Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Icon(if (hideBalances) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = null, tint = Color(0xFFD9B86C), modifier = Modifier.size(14.dp))
-                                                Text(if (hideBalances) "Скрыто" else "Капитал", color = Color(0xFFF7F4EC), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(if (selected == null) "ОБЩИЙ БАЛАНС" else "СЧЁТ • ${selected.uppercase(Locale.getDefault())}", color = Color(0xFFA9B2C6), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.0.sp)
-                                            Text(if (hideBalances) "••••••" else money(animatedBalance.toDouble(), c), color = Color(0xFFFAF7F0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                                        }
-                                        Box(
-                                            Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFD9B86C).copy(alpha = 0.16f)).border(1.dp, Color(0xFFD9B86C).copy(alpha = 0.48f), RoundedCornerShape(16.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) { Text(sym(c), color = Color(0xFFD9B86C), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.headlineSmall) }
-                                    }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        HeroKpiPill("Доходы", masked(income, c), Color(0xFF62D4B8), Icons.Rounded.ArrowUpward, Modifier.weight(1f))
-                                        HeroKpiPill("Расходы", masked(expense, c), Color(0xFFE56B6F), Icons.Rounded.ArrowDownward, Modifier.weight(1f))
-                                        HeroKpiPill("Остаток", masked(net, c), Color(0xFFD9B86C), Icons.Rounded.TrendingUp, Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    PremiumHomeHero(
+                        balance = animatedBalance.toDouble(), currency = c, selected = selected,
+                        hidden = hideBalances, transactions = transactions, auto = auto, rates = r,
+                        toggle = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleHideBalances() }
+                    )
                 }
 
                 "quick_actions" -> item(key = "blk_quick") {
@@ -272,7 +212,7 @@ internal fun Home(
                                         .size(48.dp)
                                         .clip(RoundedCornerShape(15.dp))
                                         .background(
-                                            if (smartParsed != null) Brush.linearGradient(listOf(ObsidianTokens.GoldLight, ObsidianTokens.Gold, ObsidianTokens.GoldDeep))
+                                            if (smartParsed != null) Brush.linearGradient(finish.buttonStops)
                                             else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant))
                                         )
                                         .clickable(enabled = smartParsed != null) {
@@ -284,7 +224,7 @@ internal fun Home(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Записать", tint = if (smartParsed != null) Color(0xFF1A1304) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Записать", tint = if (smartParsed != null) finish.buttonText else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                                 }
                             }
                             if (smartParsed != null) {
@@ -401,7 +341,7 @@ internal fun Home(
                 "accounts" -> item(key = "blk_accounts") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         VipSectionHeader(
-                            eyebrow = "Кошельки • 3D-карусель",
+                            eyebrow = "Кошельки",
                             title = "Мои счета",
                             subtitle = "${visible.size} активных счетов",
                             action = {
@@ -414,40 +354,24 @@ internal fun Home(
                         )
                         LazyRow(state = accountsListState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(visible) { idx, a ->
-                                val cardAccent = Color(0xFFD9B86C)
+                                val cardAccent = finish.accent
                                 val isSelected = selected == a.name
-                                // 3D perspective tilt based on viewport position
-                                val layoutInfo = accountsListState.layoutInfo
-                                val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
-                                val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
-                                val normOffset = if (itemInfo != null && viewportCenter > 0f) {
-                                    val itemCenter = itemInfo.offset + itemInfo.size / 2f
-                                    ((itemCenter - viewportCenter) / viewportCenter).coerceIn(-1f, 1f)
-                                } else 0f
-                                val rotY = -normOffset * 11f
-                                val cardScale = 1f - abs(normOffset) * 0.045f
-
                                 Card(
                                     modifier = Modifier
-                                        .width(226.dp)
-                                        .graphicsLayer {
-                                            rotationY = rotY
-                                            scaleX = cardScale
-                                            scaleY = cardScale
-                                            cameraDistance = 12f * density
-                                        }
+                                        .width(156.dp)
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             pick(if (isSelected) null else a.name)
                                         },
                                     shape = RoundedCornerShape(24.dp),
                                     elevation = CardDefaults.cardElevation(6.dp),
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF131722), contentColor = Color(0xFFF7F4EC)),
-                                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) Color(0xFFD9B86C) else cardAccent.copy(alpha = 0.45f))
+                                    colors = CardDefaults.cardColors(containerColor = finish.shellMid, contentColor = finish.text),
+                                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) cardAccent else cardAccent.copy(alpha = 0.45f))
                                 ) {
-                                    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF131722), Color(0xFF1B2132))))) {
+                                    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(finish.cardStops))) {
+                                        PremiumMaterial(Modifier.matchParentSize(), compact = true)
                                         Box(Modifier.fillMaxWidth().height(3.dp).background(Brush.horizontalGradient(listOf(cardAccent, cardAccent.copy(alpha = 0.15f)))))
-                                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                                     Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(cardAccent.copy(alpha = 0.24f)).border(1.dp, cardAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
@@ -459,10 +383,10 @@ internal fun Home(
                                                 }
                                             }
                                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(a.name, color = Color(0xFFCDD4E3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                                Text(masked(conv(a.balance, a.currency, c, auto, r), c), color = Color(0xFFFAF7F0), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                                                Text(a.name, color = finish.muted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                Text(masked(conv(a.balance, a.currency, c, auto, r), c), color = finish.text, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                                             }
-                                            Text(a.type.uppercase(), color = Color(0xFF838EA3), style = MaterialTheme.typography.labelSmall, letterSpacing = 0.9.sp)
+                                            Text(a.type.uppercase(), color = finish.muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.9.sp)
                                         }
                                     }
                                 }

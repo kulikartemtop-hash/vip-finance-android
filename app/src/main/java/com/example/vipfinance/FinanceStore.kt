@@ -356,7 +356,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     private fun ensureUnifiedPaletteMigration() {
         if (!prefs.getBoolean("v12_unified_gold_migrated", false)) {
             prefs.edit()
-                .putString("style", "obsidian")
+                .putString("style", VipStyles.GOLD)
                 .putString("bg_style", "gold_glow")
                 .putBoolean("v12_unified_gold_migrated", true)
                 .apply()
@@ -367,16 +367,16 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     fun saveCurrency(v: String) = prefs.edit().putString("currency", v).apply()
     fun loadAutoConversion(): Boolean = prefs.getBoolean("auto_conversion", true)
     fun saveAutoConversion(v: Boolean) = prefs.edit().putBoolean("auto_conversion", v).apply()
-    fun loadTheme(): String = prefs.getString("theme", "system") ?: "system"
+    fun loadTheme(): String = prefs.getString("theme", "dark") ?: "dark"
     fun saveTheme(v: String) = prefs.edit().putString("theme", v).apply()
     fun loadStyle(): String {
         ensureUnifiedPaletteMigration()
-        return when (prefs.getString("style", "obsidian") ?: "obsidian") {
-            "classic" -> "obsidian"; "ocean" -> "emerald"; "graphite" -> "platinum"
-            else -> prefs.getString("style", "obsidian") ?: "obsidian"
-        }
+        val stored = prefs.getString("style", VipStyles.GOLD) ?: VipStyles.GOLD
+        val normalized = VipStyles.normalize(stored)
+        if (stored != normalized) prefs.edit().putString("style", normalized).apply()
+        return normalized
     }
-    fun saveStyle(v: String) = prefs.edit().putString("style", v).apply()
+    fun saveStyle(v: String) = prefs.edit().putString("style", VipStyles.normalize(v)).apply()
     fun loadBackgroundStyle(): String {
         ensureUnifiedPaletteMigration()
         return prefs.getString("bg_style", "gold_glow") ?: "gold_glow"
@@ -549,7 +549,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             }
             root.optJSONObject("settings")?.let { q ->
                 saveCurrency(q.optString("currency", "RUB")); saveAutoConversion(q.optBoolean("autoConversion", true))
-                saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", "obsidian"))
+                saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", VipStyles.GOLD))
                 saveBackgroundStyle(q.optString("bgStyle", "gold_glow")); saveHideBalances(q.optBoolean("hideBalances", false))
                 saveBiometricEnabled(q.optBoolean("biometricEnabled", false)); saveRoundUpStep(q.optInt("roundUpStep", 0))
                 saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))

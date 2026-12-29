@@ -55,10 +55,10 @@ internal fun AutomationScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF13121B), contentColor = ObsidianTokens.WarmWhite),
+                colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
                 border = BorderStroke(1.2.dp, (if (listenerActive) ObsidianTokens.Mint else ObsidianTokens.Gold).copy(alpha = 0.45f))
             ) {
-                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF111019), Color(0xFF191824), Color(0xFF211C14)))).padding(20.dp)) {
+                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(ObsidianTokens.ShellTop, ObsidianTokens.ShellMid, ObsidianTokens.ShellBottom))).padding(20.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.vipfinance.ui.theme.LocalVipFinish
 import com.example.vipfinance.BuildConfig
 import com.example.vipfinance.ui.components.*
 
@@ -47,6 +48,7 @@ internal fun HubScreen(
     onCheckUpdate: () -> Unit,
     onReplaySplash: () -> Unit
 ) {
+    val finish = LocalVipFinish.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -56,6 +58,7 @@ internal fun HubScreen(
         HubItem("Счета", "Счета и карты", "$accountsCount активных", Icons.Rounded.CreditCard, primary),
         HubItem("Категории", "Категории", "$categoriesCount в каталоге", Icons.Rounded.Category, primary),
         HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, primary),
+        HubItem("Аналитика", "Аналитика", "Графики и отчёты", Icons.Rounded.DonutLarge, primary),
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
         HubItem("Подписки", "Радар подписок", "$subscriptionsCount активных", Icons.Rounded.Subscriptions, primary),
@@ -88,22 +91,22 @@ internal fun HubScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF12151F), contentColor = Color(0xFFF7F4EC)),
+                colors = CardDefaults.cardColors(containerColor = finish.shellMid, contentColor = finish.text),
                 border = BorderStroke(1.dp, primary.copy(alpha = 0.35f))
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(Color(0xFF10131D), Color(0xFF191E2E), Color(0xFF231F18))))
+                        .background(Brush.linearGradient(finish.heroStops))
                         .padding(20.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("PRIVATE WEALTH  •  ATELIER", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE2C166), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                            Text("VIP Finance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF9F6EE))
-                            Text("Все инструменты управления капиталом", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5BDCE))
+                            Text("PRIVATE WEALTH  •  ATELIER", style = MaterialTheme.typography.labelSmall, color = finish.accent, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+                            Text("VIP Finance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = finish.text)
+                            Text("Все инструменты управления капиталом", style = MaterialTheme.typography.bodySmall, color = finish.muted)
                         }
-                        Icon(Icons.Rounded.Diamond, contentDescription = null, tint = Color(0xFFE2C166), modifier = Modifier.size(34.dp))
+                        Icon(Icons.Rounded.Diamond, contentDescription = null, tint = finish.accent, modifier = Modifier.size(34.dp))
                     }
                 }
             }

@@ -569,7 +569,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         dialog = "expense"
     }
 
-    val primaryTabs = setOf("Главная", "Операции", "Аналитика", "Хаб")
+    val primaryTabs = setOf("Главная", "Операции", "Бюджеты", "Хаб")
     val isSubScreen = page !in primaryTabs
 
     VIPFinanceTheme(theme = theme, style = style) {
@@ -583,7 +583,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                             title = {
                                 Column {
                                     Text(
-                                        if (page == "Хаб") "Меню" else page,
+                                        if (page == "Главная") "VIP FINANCE" else if (page == "Хаб") "Меню" else page,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onBackground
                                     )

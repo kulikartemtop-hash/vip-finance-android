@@ -27,22 +27,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.vipfinance.ui.theme.LocalVipFinish
 
+// Legacy component names retained so every editor and dialog shares the selected finish.
 internal object ObsidianTokens {
-    val GoldLight = Color(0xFFF3DC9B)
-    val Gold = Color(0xFFD9B86C)
-    val GoldDeep = Color(0xFF9F7A32)
+    val GoldLight: Color @Composable get() = LocalVipFinish.current.highlight
+    val Gold: Color @Composable get() = LocalVipFinish.current.accent
+    val GoldDeep: Color @Composable get() = LocalVipFinish.current.deep
     val Mint = Color(0xFF7CE6D5)
     val Coral = Color(0xFFFF7A7A)
     val Sapphire = Color(0xFF7CA7FF)
 
-    val ShellTop = Color(0xFF1D1B2A)
-    val ShellMid = Color(0xFF14131E)
-    val ShellBottom = Color(0xFF1A171D)
-    val SurfaceInner = Color(0xFF1F1E2C)
-    val FieldBg = Color(0xFF191824)
-    val WarmWhite = Color(0xFFF4EFE6)
-    val MutedBeige = Color(0xFFAFA89C)
+    val ShellTop: Color @Composable get() = LocalVipFinish.current.shellTop
+    val ShellMid: Color @Composable get() = LocalVipFinish.current.shellMid
+    val ShellBottom: Color @Composable get() = LocalVipFinish.current.shellBottom
+    val SurfaceInner: Color @Composable get() = LocalVipFinish.current.inner
+    val FieldBg: Color @Composable get() = LocalVipFinish.current.field
+    val WarmWhite: Color @Composable get() = LocalVipFinish.current.text
+    val MutedBeige: Color @Composable get() = LocalVipFinish.current.muted
     val Hairline = Color(0x26FFFFFF)
 }
 
@@ -181,12 +183,12 @@ internal fun ObsidianGoldButton(
     val bgBrush = when {
         !enabled -> Brush.horizontalGradient(listOf(Color(0xFF2D2B3A), Color(0xFF252432)))
         danger -> Brush.horizontalGradient(listOf(Color(0xFFFF8A8A), Color(0xFFE05252), Color(0xFFB33232)))
-        else -> Brush.horizontalGradient(listOf(ObsidianTokens.GoldLight, ObsidianTokens.Gold, ObsidianTokens.GoldDeep))
+        else -> Brush.horizontalGradient(LocalVipFinish.current.buttonStops)
     }
     val textColor = when {
         !enabled -> Color(0xFF7B7786)
         danger -> Color.White
-        else -> Color(0xFF1A1304)
+        else -> LocalVipFinish.current.buttonText
     }
     Box(
         modifier = modifier

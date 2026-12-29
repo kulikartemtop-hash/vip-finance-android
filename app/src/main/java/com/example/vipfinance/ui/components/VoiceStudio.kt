@@ -90,7 +90,7 @@ fun VoiceInputCard(
                 studioOpen = true
             },
         shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF13121C), contentColor = ObsidianTokens.WarmWhite),
+        colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
         border = BorderStroke(1.1.dp, ObsidianTokens.Gold.copy(alpha = 0.42f)),
         elevation = CardDefaults.cardElevation(4.dp)
     ) {

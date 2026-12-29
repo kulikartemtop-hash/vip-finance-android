@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.vipfinance.core.softLuxuryColor
+import com.example.vipfinance.ui.theme.LocalVipFinish
+import com.example.vipfinance.VipStyles
 
 @Composable
 internal fun VipAmbientBackground(
@@ -59,7 +61,7 @@ internal fun VipAmbientBackground(
                     val h = size.height
                     when (backgroundStyle) {
                         "gold_glow" -> {
-                            val gold = Color(0xFFD9B85B)
+                            val gold = primary
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(gold.copy(alpha = 0.13f), Color.Transparent),
@@ -415,9 +417,10 @@ internal fun FloatingVipDock(
     onAddClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val primaryTabs = setOf("Главная", "Операции", "Аналитика", "Хаб")
+    val primaryTabs = setOf("Главная", "Операции", "Бюджеты", "Хаб")
     val isHubActive = currentPage == "Хаб" || currentPage !in primaryTabs
     val bg = MaterialTheme.colorScheme.background
+    val finish = LocalVipFinish.current
 
     Box(
         modifier = Modifier
@@ -478,11 +481,7 @@ internal fun FloatingVipDock(
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(
-                                        ObsidianTokens.GoldLight,
-                                        ObsidianTokens.Gold,
-                                        ObsidianTokens.GoldDeep
-                                    )
+                                    finish.buttonStops
                                 )
                             )
                             .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape)
@@ -492,13 +491,13 @@ internal fun FloatingVipDock(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Добавить",
-                            tint = Color(0xFF181204),
+                            tint = finish.buttonText,
                             modifier = Modifier.size(28.dp)
                         )
                     }
                 }
 
-                DockTabItem("Аналитика", Icons.Rounded.DonutLarge, currentPage == "Аналитика") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Аналитика") }
+                DockTabItem("Бюджеты", Icons.Rounded.DonutLarge, currentPage == "Бюджеты") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Бюджеты") }
                 DockTabItem("Меню", Icons.Rounded.GridView, isHubActive) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Хаб") }
             }
         }
@@ -888,15 +887,16 @@ internal fun VipGoldCelebrationOverlay(
 ) {
     if (!visible) return
     val progress = remember { Animatable(0f) }
-    val pieces = remember {
+    val finish = LocalVipFinish.current
+    val pieces = remember(finish) {
         List(44) { i ->
             val x = ((i * 37 + 11) % 94 + 3) / 100f
             val delayFrac = (i % 7) * 0.04f
             val speed = 0.65f + (i % 5) * 0.14f
             val size = 5f + (i % 4) * 2.5f
             val col = when (i % 3) {
-                0 -> ObsidianTokens.GoldLight
-                1 -> ObsidianTokens.Gold
+                0 -> finish.highlight
+                1 -> finish.accent
                 else -> ObsidianTokens.Mint
             }
             Triple(Triple(x, delayFrac, speed), size, col)
