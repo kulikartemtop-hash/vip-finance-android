@@ -1086,7 +1086,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 editingGoal = null
             }
             "reminder" -> ReminderDialog({ dialog = "" }) { reminders = reminders + it; s.saveReminders(reminders); if (!guestMode) NotificationHelper.scheduleReminder(context, it); dialog = "" }
-            "budget" -> BudgetDialog(accounts, categories, currency, editingBudget, { dialog = ""; editingBudget = null }) { value -> budgets = if (editingBudget == null) budgets + value else budgets.map { if (it.id == value.id) value else it }; s.saveBudgets(budgets); dialog = ""; editingBudget = null }
+            "budget" -> BudgetDialog(accounts, categories, tx, currency, auto, rates, editingBudget, { dialog = ""; editingBudget = null }) { value -> budgets = if (editingBudget == null) budgets + value else budgets.map { if (it.id == value.id) value else it }; s.saveBudgets(budgets); dialog = ""; editingBudget = null }
             "receiptExpense" -> TransactionDialog(accounts, categories, rates, false, receiptDraft, { dialog = ""; receiptDraft = null }) { add(it); dialog = ""; receiptDraft = null }
             "settings" -> SettingsDialog(
                 guestMode = guestMode,
@@ -1174,4 +1174,5 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
 }
 
 // VIP Finance 9.0 Atelier Private Edition
+
 

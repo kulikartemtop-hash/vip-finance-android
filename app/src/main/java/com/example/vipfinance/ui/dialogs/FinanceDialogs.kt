@@ -246,7 +246,10 @@ internal fun CategoryDialog(existing: Category?, initialKind: String, close: () 
 internal fun BudgetDialog(
     accounts: List<Account>,
     categories: List<Category>,
+    transactions: List<Transaction>,
     c: String,
+    auto: Boolean,
+    rates: Map<String, Double>,
     editing: Budget?,
     close: () -> Unit,
     save: (Budget) -> Unit
@@ -255,19 +258,31 @@ internal fun BudgetDialog(
     var lim by remember(editing?.id) { mutableStateOf(editing?.limit?.toString() ?: "") }
     val expenseCategories = categories.filter { it.kind == "expense" }
     var cat by remember(editing?.id, expenseCategories) {
-        mutableStateOf(
-            editing?.category?.takeIf { saved -> expenseCategories.any { it.name == saved } }
-                ?: if (editing == null) expenseCategories.firstOrNull()?.name.orEmpty() else ""
-        )
+        mutableStateOf(editing?.category?.takeIf { saved -> expenseCategories.any { it.name == saved } } ?: expenseCategories.firstOrNull()?.name.orEmpty())
+    }
+    // Existing unedited budgets keep their old category behavior. An edit opts in
+    // to smart matching unless the owner has explicitly chosen category mode.
+    var matchingMode by remember(editing?.id) {
+        mutableStateOf(if (editing?.matchingMode == BUDGET_MATCH_CATEGORY) BUDGET_MATCH_CATEGORY else BUDGET_MATCH_SMART)
     }
     var acc by remember(editing?.id) { mutableStateOf(editing?.accountName ?: "") }
     var per by remember(editing?.id) { mutableStateOf(editing?.period ?: "Месяц") }
     var budgetCurrency by remember(editing?.id) { mutableStateOf(editing?.currency ?: c) }
     val parsedLimit = lim.replace(" ", "").replace(",", ".").toDoubleOrNull() ?: 0.0
+    val smart = matchingMode == BUDGET_MATCH_SMART
+    val validCriteria = if (smart) budgetKeywords(n).isNotEmpty() else expenseCategories.any { it.name == cat }
+    val draft = Budget(
+        id = editing?.id ?: 0L, name = n.trim(), category = if (smart) "" else cat,
+        accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per, matchingMode = matchingMode
+    )
+    val matched = remember(n, cat, matchingMode, acc, per, transactions) {
+        if (validCriteria) budgetMatchingTransactions(draft, transactions) else emptyList()
+    }
+    val spent = matched.sumOf { conv(it.amount, it.currency, budgetCurrency, auto, rates) }
 
     VipModalDialog(
         title = if (editing == null) "Новый бюджет" else "Изменить бюджет",
-        subtitle = "Установите лимит и период контроля",
+        subtitle = "Лимит учитывает уже совершённые расходы за выбранный период",
         badge = "БЮДЖЕТ",
         iconVector = Icons.Rounded.PieChart,
         onDismiss = close,
@@ -276,17 +291,31 @@ internal fun BudgetDialog(
             ObsidianGoldButton(
                 text = if (editing == null) "Создать" else "Сохранить",
                 icon = Icons.Rounded.Check,
-                enabled = n.isNotBlank() && parsedLimit > 0 && expenseCategories.any { it.name == cat },
+                enabled = n.isNotBlank() && parsedLimit.isFinite() && parsedLimit > 0 && validCriteria,
                 modifier = Modifier.weight(1.4f),
-                onClick = { save(Budget(id = editing?.id ?: System.currentTimeMillis(), name = n.trim(), category = cat, accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per)) }
+                onClick = { save(draft.copy(id = editing?.id ?: System.currentTimeMillis())) }
             )
         }
     ) {
         DialogGroup("Название и лимит") {
-            DialogField("Название", "Например: Продукты на месяц", n, { n = it })
+            DialogField("Название", "Например: Корм коту или здоровье", n, { n = it })
             DialogField("Лимит ($budgetCurrency)", "", lim, { lim = it })
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(currencies) { code -> ObsidianChip(code, selected = budgetCurrency == code, onClick = { budgetCurrency = code }) }
+            }
+        }
+        DialogGroup("Как учитывать расходы") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ObsidianChip("По названию", selected = smart, modifier = Modifier.weight(1f), onClick = { matchingMode = BUDGET_MATCH_SMART })
+                ObsidianChip("По категории", selected = !smart, modifier = Modifier.weight(1f), onClick = { matchingMode = BUDGET_MATCH_CATEGORY })
+            }
+            if (smart) {
+                Text("Умный подбор ищет слова из названия в описании, комментариях, тегах и категориях расходов. Учитываются все категории и выбранный счёт.", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.bodySmall)
+                if (n.isNotBlank() && !validCriteria) {
+                    Text("Уточните название расхода или выберите «По категории».", color = ObsidianTokens.Coral, style = MaterialTheme.typography.labelSmall)
+                }
+            } else {
+                Text("Будут учтены все расходы выбранной категории.", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.bodySmall)
             }
         }
         DialogGroup("Период") {
@@ -296,7 +325,7 @@ internal fun BudgetDialog(
                 }
             }
         }
-        DialogGroup("Категория расхода") {
+        if (!smart) DialogGroup("Категория расхода") {
             if (expenseCategories.isEmpty()) {
                 Text("Сначала добавьте категорию расходов.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
             } else {
@@ -311,6 +340,35 @@ internal fun BudgetDialog(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item { ObsidianChip("Все счета", selected = acc.isBlank(), onClick = { acc = "" }) }
                 items(accounts) { z -> ObsidianChip(z.name, selected = acc == z.name, icon = vipIconVector(z.icon), onClick = { acc = z.name }) }
+            }
+        }
+        DialogGroup("Уже учтено за период") {
+            Text("Найдено операций: ${matched.size}", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Уже потрачено", color = ObsidianTokens.WarmWhite, fontWeight = FontWeight.SemiBold)
+                Text(money(spent, budgetCurrency), color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+            }
+            if (parsedLimit > 0 && parsedLimit.isFinite()) {
+                val available = parsedLimit - spent
+                Text(
+                    if (available < 0) "Превышение: ${money(-available, budgetCurrency)}" else "Осталось: ${money(available, budgetCurrency)}",
+                    color = if (available < 0) ObsidianTokens.Coral else ObsidianTokens.Mint, style = MaterialTheme.typography.labelMedium
+                )
+            }
+            if (matched.isEmpty()) {
+                Text("Совпадающих расходов пока нет. Новые подходящие операции будут считаться автоматически.", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.bodySmall)
+            } else {
+                matched.take(4).forEach { t ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.title.ifBlank { t.category }, color = ObsidianTokens.WarmWhite, style = MaterialTheme.typography.labelMedium)
+                            Text(SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(t.timestamp)), color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(money(conv(t.amount, t.currency, budgetCurrency, auto, rates), budgetCurrency), color = ObsidianTokens.Gold, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (matched.size > 4) Text("И ещё ${matched.size - 4} операций", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
+                Text("Операции не дублируются — бюджет только рассчитывает их сумму.", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -558,4 +616,5 @@ internal fun ReminderDialog(close: () -> Unit, save: (Reminder) -> Unit) {
         }
     }
 }
+
 

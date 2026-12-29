@@ -24,11 +24,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -455,11 +453,6 @@ internal fun Home(
                                                     Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(cardAccent.copy(alpha = 0.24f)).border(1.dp, cardAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                                                         Icon(vipIconVector(a.icon), contentDescription = null, tint = Color(0xFFF9F6EE), modifier = Modifier.size(21.dp))
                                                     }
-                                                    Canvas(Modifier.size(width = 28.dp, height = 20.dp)) {
-                                                        drawRoundRect(color = Color(0xFFE8C978).copy(alpha = 0.85f), cornerRadius = CornerRadius(6f, 6f), style = Stroke(width = 2.4f))
-                                                        drawLine(Color(0xFFE8C978).copy(alpha = 0.60f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.6f)
-                                                        drawLine(Color(0xFFE8C978).copy(alpha = 0.60f), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.6f)
-                                                    }
                                                 }
                                                 Surface(shape = RoundedCornerShape(9.dp), color = Color.White.copy(alpha = 0.14f), contentColor = Color(0xFFF9F6EE), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))) {
                                                     Text(a.currency, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
@@ -561,7 +554,7 @@ internal fun Home(
                                 }
                             }
                             if (budgets.isEmpty()) {
-                                Text("Установите лимит по категориям, чтобы видеть остаток в реальном времени.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Установите лимит по названию расхода или по категории.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedButton(onClick = onOpenBudgets, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Создать бюджет") }
                             } else {
                                 budgets.take(3).forEach { budget ->
@@ -664,3 +657,4 @@ private fun CircularQuickAction(label: String, icon: ImageVector, accent: Color,
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
     }
 }
+

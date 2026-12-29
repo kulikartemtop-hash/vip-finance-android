@@ -49,7 +49,8 @@ data class Budget(
     val accountName: String = "",
     val limit: Double,
     val currency: String = "RUB",
-    val period: String = "Месяц"
+    val period: String = "Месяц",
+    val matchingMode: String = BUDGET_MATCH_LEGACY
 )
 
 data class Debt(
@@ -158,4 +159,5 @@ data class EnvelopeConfig(
     val needsCategories: Set<String> = setOf("Продукты", "Жильё", "Транспорт", "Топливо", "Здоровье", "Связь", "Кредиты", "Налоги и комиссии", "Автомобиль"),
     val wantsCategories: Set<String> = setOf("Рестораны и кафе", "Развлечения", "Покупки", "Одежда и обувь", "Подписки", "Путешествия", "Спорт", "Домашние животные", "Другое")
 )
+
 
