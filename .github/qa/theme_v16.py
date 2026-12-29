@@ -4,8 +4,9 @@ from splash_six import timed, skip, replay
 THEMES=[("Graphite Gold","GRAPHITE GOLD"),("Royal Sapphire","ROYAL SAPPHIRE"),("Titanium Carbon","TITANIUM CARBON")]
 
 def open_settings():
-    click("Настройки")
-    seek("Цветовой стиль")
+    _,nodes=dump()
+    if not match(nodes,"ЦВЕТОВОЙ СТИЛЬ"): click("Настройки")
+    seek("ЦВЕТОВОЙ СТИЛЬ")
     for title,_ in THEMES: seek(title)
     _,nodes=dump()
     observed=" | ".join(values(nodes))
@@ -66,10 +67,16 @@ def persist():
     seek("TITANIUM CARBON")
     return "Selected theme and both transaction records persisted after restart"
 def other_pages():
-    click("Бюджеты",bottom=True)
+    _,nodes=dump()
+    dock=[n for n in nodes if n.get("content-desc")=="Бюджеты" and bounds(n)[2]>bounds(n)[0]]
+    assert dock, "Budget navigation icon missing"
+    tap(dock[-1])
+    seek("+ Бюджет")
+    seek("AI-помощник бюджета")
     snap("budgets_carbon")
     click("Меню",bottom=True)
     click("Аналитика",scroll=True)
+    seek("ПЕРИОД АНАЛИЗА")
     snap("analytics_carbon")
     click("Главная",bottom=True)
     assert_amount("navigation_return",1680)
@@ -77,11 +84,13 @@ def other_pages():
 
 try:
     if test("launch",fresh) and test("seed_accounts_income_expense",seed):
+        ok=True
         for title,hero in THEMES:
-            test(title,lambda t=title,h=hero: choose(t,h))
-        test("hide_balances",privacy)
-        test("theme_and_data_persistence",persist)
-        test("budget_and_analytics_navigation",other_pages)
+            ok=test(title,lambda t=title,h=hero: choose(t,h)) and ok
+        if ok:
+            test("hide_balances",privacy)
+            test("theme_and_data_persistence",persist)
+            test("budget_and_analytics_navigation",other_pages)
     test("scale_zero",lambda:timed(0))
     test("scale_normal",lambda:timed(1))
     test("manual_skip",skip)

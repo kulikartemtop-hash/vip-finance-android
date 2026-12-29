@@ -86,7 +86,7 @@ def edt(label,index,text):
         raise RuntimeError(f"Editable field {label} unavailable: {values(nodes)[:30]}")
     tap(target)
     adb("shell","input","keyevent","KEYCODE_MOVE_END")
-    adb("shell","input","keyevent",*[67]*60)
+    adb("shell","input","keyevent",*[67]*12)
     adb("shell","input","text",text)
     time.sleep(.45)
     # Back dismisses the IME, not the dialog; only send if InputMethod is visible.
