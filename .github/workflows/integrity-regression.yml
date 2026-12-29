@@ -87,7 +87,10 @@ jobs:
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
           adb shell input keyevent 82
+          adb shell wm size 1080x2400
           adb shell wm density 360
+          adb shell wm size
+          adb shell wm density
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
