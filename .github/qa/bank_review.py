@@ -69,9 +69,10 @@ def enable_sms():
         _,ns=dump()
         if not match(ns,"Allow"): break
         click("Allow")
-    find_setting("Период банковской сверки")
-    click("48 ч")
-    click("72 ч")
+    # LazyColumn may show the heading before the filter chips enter the viewport.
+    tap(find_setting("48 ч"))
+    snap("settings_period_48")
+    tap(find_setting("72 ч"))
     snap("settings_period")
     click("Закрыть")
     time.sleep(2)
