@@ -25,13 +25,10 @@ import com.example.vipfinance.ui.components.*
 @Composable
 internal fun AutomationScreen(
     guestMode: Boolean = false,
-    pendingPushes: List<PendingPushTx>,
+    bankReviewCount: Int,
     autoRules: List<AutoCategoryRule>,
     categories: List<Category>,
-    pushAutoAdd: Boolean,
-    onTogglePushAutoAdd: (Boolean) -> Unit,
-    onConfirmPush: (PendingPushTx) -> Unit,
-    onDismissPush: (PendingPushTx) -> Unit,
+    onOpenBankReview: () -> Unit,
     onRefreshPushes: () -> Unit,
     onAddRule: (AutoCategoryRule) -> Unit,
     onDeleteRule: (AutoCategoryRule) -> Unit
@@ -63,7 +60,7 @@ internal fun AutomationScreen(
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("БАНКОВСКИЙ АВТОПИЛОТ", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                                Text("Перехват Push-уведомлений", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.WarmWhite)
+                                Text("Сверка банковских операций", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.WarmWhite)
                             }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -79,76 +76,15 @@ internal fun AutomationScreen(
                             }
                         }
                         Text("Т-Банк, Сбер, Альфа, ВТБ, Озон, Райффайзен, Яндекс Пэй, Газпромбанк, Revolut", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ObsidianGoldButton(
-                                text = if (listenerActive) "Настройки доступа" else "Включить доступ",
-                                icon = Icons.Rounded.NotificationsActive,
-                                modifier = Modifier.weight(1.3f)
-                            ) {
-                                BankNotificationListener.openSettings(context)
-                            }
-                            ObsidianGlassButton(
-                                text = "Тест пуш",
-                                icon = Icons.Rounded.PlayArrow,
-                                accent = ObsidianTokens.Gold,
-                                modifier = Modifier.weight(0.9f)
-                            ) {
-                                BankNotificationListener.processBankText(
-                                    context,
-                                    "Т-Банк",
-                                    "Покупка 350 ₽ в Кофе с аппарата. Доступно 12 400 ₽"
-                                )
-                                listenerActive = BankNotificationListener.isEnabled(context)
-                                onRefreshPushes()
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Записывать автоматически", fontWeight = FontWeight.Bold, color = ObsidianTokens.WarmWhite)
-                                Text("Иначе пуши попадают в очередь подтверждения", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige)
-                            }
-                            Switch(checked = pushAutoAdd, onCheckedChange = onTogglePushAutoAdd)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Pending Push Queue
-        if (pendingPushes.isNotEmpty()) {
-            item {
-                VipSectionHeader(
-                    eyebrow = "Очередь подтверждения",
-                    title = "Входящие пуши (${pendingPushes.size})",
-                    subtitle = "Подтвердите операцию в одно касание"
-                )
-            }
-            items(pendingPushes, key = { it.id }) { p ->
-                val accent = if (p.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                VipCard(modifier = Modifier.fillMaxWidth(), borderColor = accent.copy(alpha = 0.35f)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${p.bankName} • ${p.category}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                Text(p.title, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                                if (p.accountName.isNotBlank()) Text("Счёт: ${p.accountName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(
-                                (if (p.income) "+" else "−") + money(p.amount, p.currency),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = accent
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onConfirmPush(p) }, modifier = Modifier.weight(1.3f), shape = RoundedCornerShape(12.dp)) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Подтвердить", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = { onDismissPush(p) }, modifier = Modifier.weight(0.8f), shape = RoundedCornerShape(12.dp)) {
-                                Text("Скрыть")
-                            }
+                        Text("Проверка за ${BankReviewRepository.hours(context)} ч. Push, разрешённые банковские SMS и распознанные электронные чеки.", style = MaterialTheme.typography.bodySmall)
+                        Text("Операции и остатки — только по вашему подтверждению. Старые удалённые уведомления недоступны.", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+                        ObsidianGoldButton(
+                            text = if (listenerActive) "Настройки доступа" else "Включить доступ",
+                            icon = Icons.Rounded.NotificationsActive,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { BankNotificationListener.openSettings(context) }
+                        Button(onClick = onOpenBankReview, modifier = Modifier.fillMaxWidth()) {
+                            Text("Проверить операции ($bankReviewCount)")
                         }
                     }
                 }
@@ -238,4 +174,5 @@ internal fun AutomationScreen(
         }
     }
 }
+
 

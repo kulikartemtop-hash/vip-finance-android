@@ -48,6 +48,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val pendingActionState = mutableStateOf("")
@@ -101,7 +103,6 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var notificationsEnabled by remember(s) { mutableStateOf(s.loadNotificationsEnabled()) }
     var shakeToHide by remember(s) { mutableStateOf(s.loadShakeToHide()) }
     var screenSecurity by remember(s) { mutableStateOf(s.loadScreenSecurity()) }
-    var pushAutoAdd by remember(s) { mutableStateOf(s.loadPushAutoAdd()) }
     var autoBackupEnabled by remember(s) { mutableStateOf(s.loadAutoBackupEnabled()) }
     var homeBlocks by remember(s) { mutableStateOf(s.loadHomeBlocks()) }
     var hasGuestPin by remember(s) { mutableStateOf(s.hasGuestPin()) }
@@ -189,7 +190,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
     var shoppingItems by remember(s) { mutableStateOf(s.loadShoppingItems()) }
     var projects by remember(s) { mutableStateOf(s.loadProjects()) }
-    var pendingPushes by remember(s) { mutableStateOf(s.loadPendingPushes()) }
+    var bankAlerts by remember(s) { mutableStateOf(emptyList<BankAlert>()) }
+    var bankReviewOpen by remember(s) { mutableStateOf(false) }
+    var bankRefresh by remember(s) { mutableIntStateOf(0) }
+    var bankAutoPrompt by remember(s) { mutableStateOf(true) }
     var envelopeConfig by remember(s) { mutableStateOf(s.loadEnvelopeConfig()) }
     var splitBillOpen by remember { mutableStateOf(false) }
     var voiceQuickOpen by remember { mutableStateOf(false) }
@@ -250,6 +254,52 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var receiptDraft by remember { mutableStateOf<Transaction?>(null) }
     var statementImportDraft by remember { mutableStateOf<List<Transaction>?>(null) }
 
+    // Only the unlocked owner may see/scan the private bank queue. Resume refreshes after
+    // Settings permissions, switching from the bank, or starting the app.
+    DisposableEffect(lifecycleOwner, s) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (!guestMode && event == Lifecycle.Event.ON_RESUME) {
+                bankAutoPrompt = true
+                bankRefresh++
+            }
+        }
+        if (!guestMode) lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(s, bankRefresh) {
+        if (!guestMode) {
+            BankNotificationListener.scanRecent()
+            withContext(Dispatchers.IO) {
+                runCatching { BankReviewRepository.migrateLegacy(context, s) }
+                runCatching { BankReviewRepository.scanSms(context) }
+            }
+            bankAlerts = BankReviewRepository.visible(context)
+            // The listener may be connecting after a cold start.
+            delay(800)
+            BankNotificationListener.scanRecent()
+            bankAlerts = BankReviewRepository.visible(context)
+        }
+    }
+    LaunchedEffect(bankAlerts, hideBalances, dialog, bankAutoPrompt, guestMode) {
+        if (!guestMode && !hideBalances && dialog.isBlank() && bankAlerts.isNotEmpty() && bankAutoPrompt) {
+            bankAutoPrompt = false
+            bankReviewOpen = true
+        }
+    }
+    fun refreshBankReview() {
+        if (guestMode) return
+        bankAlerts = BankReviewRepository.visible(context)
+        bankRefresh++
+    }
+    fun openBankReview() {
+        if (!guestMode) {
+            bankAutoPrompt = false
+            refreshBankReview()
+            bankReviewOpen = true
+        }
+    }
+
+
     LaunchedEffect(pendingQuickAction) {
         if (pendingQuickAction.isNotBlank()) {
             when (pendingQuickAction) {
@@ -294,7 +344,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         return false
     }
 
-    fun record(rawT: Transaction, restoreAllocation: Boolean) {
+    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true) {
         if (!canRecord(rawT)) return
         val t = if (rawT.category == "Без категории" || rawT.category == "Другое" || rawT.category == "Покупки" || rawT.category == "Продукты") applyRulesToTx(rawT) else rawT
         val id = if (tx.any { it.id == t.id }) {
@@ -324,7 +374,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         } else if (stored.balanceApplied) {
             val delta = if (stored.income) stored.amount else -stored.amount
             accounts = accounts.map { if (it.name == source.name) it.copy(balance = it.balance + delta) else it }
-            if (!stored.income && stored.operationType == "expense" && stored.category != "Цели") {
+            if (applyRoundUp && !stored.income && stored.operationType == "expense" && stored.category != "Цели") {
                 val current = accounts.single { it.name == source.name }
                 val goal = if (restoreAllocation) goals.firstOrNull { it.id == t.roundUpGoalId }
                     else goals.firstOrNull { it.id == roundUpGoalId } ?: goals.firstOrNull()
@@ -716,7 +766,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     goals = goals, debts = debts, reminders = reminders,
                                     categories = categories, budgets = budgets, transactions = tx,
                                     templates = templates,
-                                    pendingPushes = pendingPushes,
+                                    bankReviewCount = bankAlerts.size,
                                     homeBlocks = homeBlocks,
                                     hideBalances = hideBalances,
                                     onToggleHideBalances = { hideBalances = !hideBalances; s.saveHideBalances(hideBalances); if (!guestMode) BalanceWidget.updateAll(context) },
@@ -752,19 +802,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                             }
                                         }
                                     },
-                                    onConfirmPush = { push ->
-                                        val targetAcc = accounts.firstOrNull { it.name == push.accountName } ?: accounts.firstOrNull { !it.hidden } ?: accounts.firstOrNull()
-                                        if (targetAcc != null) {
-                                            add(Transaction(id = push.id, title = push.title, amount = push.amount, income = push.income, accountName = targetAcc.name, category = push.category, timestamp = push.timestamp, currency = targetAcc.currency, operationType = if (push.income) "income" else "expense", note = "Автопилот (${push.bankName})"))
-                                            pendingPushes = pendingPushes.filterNot { it.id == push.id }
-                                            s.savePendingPushes(pendingPushes)
-                                            uiScope.launch { snackbarHostState.showSnackbar("Записано: ${push.title}") }
-                                        }
-                                    },
-                                    onDismissPush = { push ->
-                                        pendingPushes = pendingPushes.filterNot { it.id == push.id }
-                                        s.savePendingPushes(pendingPushes)
-                                    },
+                                    onOpenBankReview = ::openBankReview,
                                     onRunTemplate = ::runQuickTemplate,
                                     onAddTemplate = { tpl -> templates = templates + tpl; s.saveTemplates(templates) },
                                     onDeleteTemplate = { tpl -> templates = templates.filterNot { it.id == tpl.id }; s.saveTemplates(templates) },
@@ -783,7 +821,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     remindersCount = reminders.count { !it.done },
                                     cashbackRulesCount = cashbackRules.size,
                                     subscriptionsCount = subscriptions.count { it.active },
-                                    pendingPushesCount = pendingPushes.size,
+                                    pendingPushesCount = bankAlerts.size,
                                     shoppingCount = shoppingItems.count { !it.checked },
                                     projectsCount = projects.count { it.active },
                                     onSplitBill = { splitBillOpen = true },
@@ -804,22 +842,11 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Автопилот" -> AutomationScreen(
                                     guestMode = guestMode,
-                                    pendingPushes = pendingPushes,
+                                    bankReviewCount = bankAlerts.size,
                                     autoRules = autoRules,
                                     categories = categories,
-                                    pushAutoAdd = pushAutoAdd,
-                                    onTogglePushAutoAdd = { enabled -> pushAutoAdd = enabled; s.savePushAutoAdd(enabled) },
-                                    onConfirmPush = { push ->
-                                        val targetAcc = accounts.firstOrNull { it.name == push.accountName } ?: accounts.firstOrNull { !it.hidden } ?: accounts.firstOrNull()
-                                        if (targetAcc != null) {
-                                            add(Transaction(id = push.id, title = push.title, amount = push.amount, income = push.income, accountName = targetAcc.name, category = push.category, timestamp = push.timestamp, currency = targetAcc.currency, operationType = if (push.income) "income" else "expense", note = "Автопилот (${push.bankName})"))
-                                            pendingPushes = pendingPushes.filterNot { it.id == push.id }
-                                            s.savePendingPushes(pendingPushes)
-                                            uiScope.launch { snackbarHostState.showSnackbar("Записано: ${push.title}") }
-                                        }
-                                    },
-                                    onDismissPush = { push -> pendingPushes = pendingPushes.filterNot { it.id == push.id }; s.savePendingPushes(pendingPushes) },
-                                    onRefreshPushes = { pendingPushes = s.loadPendingPushes() },
+                                    onOpenBankReview = ::openBankReview,
+                                    onRefreshPushes = ::refreshBankReview,
                                     onAddRule = { rule -> autoRules = autoRules + rule; s.saveAutoCategoryRules(autoRules) },
                                     onDeleteRule = { rule -> autoRules = autoRules.filterNot { it.id == rule.id }; s.saveAutoCategoryRules(autoRules) }
                                 )
@@ -1029,9 +1056,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         templates = templates.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
                         subscriptions = subscriptions.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
                         cashbackRules = cashbackRules.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
-                        pendingPushes = pendingPushes.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
                         s.saveTransactions(tx); s.saveBudgets(budgets); s.saveTemplates(templates)
-                        s.saveSubscriptions(subscriptions); s.saveCashbackRules(cashbackRules); s.savePendingPushes(pendingPushes)
+                        s.saveSubscriptions(subscriptions); s.saveCashbackRules(cashbackRules)
                         if (selected == original.name) selected = updatedAccount.name
                     }
                 }
@@ -1119,7 +1145,57 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 backup = { s.exportBackupJson() },
                 importBackup = { json -> s.importBackupJson(json) },
                 resetData = { s.resetAllData(); dialog = ""; activity?.recreate() },
-                close = { dialog = "" }
+                close = { dialog = ""; if (!guestMode) { bankAutoPrompt = true; bankRefresh++ } }
+            )
+        }
+        if (!guestMode && bankReviewOpen && !hideBalances && dialog.isBlank()) {
+            BankReviewDialog(
+                alerts = bankAlerts,
+                accounts = accounts,
+                transactions = tx,
+                categories = categories,
+                suggestCategory = { a ->
+                    s.resolveCategoryWithRules(a.title, a.income == true, categories)
+                        ?: if (a.income == true) "Прочие доходы" else "Покупки"
+                },
+                onRecord = { a, account, category ->
+                    val already = tx.any { it.note == "Банковская сверка: ${a.id}" }
+                    val amount = a.amount
+                    if (!already && amount != null && a.income != null && accounts.any { it.name == account.name && it.currency == a.currency }) {
+                        val candidate = Transaction(title = a.title, amount = amount, income = a.income,
+                            accountName = account.name, category = category, timestamp = a.timestamp,
+                            currency = a.currency, note = "Банковская сверка: ${a.id}")
+                        if (canRecord(candidate)) {
+                            record(candidate, false, applyRoundUp = false)
+                            BankReviewRepository.resolve(context, a.id, true)
+                            bankAlerts = BankReviewRepository.visible(context)
+                            if (bankAlerts.isEmpty()) bankReviewOpen = false
+                        }
+                    } else if (already) {
+                        BankReviewRepository.resolve(context, a.id, true)
+                        bankAlerts = BankReviewRepository.visible(context)
+                        if (bankAlerts.isEmpty()) bankReviewOpen = false
+                    }
+                },
+                onResolve = { a, operation ->
+                    BankReviewRepository.resolve(context, a.id, operation)
+                    bankAlerts = BankReviewRepository.visible(context)
+                    if (bankAlerts.isEmpty()) bankReviewOpen = false
+                },
+                onBalance = { a, account ->
+                    val value = a.balance
+                    val newer = tx.any { it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.timestamp + 60_000 }
+                    if (value != null && value.isFinite() && !newer && accounts.any { it.name == account.name && it.currency == a.currency }) {
+                        accounts = accounts.map { if (it.name == account.name) it.copy(balance = value) else it }
+                        s.saveAccounts(accounts)
+                        BalanceWidget.updateAll(context)
+                        BankReviewRepository.resolve(context, a.id, false)
+                        bankAlerts = BankReviewRepository.visible(context)
+                        if (bankAlerts.isEmpty()) bankReviewOpen = false
+                        uiScope.launch { snackbarHostState.showSnackbar("Учётный остаток скорректирован") }
+                    }
+                },
+                onDismiss = { bankReviewOpen = false; bankAutoPrompt = false }
             )
         }
         statementImportDraft?.let { imported ->
@@ -1174,5 +1250,6 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
 }
 
 // VIP Finance 9.0 Atelier Private Edition
+
 
 
