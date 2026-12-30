@@ -5,7 +5,7 @@ CURRENT = os.environ["CURRENT_DEBUG_APK"]
 PREVIOUS = os.environ["PREVIOUS_DEBUG_APK"]
 FIXTURE = os.environ["BANK_FIXTURE_APK"]
 
-def start(wait_for_update=False):
+def start(wait_for_update=False, expect_bank=False):
     adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
     time.sleep(8)
     for i in range(8):
@@ -19,13 +19,15 @@ def start(wait_for_update=False):
         if permission is not None:
             tap(permission)
             continue
-        if match(ns,"ОБЩИЙ БАЛАНС") and (not wait_for_update or i>=4):
+        if expect_bank and match(ns,"Добавить операцию?"):
+            return
+        if not expect_bank and match(ns,"ОБЩИЙ БАЛАНС") and (not wait_for_update or i>=4):
             return
         time.sleep(1)
-    seek("ОБЩИЙ БАЛАНС")
-def restart():
+    seek("Добавить операцию?" if expect_bank else "ОБЩИЙ БАЛАНС")
+def restart(expect_bank=False):
     adb("shell","am","force-stop",PKG)
-    start()
+    start(expect_bank=expect_bank)
 def fresh():
     adb("install","-g",CURRENT,timeout=90)
     start()
@@ -39,7 +41,7 @@ def upgrade():
     new_account("VTB-4582",1000)
     new_account("Sber-4582",500)
     assert_amount("old_version_seed",1500)
-    adb("emu","sms","send","900","Purchase card 4582 100 RUB Balance 400 RUB")
+    print("SYNTHETIC_SMS_SENT "+adb("emu","sms","send","900","Purchase card 4582 100 RUB Balance 400 RUB"),flush=True)
     time.sleep(2)
     adb("shell","am","force-stop",PKG)
     adb("install","-r","-g",CURRENT,timeout=90)
@@ -54,6 +56,11 @@ def find_setting(label):
         adb("shell","input","swipe",540,1580,540,620,450)
         time.sleep(.4)
     raise AssertionError(f"setting not found {label}: {values(ns)}")
+def qa_pref(name):
+    root=ET.fromstring(adb("shell","run-as",PKG,"cat","shared_prefs/vip_finance.xml"))
+    value=root.find(f"./*[@name='{name}']")
+    return value.get("value") if value is not None else None
+
 def enable_sms():
     click("Настройки")
     row=find_setting("Импорт банковских SMS")
@@ -69,13 +76,22 @@ def enable_sms():
         _,ns=dump()
         if not match(ns,"Allow"): break
         click("Allow")
+    assert qa_pref("sms_import_enabled")=="true", "SMS import was not enabled through the settings switch"
     # LazyColumn may show the heading before the filter chips enter the viewport.
     tap(find_setting("48 ч"))
+    assert qa_pref("bank_review_hours")=="48", "48-hour selection not persisted"
     snap("settings_period_48")
     tap(find_setting("72 ч"))
+    assert qa_pref("bank_review_hours")=="72", "72-hour selection not persisted"
     snap("settings_period")
     click("Закрыть")
     time.sleep(2)
+    # With already-granted Android permissions there is no permission activity/resume event.
+    # Exercise the intended startup backfill, and require the expected review modal.
+    _,ns=dump()
+    if not match(ns,"Добавить операцию?"):
+        print("SYNTHETIC_SMS_INBOX "+adb("shell","content","query","--uri","content://sms/inbox","--projection","_id:address:date:date_sent:body",check=False),flush=True)
+        restart(expect_bank=True)
     seek("Добавить операцию?")
     seek("Sber-4582")
     seek("100,00")
