@@ -36,7 +36,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/previous-src"
           git archive v16.0.1 | tar -x -C "$RUNNER_TEMP/previous-src"
           (cd "$RUNNER_TEMP/previous-src" && gradle assembleDebug --no-daemon)
+      - name: Sign both test APKs with one ephemeral QA key
+        env:
+          QA_KEYSTORE: ${{ runner.temp }}/bank-review-qa.p12
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -storetype PKCS12 -keystore "$QA_KEYSTORE" -storepass android -keypass android -alias bankqa -keyalg RSA -keysize 2048 -validity 30 -dname "CN=VIP Finance synthetic QA"
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          for entry in current previous; do
+            if [ "$entry" = current ]; then apk=app/build/outputs/apk/debug/app-debug.apk; else apk="$RUNNER_TEMP/previous-src/app/build/outputs/apk/debug/app-debug.apk"; fi
+            "$APKSIGNER" sign --ks "$QA_KEYSTORE" --ks-pass pass:android --key-pass pass:android --ks-key-alias bankqa --out "$RUNNER_TEMP/$entry-qa.apk" "$apk"
+            "$APKSIGNER" verify --print-certs "$RUNNER_TEMP/$entry-qa.apk" > "$RUNNER_TEMP/$entry-cert.txt"
+          done
+          grep "certificate SHA-256 digest:" "$RUNNER_TEMP/current-cert.txt" > "$RUNNER_TEMP/current-digest.txt"
+          grep "certificate SHA-256 digest:" "$RUNNER_TEMP/previous-cert.txt" > "$RUNNER_TEMP/previous-digest.txt"
+          cmp "$RUNNER_TEMP/current-digest.txt" "$RUNNER_TEMP/previous-digest.txt"
       - name: Build isolated synthetic push fixture
+        env:
+          QA_KEYSTORE: ${{ runner.temp }}/bank-review-qa.p12
         run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/bank-fixture.apk"
       - name: Boot fresh virtual Android device
         run: |
@@ -57,7 +74,8 @@ jobs:
           adb shell settings put global animator_duration_scale 1
       - name: Test fresh install, upgrade, SMS and actual pushes
         env:
-          PREVIOUS_DEBUG_APK: ${{ runner.temp }}/previous-src/app/build/outputs/apk/debug/app-debug.apk
+          PREVIOUS_DEBUG_APK: ${{ runner.temp }}/previous-qa.apk
+          CURRENT_DEBUG_APK: ${{ runner.temp }}/current-qa.apk
           BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
         run: python3 -u .github/qa/bank_review.py
       - name: Capture UI logs

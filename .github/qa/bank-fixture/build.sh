@@ -10,4 +10,4 @@ javac --release 8 -classpath "$jar" -d "$dir/classes" "$root/PostActivity.java"
 "$tools/d8" --min-api 26 --lib "$jar" --output "$dir/dex" "$dir/classes/ru/vtb24/mobilebanking/android/PostActivity.class"
 (cd "$dir/dex"; zip -q "$dir/fixture-unsigned.apk" classes.dex)
 "$tools/zipalign" -f 4 "$dir/fixture-unsigned.apk" "$dir/fixture-aligned.apk"
-"$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$1" "$dir/fixture-aligned.apk"
+"$tools/apksigner" sign --ks "${QA_KEYSTORE:?QA key is required}" --ks-pass pass:android --key-pass pass:android --ks-key-alias bankqa --out "$1" "$dir/fixture-aligned.apk"

@@ -1,7 +1,7 @@
 from functional import *
 from pathlib import Path
 
-CURRENT = "app/build/outputs/apk/debug/app-debug.apk"
+CURRENT = os.environ["CURRENT_DEBUG_APK"]
 PREVIOUS = os.environ["PREVIOUS_DEBUG_APK"]
 FIXTURE = os.environ["BANK_FIXTURE_APK"]
 
