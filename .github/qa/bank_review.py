@@ -154,11 +154,23 @@ def other():
     restart()
     assert_amount("dismiss_persists",1100)
     return "OTP filtered, unknown card not assigned, skipped alert never modifies account or reappears"
+def seed_push_only():
+    adb("install","-g",CURRENT,timeout=90)
+    start()
+    new_account("VTB-4582",1000)
+    new_account("Sber-4582",400)
+    assert_amount("push_only_seed",1400)
+    return "Fresh candidate seeded through UI, same balances as after verified historical SMS scenario"
+
+PUSH_ONLY = os.environ.get("QA_MODE")=="push_only"
 try:
-    if test("fresh_install",fresh) and test("upgrade_preserves_data",upgrade):
+    if PUSH_ONLY:
+        if test("seed_push_only",seed_push_only) and test("actual_push_balance_and_dedup",push):
+            test("otp_unknown_card_dismiss",other)
+    elif test("fresh_install",fresh) and test("upgrade_preserves_data",upgrade):
         if test("historical_sms_and_period",enable_sms) and test("actual_push_balance_and_dedup",push):
             test("otp_unknown_card_dismiss",other)
 finally:
     (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
     print("FINAL_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
-    if len(RESULTS)!=5 or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)
+    if len(RESULTS)!=(3 if PUSH_ONLY else 5) or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)
