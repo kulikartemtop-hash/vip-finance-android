@@ -113,7 +113,10 @@ def post(scenario):
     notification_dump=adb("shell","dumpsys","notification")
     print("SYNTHETIC_PUSH_SYSTEM_RECORDS "+repr([line.strip() for line in notification_dump.splitlines() if ("ru.vtb24.mobilebanking.android" in line or "BankNotificationListener" in line)][:40]),flush=True)
     print("SYNTHETIC_ALERT_QUEUE "+adb("shell","run-as",PKG,"cat","no_backup/bank-review-v1.json",check=False),flush=True)
-    start(expect_bank=scenario in ("purchase","unknown"))
+    try:
+        start(expect_bank=scenario in ("purchase","unknown"))
+    finally:
+        print("SYNTHETIC_LISTENER_TRACE "+adb("logcat","-d","-s","BankQaTrace:I","*:S",check=False),flush=True)
 def push():
     adb("install","-g",FIXTURE,timeout=90)
     # Grant on the isolated emulator through the actual Android settings screen
