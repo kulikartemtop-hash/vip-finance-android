@@ -5,12 +5,23 @@ CURRENT = os.environ["CURRENT_DEBUG_APK"]
 PREVIOUS = os.environ["PREVIOUS_DEBUG_APK"]
 FIXTURE = os.environ["BANK_FIXTURE_APK"]
 
-def start():
+def start(wait_for_update=False):
     adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
     time.sleep(8)
-    _,ns=dump()
-    for label in ("Allow","Разрешить"):
-        if match(ns,label): click(label); break
+    for i in range(8):
+        _,ns=dump()
+        if match(ns,"VIP UPDATE") and match(ns,"Позже"):
+            snap("old_version_update_detected")
+            tap(match(ns,"Позже")[0])
+            wait_for_update=False
+            continue
+        permission=next((match(ns,label)[0] for label in ("Allow","Разрешить") if match(ns,label)),None)
+        if permission is not None:
+            tap(permission)
+            continue
+        if match(ns,"ОБЩИЙ БАЛАНС") and (not wait_for_update or i>=4):
+            return
+        time.sleep(1)
     seek("ОБЩИЙ БАЛАНС")
 def restart():
     adb("shell","am","force-stop",PKG)
@@ -24,7 +35,7 @@ def fresh():
     return "New build clean install and no phantom alerts"
 def upgrade():
     adb("install","-g",PREVIOUS,timeout=90)
-    start()
+    start(wait_for_update=True)
     new_account("VTB-4582",1000)
     new_account("Sber-4582",500)
     assert_amount("old_version_seed",1500)
