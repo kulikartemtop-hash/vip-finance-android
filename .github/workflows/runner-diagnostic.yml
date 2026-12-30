@@ -1,0 +1,21 @@
+name: Runner availability diagnostic
+on:
+  push:
+    branches: [qa/runner-diagnostic-20261230]
+permissions: {}
+jobs:
+  ubuntu-latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Standard latest runner assigned"
+  ubuntu-2204:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Alternate Ubuntu runner assigned"
+  ubuntu-slim:
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - run: echo "Slim runner assigned"
