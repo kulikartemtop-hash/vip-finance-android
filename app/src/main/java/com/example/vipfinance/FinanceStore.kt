@@ -444,6 +444,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     fun loadRatesTime(): Long = prefs.getLong("rates_time", 0L)
 
     fun resetAllData() {
+        if (!guestSession) BankReviewRepository.clear(appContext)
         db.clearAll()
         prefs.edit().clear().commit()
     }
@@ -601,5 +602,6 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         return root.toString(2)
     }
 }
+
 
 

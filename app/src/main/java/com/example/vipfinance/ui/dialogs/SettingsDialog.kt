@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.vipfinance.BankReviewRepository
+import com.example.vipfinance.BANK_WINDOWS
 import com.example.vipfinance.core.*
 import com.example.vipfinance.ui.components.*
 import com.example.vipfinance.ui.theme.vipThemeCatalog
@@ -97,10 +99,13 @@ internal fun SettingsDialog(
     val notifPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!guestMode) onToggleNotifications(granted)
     }
-    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    var bankHours by remember { mutableIntStateOf(BankReviewRepository.hours(context)) }
+    var smsHistoryGranted by remember { mutableStateOf(!guestMode && BankReviewRepository.canReadSms(context)) }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         if (!guestMode) {
-            smsImportEnabled = granted
-            context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", granted).apply()
+            smsHistoryGranted = BankReviewRepository.canReadSms(context)
+            smsImportEnabled = smsHistoryGranted || BankReviewRepository.canReceiveSms(context)
+            BankReviewRepository.setSmsEnabled(context, smsImportEnabled)
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -345,17 +350,35 @@ internal fun SettingsDialog(
                         SettingsToggleRow(
                             icon = Icons.Rounded.Sms,
                             title = "Импорт банковских SMS",
-                            subtitle = "Автоматически добавлять операции из SMS-уведомлений",
+                            subtitle = if (smsHistoryGranted) "История SMS доступна; только подтверждение банковских операций" else "История SMS требует разрешения Android; новые SMS — при доступе",
                             checked = smsImportEnabled,
                             onCheckedChange = { enabled ->
                                 if (!enabled) {
                                     smsImportEnabled = false
                                     context.getSharedPreferences("vip_finance", android.content.Context.MODE_PRIVATE).edit().putBoolean("sms_import_enabled", false).apply()
                                 } else {
-                                    smsPermissionLauncher.launch(android.Manifest.permission.RECEIVE_SMS)
+                                    smsPermissionLauncher.launch(arrayOf(android.Manifest.permission.RECEIVE_SMS, android.Manifest.permission.READ_SMS))
                                 }
                             }
                         )
+                    }
+
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Период банковской сверки", fontWeight = FontWeight.Bold)
+                            Text("При запуске проверяем доступные пуши, SMS и уведомления о чеках. Личные сообщения и коды не сохраняются.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BANK_WINDOWS.forEach { hours ->
+                                    FilterChip(selected = bankHours == hours, onClick = {
+                                        bankHours = hours
+                                        BankReviewRepository.setHours(context, hours)
+                                    }, label = { Text("$hours ч") })
+                                }
+                            }
+                            if (smsImportEnabled && !smsHistoryGranted) TextButton(onClick = {
+                                smsPermissionLauncher.launch(arrayOf(android.Manifest.permission.RECEIVE_SMS, android.Manifest.permission.READ_SMS))
+                            }) { Text("Запросить доступ к истории SMS") }
+                        }
                     }
 
                     item {
@@ -822,4 +845,5 @@ private fun SettingsToggleRow(
         }
     }
 }
+
 

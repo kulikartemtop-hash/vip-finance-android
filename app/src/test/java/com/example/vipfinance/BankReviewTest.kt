@@ -1,0 +1,96 @@
+package com.example.vipfinance
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BankReviewTest {
+    private val now = 1750000000000L
+    private fun parse(text: String, at: Long = now, source: String = "Push", key: String = "a") =
+        BankReview.parse("ВТБ", text, at, source, key)
+    private val purchase = "Покупка. Карта **4582 750 ₽ в Магнит. Доступно 12 400,50 ₽"
+
+    @Test fun rublesAndActualBalance() {
+        val a = parse(purchase)!!
+        assertEquals("4582", a.card)
+        assertEquals(750.0, a.amount!!, 0.001)
+        assertEquals(false, a.income)
+        assertEquals(12400.50, a.balance!!, 0.001)
+        assertEquals("RUB", a.currency)
+        assertEquals(now, a.timestamp)
+        assertTrue(a.pending)
+    }
+    @Test fun incomeAndRefund() {
+        assertEquals(true, parse("Зачисление на карту МИР-4582 +2 000 р. Остаток 3 000 р.")!!.income)
+        assertEquals(true, parse("Возврат покупки 50 ₽ Карта 4582")!!.income)
+    }
+    @Test fun balanceOnlyNotExpense() {
+        val a = parse("Карта 4582. Баланс 150 ₽")!!
+        assertNull(a.amount)
+        assertTrue(a.operationResolved)
+        assertEquals(150.0, a.balance!!, 0.001)
+    }
+    @Test fun noOtpDeclineOrPromo() {
+        assertNull(parse("Код 1234. Покупка 900 ₽ Никому не сообщайте"))
+        assertNull(parse("Отказ. Покупка 900 ₽ по карте 4582"))
+        assertNull(parse("Подтвердите оплату 100 ₽"))
+        assertNull(parse("Кредит до 500000 ₽"))
+        assertNull(parse("Скидка 30 ₽"))
+    }
+    @Test fun bankSendersAndReceipt() {
+        assertEquals("Сбер", BankReview.smsBank("900"))
+        assertEquals("Т-Банк", BankReview.smsBank("T-Bank"))
+        assertEquals("Альфа-Банк", BankReview.smsBank("ALFA-BANK"))
+        assertEquals("ВТБ", BankReview.smsBank("VTB"))
+        assertNull(BankReview.smsBank("+79991234567"))
+        val a = BankReview.parse("Электронный чек", "Электронный чек. Чек покупки 350 ₽", now, "SMS", "OFD")!!
+        assertEquals(350.0, a.amount!!, 0.001)
+        assertNull(a.balance)
+    }
+    @Test fun accountMustMatchBankCardAndCurrency() {
+        val a = parse(purchase)!!
+        val good = Account("VTB-4582", 1000.0)
+        assertNull(BankReview.suggestedAccount(a, listOf(Account("Сбер 4582", 100.0))))
+        assertEquals(good, BankReview.suggestedAccount(a, listOf(Account("Сбер 4582", 100.0), good)))
+        assertNull(BankReview.suggestedAccount(a, listOf(good, Account("ВТБ карта 4582", 2.0))))
+        assertNull(BankReview.suggestedAccount(a, listOf(good.copy(currency = "USD"))))
+        assertNull(BankReview.suggestedAccount(parse("Покупка 750 ₽")!!, listOf(good)))
+    }
+    @Test fun rescanAndStrongCrossSourceDuplicate() {
+        val a = parse(purchase)!!
+        val sms = parse(purchase, now+1000, "SMS", "900")!!
+        val resolved = a.copy(operationResolved = true)
+        val merged = BankReview.merge(listOf(resolved), sms)
+        assertEquals(1, merged.size)
+        assertTrue(merged.single().operationResolved)
+        assertEquals(setOf("Push","SMS"), merged.single().sources)
+        assertEquals(merged, BankReview.merge(merged, sms))
+        // Two same-value actual alerts from same channel remain distinct.
+        assertEquals(2, BankReview.merge(merged, parse(purchase, now+2000, "SMS", "900")!!).size)
+    }
+    @Test fun identicalPurchasesAndDifferentBanksAreNotCollapsed() {
+        val a = parse(purchase)!!
+        assertEquals(2, BankReview.merge(listOf(a), parse(purchase, now+1000)!!).size)
+        val other = BankReview.parse("Сбер",purchase,now,"SMS","900")!!
+        assertEquals(2, BankReview.merge(listOf(a),other).size)
+    }
+    @Test fun windowsAndLatestBalance() {
+        val old = parse(purchase, now-49*BANK_HOUR, key="old")!!
+        val middle = parse(purchase, now-25*BANK_HOUR, key="middle")!!
+        val recent = parse(purchase, now-2*BANK_HOUR, key="recent")!!
+        val alerts = listOf(old,middle,recent)
+        assertEquals(1, BankReview.visible(alerts,now,24).size)
+        assertEquals(2, BankReview.visible(alerts,now,48).size)
+        val list = BankReview.visible(alerts,now,72)
+        assertEquals(3,list.size)
+        assertTrue(list.first().balanceResolved)
+        assertFalse(list.last().balanceResolved)
+        assertTrue(BankReview.visible(listOf(recent.copy(operationResolved=true,balanceResolved=true)),now,72).isEmpty())
+    }
+    @Test fun possibleManualDuplicateOnlyForSelectedAccount() {
+        val a = parse(purchase)!!
+        val account = Account("VTB-4582", 1000.0)
+        val tx = Transaction(title="Продукты",amount=750.0,income=false,accountName=account.name,timestamp=now-60000)
+        assertEquals(listOf(tx),BankReview.similarTransactions(a,account,listOf(tx,tx.copy(accountName="Сбер 4582"), tx.copy(timestamp=now-3*BANK_HOUR))))
+        assertEquals(emptyList<Transaction>(), BankReview.similarTransactions(a,account,listOf(tx.copy(income=true))))
+    }
+}

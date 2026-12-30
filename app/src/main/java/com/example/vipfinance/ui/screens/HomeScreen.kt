@@ -60,7 +60,7 @@ internal fun Home(
     budgets: List<Budget>,
     transactions: List<Transaction>,
     templates: List<QuickTemplate>,
-    pendingPushes: List<PendingPushTx>,
+    bankReviewCount: Int,
     homeBlocks: List<String>,
     hideBalances: Boolean,
     onToggleHideBalances: () -> Unit,
@@ -68,8 +68,7 @@ internal fun Home(
     onQuickIncome: () -> Unit,
     onQuickTransfer: () -> Unit,
     onSmartInputSubmit: (SmartParsedTx) -> Unit,
-    onConfirmPush: (PendingPushTx) -> Unit,
-    onDismissPush: (PendingPushTx) -> Unit,
+    onOpenBankReview: () -> Unit,
     onRunTemplate: (QuickTemplate) -> Unit,
     onAddTemplate: (QuickTemplate) -> Unit,
     onDeleteTemplate: (QuickTemplate) -> Unit,
@@ -240,26 +239,13 @@ internal fun Home(
                     }
                 }
 
-                "push_inbox" -> if (pendingPushes.isNotEmpty()) item(key = "blk_push") {
-                    val first = pendingPushes.first()
-                    val accent = if (first.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                "push_inbox" -> if (bankReviewCount > 0) item(key = "blk_push") {
                     VipCard(modifier = Modifier.fillMaxWidth(), borderColor = ObsidianTokens.Gold.copy(alpha = 0.50f)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("АВТОПИЛОТ • ${first.bankName.uppercase()} (${pendingPushes.size})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
-                                TextButton(onClick = { onNavigate("Автопилот") }, contentPadding = PaddingValues(0.dp)) { Text("Все →", style = MaterialTheme.typography.labelSmall) }
-                            }
-                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(first.title, fontWeight = FontWeight.Bold)
-                                    Text("${first.category} • ${first.accountName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text((if (first.income) "+" else "−") + money(first.amount, first.currency), fontWeight = FontWeight.ExtraBold, color = accent)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onConfirmPush(first) }, modifier = Modifier.weight(1.3f), shape = RoundedCornerShape(12.dp)) { Text("Записать", fontWeight = FontWeight.Bold) }
-                                OutlinedButton(onClick = { onDismissPush(first) }, modifier = Modifier.weight(0.7f), shape = RoundedCornerShape(12.dp)) { Text("Скрыть") }
-                            }
+                            Text("БАНКОВСКАЯ СВЕРКА", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
+                            Text("На проверку: $bankReviewCount", fontWeight = FontWeight.Bold)
+                            Text("Операции и остатки меняются только после вашего подтверждения.", style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = onOpenBankReview, enabled = !hideBalances, modifier = Modifier.fillMaxWidth()) { Text("Проверить") }
                         }
                     }
                 }
@@ -581,4 +567,5 @@ private fun CircularQuickAction(label: String, icon: ImageVector, accent: Color,
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
     }
 }
+
 
