@@ -116,12 +116,35 @@ def post(scenario):
     start(expect_bank=scenario in ("purchase","unknown"))
 def push():
     adb("install","-g",FIXTURE,timeout=90)
-    grant=adb("shell","cmd","notification","allow_listener",PKG+"/.BankNotificationListener")
-    print("SYNTHETIC_LISTENER_GRANT "+grant,flush=True)
-    listeners=adb("shell","settings","get","secure","enabled_notification_listeners")
-    assert PKG in listeners, f"Notification listener not granted: {listeners}"
-    print("SYNTHETIC_LISTENERS "+listeners,flush=True)
+    # Grant on the isolated emulator through the actual Android settings screen
+    # rather than assuming a silent shell command successfully changed access.
+    adb("shell","am","start","-W","-a","android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+    time.sleep(2)
+    snap("android_listener_list")
+    click("VIP Finance",scroll=True)
+    time.sleep(1)
+    ns=snap("android_listener_detail")
+    if match(ns,"Allow notification access"):
+        tap(match(ns,"Allow notification access")[0])
+    elif match(ns,"Разрешить доступ к уведомлениям"):
+        tap(match(ns,"Разрешить доступ к уведомлениям")[0])
+    else:
+        switches=[n for n in ns if n.get("class","").endswith("Switch")]
+        assert switches, "Android notification access switch unavailable"
+        tap(switches[0])
+    time.sleep(1)
+    ns=snap("android_listener_confirmation")
+    for label in ("Allow","Разрешить"):
+        exact=[n for n in ns if n.get("text")==label and n.get("enabled")=="true"]
+        if exact:
+            tap(exact[0]); break
     time.sleep(5)
+    listeners=adb("shell","settings","get","secure","enabled_notification_listeners")
+    print("SYNTHETIC_LISTENERS "+listeners,flush=True)
+    state=adb("shell","dumpsys","notification")
+    print("SYNTHETIC_LISTENER_STATE "+repr([line.strip() for line in state.splitlines() if "BankNotificationListener" in line][:40]),flush=True)
+    assert PKG in listeners or any(PKG in line and "BankNotificationListener" in line for line in state.splitlines()), "Notification access not granted in Android settings"
+    start()
     post("purchase")
     seek("Добавить операцию?")
     seek("VTB-4582")
