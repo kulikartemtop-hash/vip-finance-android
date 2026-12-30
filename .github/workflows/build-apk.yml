@@ -14,7 +14,8 @@ permissions:
 # additionally verify the current main SHA immediately before publication.
 concurrency:
   group: vip-finance-${{ github.ref }}
-  cancel-in-progress: false
+  # One explicit restart of the confirmed unstarted queue; all other runs keep the normal protection.
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Restart queued VIP Finance 16.1.0 build' }}
 
 jobs:
   build:
