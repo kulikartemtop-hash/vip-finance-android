@@ -1,5 +1,8 @@
 package com.example.vipfinance.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.vipfinance.ui.theme.LocalVipFinish
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -150,31 +158,72 @@ internal fun SmartCalendar(
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){MetricCard("Доходы",money(income,c),MaterialTheme.colorScheme.primary,Modifier.weight(1f));MetricCard("Расходы",money(expense,c),MaterialTheme.colorScheme.error,Modifier.weight(1f));MetricCard("Итог",money(net,c),if(net>=0)MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,Modifier.weight(1f))}}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEach{Text(it,Modifier.weight(1f),textAlign=TextAlign.Center,style=MaterialTheme.typography.labelSmall)}}}
             item{
-                Column(Modifier.fillMaxWidth().pointerInput(monthOffset){var dragTotal=0f;detectHorizontalDragGestures(onHorizontalDrag={_,amount->dragTotal+=amount},onDragEnd={if(dragTotal < -60f){monthOffset++;selectedDay=null}else if(dragTotal > 60f){monthOffset--;selectedDay=null};dragTotal=0f},onDragCancel={dragTotal=0f})},verticalArrangement=Arrangement.spacedBy(4.dp)){for(row in 0 until cells/7){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){for(col in 0 until 7){val index=row*7+col;val day=index-firstWeekDay+1;if(day in 1..daysInMonth){val items=dayTx[day].orEmpty();val di=items.filter{it.income}.sumOf{conv(it.amount,it.currency,c,auto,rates)};val de=items.filter{!it.income}.sumOf{conv(it.amount,it.currency,c,auto,rates)};val rc=dayRem[day]?.size?:0;val gc=goalDeadlines[day]?.size?:0;val dc=debtDeadlines[day]?.size?:0;val sc=daySubscriptions[day]?.size?:0;Card(onClick={selectedDay=day},modifier=Modifier.weight(1f).height(82.dp),shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=if(selectedDay==day)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)){Column(Modifier.fillMaxSize().padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(1.dp)){Text(day.toString(),fontWeight=FontWeight.Bold);Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){if(di>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary));if(de>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error));if(rc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary));if(gc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF8E24AA)));if(dc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFB8C00)));if(sc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))};if(sc>0)Text("Подп. $sc",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error,maxLines=1);if(di>0)Text("+"+money(di,c),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary,maxLines=1);if(de>0)Text("-"+money(de,c),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error,maxLines=1)}}}else Spacer(Modifier.weight(1f).height(78.dp))}}}}
+                Column(Modifier.fillMaxWidth().pointerInput(monthOffset){var dragTotal=0f;detectHorizontalDragGestures(onHorizontalDrag={_,amount->dragTotal+=amount},onDragEnd={if(dragTotal < -60f){monthOffset++;selectedDay=null}else if(dragTotal > 60f){monthOffset--;selectedDay=null};dragTotal=0f},onDragCancel={dragTotal=0f})},verticalArrangement=Arrangement.spacedBy(4.dp)){for(row in 0 until cells/7){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){for(col in 0 until 7){val index=row*7+col;val day=index-firstWeekDay+1;if(day in 1..daysInMonth){val items=dayTx[day].orEmpty();val di=items.filter{it.income}.sumOf{conv(it.amount,it.currency,c,auto,rates)};val de=items.filter{!it.income}.sumOf{conv(it.amount,it.currency,c,auto,rates)};val rc=dayRem[day]?.size?:0;val gc=goalDeadlines[day]?.size?:0;val dc=debtDeadlines[day]?.size?:0;val sc=daySubscriptions[day]?.size?:0;Card(onClick={selectedDay=day},modifier=Modifier.weight(1f).height(82.dp),shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=animateColorAsState(if(selectedDay==day)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, tween(180), label="calendarDay").value)){Column(Modifier.fillMaxSize().padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(1.dp)){Text(day.toString(),fontWeight=FontWeight.Bold);Row(horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){if(di>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary));if(de>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error));if(rc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary));if(gc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF8E24AA)));if(dc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFB8C00)));if(sc>0)Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))};if(sc>0)Text("Подп. $sc",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error,maxLines=1);if(di>0)Text("+"+money(di,c),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary,maxLines=1);if(de>0)Text("-"+money(de,c),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error,maxLines=1)}}}else Spacer(Modifier.weight(1f).height(78.dp))}}}}
             }
             if(selectedDay!=null)item{
-                Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),elevation=CardDefaults.cardElevation(4.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                    Text(dayLabel(selectedDay!!),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                    val di=selected.filter{it.income}.sumOf{conv(it.amount,it.currency,c,auto,rates)};val de=selected.filter{!it.income}.sumOf{conv(it.amount,it.currency,c,auto,rates)}
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){MetricCard("Доход",money(di,c),MaterialTheme.colorScheme.primary,Modifier.weight(1f));MetricCard("Расход",money(de,c),MaterialTheme.colorScheme.error,Modifier.weight(1f))}
-                    Text("Итог дня: "+money(di-de,c),fontWeight=FontWeight.Bold)
-                    selected.forEach{t->Row(Modifier.fillMaxWidth(),Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(t.title,fontWeight=FontWeight.SemiBold);Text(t.category,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Text((if(t.income)"+" else "-")+money(conv(t.amount,t.currency,c,auto,rates),c),color=if(t.income)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold)}}
-                    selectedReminders.forEach{Text("⏰ "+it.title,color=MaterialTheme.colorScheme.tertiary,fontWeight=FontWeight.SemiBold)}
-                    selectedGoals.forEach{Text("🎯 Цель: "+it.name+" • осталось "+money((it.target-it.saved).coerceAtLeast(0.0),it.currency),color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)}
-                    selectedDebts.forEach{d0->Text("💳 "+(if(d0.mine)"Вернуть долг: " else "Ожидается возврат: ")+d0.person+" • "+money((d0.amount-d0.paid).coerceAtLeast(0.0),"RUB"),color=Color(0xFFFB8C00),fontWeight=FontWeight.SemiBold)}
-                    selectedSubscriptions.forEach { payment ->
-                        val sub = payment.subscription
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(sub.name, fontWeight=FontWeight.SemiBold)
-                                Text("Подписка • запланировано", style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                val day = selectedDay!!
+                val di = selected.filter { it.income }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
+                val de = selected.filter { !it.income }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
+                val finish=LocalVipFinish.current
+                val enter=remember { Animatable(1f) }
+                LaunchedEffect(year,monthIndex,day) { enter.snapTo(0.82f); enter.animateTo(1f,tween(220)) }
+                val positive=Color(0xFF76DCC0)
+                val expenseTint=Color(0xFFFF9097)
+                val shape=RoundedCornerShape(26.dp)
+                Surface(
+                    modifier=Modifier.fillMaxWidth().graphicsLayer { alpha=enter.value },
+                    shape=shape,
+                    color=finish.shellMid,
+                    contentColor=finish.text,
+                    border=BorderStroke(1.dp,finish.accent.copy(alpha=0.44f)),
+                    tonalElevation=0.dp, shadowElevation=0.dp
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(finish.shellTop,finish.shellMid,finish.shellBottom))).padding(16.dp),
+                        verticalArrangement=Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(finish.accent.copy(alpha=0.16f)),contentAlignment=Alignment.Center) {
+                                Icon(Icons.Rounded.CalendarMonth,null,tint=finish.accent,modifier=Modifier.size(23.dp))
                             }
-                            Text("−"+money(conv(sub.amount,sub.currency,c,auto,rates),c),color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold)
+                            Column(Modifier.weight(1f)) {
+                                Text("ВЫБРАННЫЙ ДЕНЬ",style=MaterialTheme.typography.labelSmall,color=finish.accent,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp)
+                                Text(dayLabel(day),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold,color=finish.text)
+                            }
                         }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            CalendarDayMetric("Доход",money(di,c),positive,Icons.Rounded.ArrowDownward,Modifier.weight(1f))
+                            CalendarDayMetric("Расход",money(de,c),expenseTint,Icons.Rounded.ArrowUpward,Modifier.weight(1f))
+                        }
+                        Surface(shape=RoundedCornerShape(14.dp),color=finish.field,contentColor=finish.text,border=BorderStroke(1.dp,finish.accent.copy(alpha=.20f))) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                Text("Итог дня:",color=finish.muted,fontWeight=FontWeight.SemiBold)
+                                Text(money(di-de,c),color=if(di-de>=0)positive else expenseTint,fontWeight=FontWeight.ExtraBold,style=MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        if(selected.isNotEmpty()||selectedReminders.isNotEmpty()||selectedGoals.isNotEmpty()||selectedDebts.isNotEmpty()||selectedSubscriptions.isNotEmpty()) {
+                            Text("СОБЫТИЯ ДНЯ",style=MaterialTheme.typography.labelSmall,color=finish.accent,fontWeight=FontWeight.Bold,letterSpacing=0.9.sp)
+                            selected.forEach{t-> CalendarDayEvent(t.title,t.category,(if(t.income)"+" else "−")+money(conv(t.amount,t.currency,c,auto,rates),c),if(t.income) positive else expenseTint,if(t.income)Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward)}
+                            selectedReminders.forEach{CalendarDayEvent(it.title,"Напоминание",null,finish.accent,Icons.Rounded.NotificationsActive)}
+                            selectedGoals.forEach{CalendarDayEvent(it.name,"Цель • осталось",money((it.target-it.saved).coerceAtLeast(0.0),it.currency),finish.accent,Icons.Rounded.Flag)}
+                            selectedDebts.forEach{d0->CalendarDayEvent(d0.person,if(d0.mine)"Вернуть долг" else "Ожидается возврат",money((d0.amount-d0.paid).coerceAtLeast(0.0),"RUB"),Color(0xFFFFC078),Icons.Rounded.CreditCard)}
+                            selectedSubscriptions.forEach{payment-> val sub=payment.subscription
+                                CalendarDayEvent(sub.name,"Подписка • запланировано","−"+money(conv(sub.amount,sub.currency,c,auto,rates),c),expenseTint,Icons.Rounded.Autorenew)
+                            }
+                        } else {
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                Icon(Icons.Rounded.EventAvailable,null,tint=finish.muted,modifier=Modifier.size(19.dp))
+                                Text("На этот день ничего не запланировано.",style=MaterialTheme.typography.bodySmall,color=finish.muted)
+                            }
+                        }
+                        HorizontalDivider(color=finish.accent.copy(alpha=0.17f))
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            ObsidianGlassButton("Расход",Modifier.weight(1f).semantics { contentDescription="Добавить расход" },Icons.Rounded.Remove,expenseTint,onClick=addExpense)
+                            ObsidianGlassButton("Доход",Modifier.weight(1f).semantics { contentDescription="Добавить доход" },Icons.Rounded.Add,positive,onClick=addIncome)
+                        }
+                        ObsidianGoldButton("Напоминание",Modifier.fillMaxWidth().semantics { contentDescription="Добавить напоминание" },Icons.Rounded.NotificationsActive,onClick=addReminder)
                     }
-                    if(selected.isEmpty()&&selectedReminders.isEmpty()&&selectedGoals.isEmpty()&&selectedDebts.isEmpty()&&selectedSubscriptions.isEmpty())Text("На этот день ничего не запланировано.",style=MaterialTheme.typography.bodySmall)
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(addExpense,Modifier.weight(1f)){Text("− Расход")};OutlinedButton(addIncome,Modifier.weight(1f)){Text("+ Доход")};OutlinedButton(addReminder,Modifier.weight(1f)){Text("⏰")}}
-                }}
+                }
             }
         }
         if(mode=="События"){
@@ -208,3 +257,32 @@ internal fun SmartCalendar(
     }
 }
 
+
+@Composable
+private fun CalendarDayMetric(label:String, amount:String, tint:Color, icon:ImageVector, modifier:Modifier=Modifier) {
+    val finish=LocalVipFinish.current
+    Surface(modifier=modifier,shape=RoundedCornerShape(16.dp),color=finish.field,contentColor=finish.text,border=BorderStroke(1.dp,tint.copy(alpha=0.26f))) {
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                Icon(icon,null,tint=tint,modifier=Modifier.size(16.dp))
+                Text(label,style=MaterialTheme.typography.labelMedium,color=finish.muted)
+            }
+            Text(amount,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.ExtraBold,color=tint)
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayEvent(title:String,subtitle:String,amount:String?,tint:Color,icon:ImageVector) {
+    val finish=LocalVipFinish.current
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha=0.13f)),contentAlignment=Alignment.Center){
+            Icon(icon,null,tint=tint,modifier=Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title,color=finish.text,fontWeight=FontWeight.SemiBold)
+            Text(subtitle,style=MaterialTheme.typography.labelSmall,color=finish.muted)
+        }
+        if(amount!=null)Text(amount,color=tint,fontWeight=FontWeight.Bold)
+    }
+}
