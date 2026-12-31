@@ -12,7 +12,6 @@ class BankNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = this
-        if (BuildConfig.DEBUG) android.util.Log.i("BankQaTrace", "listener connected")
         scanActive()
     }
 
@@ -32,19 +31,12 @@ class BankNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val body = extras.getCharSequence("android.bigText")?.toString()
             ?: extras.getCharSequence("android.text")?.toString().orEmpty()
-        val parsed = BankReview.parse(bank, "$title $body".trim(), sbn.postTime, "Push", sbn.key)
-        if (BuildConfig.DEBUG && sbn.packageName == "ru.vtb24.mobilebanking.android") {
-            val titleMatches = title == "Synthetic alert"
-            val bodyMatches = body == "Purchase card 4582 250 RUB at Market. Balance 700 RUB"
-            val redacted = body == "Sensitive notification content hidden"
-            android.util.Log.i("BankQaTrace", "fixture read titleMatches=$titleMatches bodyMatches=$bodyMatches redacted=$redacted bodyLength=${body.length} parsed=${parsed != null} recent=${sbn.postTime >= System.currentTimeMillis() - 72 * BANK_HOUR}")
-        }
-        return parsed
+        return BankReview.parse(bank, "$title $body".trim(), sbn.postTime, "Push", sbn.key)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        runCatching { readNotification(sbn)?.let { BankReviewRepository.ingest(applicationContext, listOf(it)) } }.onFailure { if (BuildConfig.DEBUG) android.util.Log.i("BankQaTrace", "posted error ${it.javaClass.simpleName}") }
+        runCatching { readNotification(sbn)?.let { BankReviewRepository.ingest(applicationContext, listOf(it)) } }
     }
 
     private fun scanActive() {
@@ -52,8 +44,7 @@ class BankNotificationListener : NotificationListenerService() {
             val cutoff = System.currentTimeMillis() - BankReviewRepository.hours(applicationContext) * BANK_HOUR
             val candidates = activeNotifications.orEmpty().filter { it.postTime >= cutoff }.mapNotNull(::readNotification)
             BankReviewRepository.ingest(applicationContext, candidates)
-            if (BuildConfig.DEBUG) android.util.Log.i("BankQaTrace", "active scan candidates=${candidates.size}")
-        }.onFailure { if (BuildConfig.DEBUG) android.util.Log.i("BankQaTrace", "scan error ${it.javaClass.simpleName}") }
+        }
     }
 
     companion object {
