@@ -23,8 +23,9 @@ def card(theme_title,hero):
     assert "QAPlus" in obs and "125,00" in obs and "Подписка • запланировано" in obs,obs
     # All actions must be visible and work without the bottom dock intercepting.
     for action,dialog in (("Добавить расход","Новый расход"),("Добавить доход","Новый доход"),("Добавить напоминание","Новое напоминание")):
-        n=visible(action)
-        assert center(n)[1]<1750
+        # A partial button at y=1748 is covered by the floating dock on 1920px screens.
+        n=visible(action, max_y=1550)
+        assert bounds(n)[3]<1700
         tap(n)
         seek(dialog)
         snap("calendar_action_"+hero.lower().replace(" ","_")+"_"+{"Добавить расход":"expense","Добавить доход":"income","Добавить напоминание":"reminder"}[action])

@@ -44,7 +44,7 @@ def set_field(node,value):
     tap(node)
     adb("shell","input","keyevent","KEYCODE_MOVE_END")
     adb("shell","input","keyevent",*[67]*24)
-    adb("shell","input","text",value.replace(" ","%s"))
+    enter_text(value)
     time.sleep(.45)
     ime=adb("shell","dumpsys","input_method")
     if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",ime):

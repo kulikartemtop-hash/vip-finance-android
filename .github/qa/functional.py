@@ -92,6 +92,17 @@ def click_menu_tile(label):
         time.sleep(.4)
     raise AssertionError(f"Unobstructed menu tile {label} not found: {values(nodes)}")
 
+def enter_text(text):
+    # Pace input on the old signed app while its IME is opening under software rendering.
+    if not os.environ.get("VIP_PACED_INPUT"):
+        adb("shell","input","text",text.replace(" ","%s"))
+        return
+    time.sleep(.6)
+    for char in text:
+        adb("shell","input","text",char.replace(" ","%s"))
+        time.sleep(.18)
+    time.sleep(.5)
+
 def edt(label,index,text):
     for i in range(4):
         _,nodes=dump()
@@ -108,7 +119,7 @@ def edt(label,index,text):
     tap(target)
     adb("shell","input","keyevent","KEYCODE_MOVE_END")
     adb("shell","input","keyevent",*[67]*12)
-    adb("shell","input","text",text)
+    enter_text(text)
     time.sleep(.45)
     # Back dismisses the IME, not the dialog; only send if InputMethod is visible.
     ime=adb("shell","dumpsys","input_method")

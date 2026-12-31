@@ -208,7 +208,7 @@ jobs:
           gradle --stop || true
           "$ANDROID_HOME/emulator/emulator" -help-gpu || true
           df -h /; free -m
-          nohup "$ANDROID_HOME/emulator/emulator" -avd vipupgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swangle -feature -Vulkan -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipupgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
           echo "$!" > qa-results/emulator.pid
           timeout 300 adb wait-for-device
           for i in $(seq 1 120); do

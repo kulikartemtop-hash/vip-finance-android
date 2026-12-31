@@ -158,7 +158,7 @@ internal fun SettingsDialog(
                                             .clip(RoundedCornerShape(18.dp))
                                             .clickable {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                save(c, auto, "dark", meta.key, bgStyle, hideBalances, menu)
+                                                save(c, auto, theme, meta.key, bgStyle, hideBalances, menu)
                                             },
                                         shape = RoundedCornerShape(18.dp),
                                         color = meta.swatchBg,

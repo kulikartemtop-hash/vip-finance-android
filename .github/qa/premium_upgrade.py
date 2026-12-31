@@ -3,6 +3,7 @@ from signed_candidate_upgrade import *
 from financial_pulse import select_theme
 
 def signed_upgrade():
+    os.environ["VIP_PACED_INPUT"] = "1"
     adb("install","-g",os.environ["PREVIOUS_APK"],timeout=120)
     start()
     assert "versionName=18.0.0" in adb("shell","dumpsys","package",PKG)

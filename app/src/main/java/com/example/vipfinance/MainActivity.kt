@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -682,8 +684,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
                                     if (page == "Главная") {
+                                        val compactTitle = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 340f
                                         Text(
-                                            "Личный финансовый кабинет",
+                                            if (compactTitle) "Личный кабинет" else "Личный финансовый кабинет",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Shadow
@@ -123,10 +124,12 @@ internal fun PremiumHomeHero(
 @Composable
 private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMode) -> Unit, f: VipFinish) {
     val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
+    val light = colors.surface.luminance() > .5f
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape)
-            .background(f.deep.copy(alpha = .26f))
+            .background(if (light) colors.surfaceVariant else f.deep.copy(alpha = .26f))
             .border(1.dp, f.accent.copy(alpha = .22f), shape)
             .padding(3.dp)
             .selectableGroup(),
@@ -135,11 +138,11 @@ private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMod
         HomeChartMode.entries.forEach { mode ->
             val active = mode == selected
             val fill by animateColorAsState(
-                if (active) f.accent.copy(alpha = .18f) else Color.Transparent,
+                when { !active -> Color.Transparent; light -> colors.primary; else -> f.accent.copy(alpha = .18f) },
                 animationSpec = tween(200), label = "chartSelection"
             )
             val tint by animateColorAsState(
-                if (active) f.highlight else MaterialTheme.colorScheme.onSurfaceVariant,
+                when { !active -> colors.onSurfaceVariant; light -> colors.onPrimary; else -> f.highlight },
                 animationSpec = tween(200), label = "chartSelectionText"
             )
             val segment = RoundedCornerShape(11.dp)
@@ -194,6 +197,9 @@ private fun PremiumKpi(title: String, amount: String, tint: Color, income: Boole
 @Composable
 private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val reveal = chartReveal(monthly)
+    val colors = MaterialTheme.colorScheme
+    val line = if (colors.surface.luminance() > .5f) listOf(colors.primary, colors.secondary, colors.primary)
+        else listOf(f.deep, f.accent, f.highlight)
     val points = monthly.dailyNet
     val low = minOf(0.0, points.minOrNull() ?: 0.0)
     val high = maxOf(0.0, points.maxOrNull() ?: 0.0)
@@ -216,7 +222,7 @@ private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
         shade.lineTo(w,zero); shade.close()
         clipRect(right = w * reveal.value, top = -4.dp.toPx(), bottom = h + 4.dp.toPx()) {
             drawPath(shade, Brush.verticalGradient(listOf(f.accent.copy(alpha = .32f), f.accent.copy(alpha = .02f))))
-            drawPath(path, Brush.horizontalGradient(listOf(f.deep, f.accent, f.highlight)),
+            drawPath(path, Brush.horizontalGradient(line),
                 style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
         }
     }
@@ -230,6 +236,11 @@ private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 @Composable
 private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val reveal = chartReveal(monthly)
+    val colors = MaterialTheme.colorScheme
+    val light = colors.surface.luminance() > .5f
+    val ring = if (light) listOf(colors.primary, colors.secondary, colors.primary)
+        else listOf(f.deep, f.accent, f.highlight, f.deep)
+    val track = if (light) colors.outline.copy(.55f) else f.muted.copy(.5f)
     val sum = monthly.income + monthly.expense
     val portion = if (sum > 0) (monthly.income / sum).toFloat().coerceIn(0f,1f) else 0f
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -237,8 +248,8 @@ private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
             val stroke = 11.dp.toPx()
             val top = Offset(stroke,stroke)
             val d = Size(size.width-2*stroke,size.height-2*stroke)
-            drawArc(f.muted.copy(alpha = .5f), -90f,360f,false,topLeft=top,size=d,style=Stroke(stroke))
-            if (portion > 0f) drawArc(Brush.sweepGradient(listOf(f.deep,f.accent,f.highlight,f.deep)), -90f,360f*portion*reveal.value,false,topLeft=top,size=d,style=Stroke(stroke,cap=StrokeCap.Round))
+            drawArc(track, -90f,360f,false,topLeft=top,size=d,style=Stroke(stroke))
+            if (portion > 0f) drawArc(Brush.sweepGradient(ring), -90f,360f*portion*reveal.value,false,topLeft=top,size=d,style=Stroke(stroke,cap=StrokeCap.Round))
             drawCircle(f.highlight.copy(alpha=.18f), radius = size.minDimension / 2f - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -254,6 +265,10 @@ private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 @Composable
 private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val reveal = chartReveal(monthly)
+    val colors = MaterialTheme.colorScheme
+    val light = colors.surface.luminance() > .5f
+    val bars = if (light) listOf(listOf(colors.primary, colors.primary), listOf(colors.secondary, colors.onSurfaceVariant))
+        else listOf(listOf(f.deep, f.accent), listOf(f.muted, f.highlight))
     val maxAmount = max(monthly.income, monthly.expense).coerceAtLeast(1.0)
     val barLabels = listOf("Доходы" to monthly.income, "Расходы" to monthly.expense)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -263,7 +278,7 @@ private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     Box(Modifier.fillMaxWidth((amount/maxAmount).toFloat().coerceIn(0f,1f)).fillMaxHeight()
                         .graphicsLayer { transformOrigin = TransformOrigin(0f, .5f); scaleX = reveal.value }
-                        .background(Brush.horizontalGradient(if (index==0) listOf(f.deep, f.accent) else listOf(f.muted, f.highlight))))
+                        .background(Brush.horizontalGradient(bars[index])))
                 }
             }
         }

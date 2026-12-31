@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -533,11 +535,14 @@ private fun RowScope.DockTabItem(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
-        Text(
+        BasicText(
             label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 3.dp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = tint, letterSpacing = 0.sp,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+            ),
+            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp),
             maxLines = 1
         )
     }
