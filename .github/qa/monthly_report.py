@@ -34,6 +34,9 @@ def seed():
     add(12,first,1,9000,"Перевод",typ="transfer")
     add(13,first,1,4000,"Покупки",account="Резерв")
     add(14,first,1,7000,"Будущий платёж",applied=False)
+    # A due but unapplied past operation is correctly settled by the app at launch.
+    # Seed a genuinely future operation to verify it does not affect the balance.
+    tx[-1]["timestamp"]=int((now+timedelta(days=1)).timestamp()*1000)
     root=ET.Element("map")
     for k,v in (("accounts",accounts),("transactions",tx)):
         ET.SubElement(root,"string",name=k).text=json.dumps(v,ensure_ascii=False)
@@ -54,8 +57,7 @@ def seed():
     return "Synthetic month pair loaded, hidden account omitted from capital"
 
 def report_screen():
-    click("Меню",bottom=True)
-    click("Итоги месяца",scroll=True)
+    click_menu_tile("Итоги месяца")
     seek("ИТОГИ МЕСЯЦА")
     time.sleep(1)
 
@@ -88,26 +90,26 @@ def choose(title,key):
     return "Real premium report rendered correctly with theme; transfers/hidden/future excluded"
 
 def details():
-    frame("Предыдущий месяц","monthly_comparison")
-    ns=frame("Доходы")
-    text=" | ".join(values(ns))
-    # Previous comparison includes 80k income, 45k expenses; delta relative to 90k/37k.
-    assert "80 000,00" in text or "80 000,00" in " | ".join(values(frame("Изменение чистого потока"))),text
-    frame("Денежный поток по неделям","monthly_weeks")
+    frame("СРАВНЕНИЕ")
+    frame("80 000,00")
+    frame("45 000,00","monthly_comparison")
+    frame("Изменение чистого потока")
+    frame("Денежный поток по неделям")
+    frame("1–7","monthly_weeks")
     _,ns=dump()
     candidates=[n for n in ns if n.get("text") in ("1–7","1","8–14")]
     assert candidates,values(ns)
     tap(candidates[0])
-    seek("Дни ")
+    frame("Дни ")
     snap("monthly_week_selected")
     frame("Куда ушли деньги")
     frame("Рестораны и кафе")
     click("Рестораны и кафе")
-    seek("операций 1")
+    frame("операций 1")
     snap("monthly_category_selected")
     frame("Где можно сэкономить")
-    frame("Резерв в категории","monthly_tips")
-    seek("800,00")
+    frame("Резерв в категории")
+    frame("≈ ₽800,00","monthly_tips")
     return "Comparison, week interaction, category selection and 10% optional savings scenario verified"
 
 def month_navigation_privacy():

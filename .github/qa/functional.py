@@ -71,6 +71,22 @@ def click(label, bottom=False, scroll=False):
     print(f"TAP {label} at {center(node)}",flush=True)
     tap(node)
 
+def click_menu_tile(label):
+    # Floating navigation overlays the bottom of LazyColumn; a partially visible text node
+    # can exist in UIAutomator but its tap is intercepted by the dock.
+    click("Меню",bottom=True)
+    for _ in range(16):
+        _,nodes=dump()
+        found=[n for n in match(nodes,label) if n.get("text")==label]
+        if found and 260 < center(found[0])[1] < 1600:
+            tap(found[0]); return
+        if found and center(found[0])[1] <= 260:
+            adb("shell","input","swipe",540,720,540,1120,450)
+        else:
+            adb("shell","input","swipe",540,1450,540,960,450)
+        time.sleep(.4)
+    raise AssertionError(f"Unobstructed menu tile {label} not found: {values(nodes)}")
+
 def edt(label,index,text):
     for i in range(4):
         _,nodes=dump()

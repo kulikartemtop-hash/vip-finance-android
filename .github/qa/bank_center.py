@@ -51,8 +51,7 @@ def fresh():
     return "Fresh synthetic accounts, bank SMS disabled at first launch"
 
 def center_screen():
-    click("Меню",bottom=True)
-    click("Центр банковской сверки",scroll=True)
+    click_menu_tile("Центр банковской сверки")
     seek("БАНКОВСКАЯ СВЕРКА")
     time.sleep(2)
 
