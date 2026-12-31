@@ -123,56 +123,64 @@ internal fun PremiumMaterial(modifier: Modifier = Modifier, compact: Boolean = f
     val sapphire = f.key == VipStyles.SAPPHIRE
     val bright = f.highlight
     // Keep fine engraving and paths cached separately from the moving reflection.
-    Box(modifier.drawWithCache {
-        val w = size.width
-        val h = size.height
-        val light = Brush.radialGradient(listOf(f.accent.copy(.23f), Color.Transparent),
-            center = Offset(w * .92f, h * .12f), radius = maxOf(1f, w * .50f))
-        val rim = Brush.horizontalGradient(listOf(Color.Transparent, bright.copy(.85f), bright.copy(.15f), Color.Transparent))
-        val engraving = Brush.linearGradient(listOf(f.deep.copy(.04f), bright.copy(.55f), f.accent.copy(.12f), bright.copy(.65f)),
-            Offset(w * .48f, h), Offset(w, h * .1f))
-        val count = if (compact) 18 else 31
-        val ribbons = if (carbon) emptyList() else List(count) { i ->
-            val t = i.toFloat() / count
-            Path().apply {
-                if (sapphire) {
-                    moveTo(w * (.28f + t * .44f), 1.14f * h)
-                    cubicTo(w * (.89f - t * .42f), h * (.99f - t), w * (.57f + t * .22f),
-                        h * (t - .56f), w * 1.08f, h * (.26f + t * .58f))
-                } else {
-                    moveTo(w * (.45f + t * .42f), 1.15f * h)
-                    cubicTo(w * (.86f - t * .40f), h * .82f, w * (.54f + t * .35f),
-                        h * (.12f + t * .73f), 1.10f * w, h * (-.22f + t * .63f))
-                }
-            }
-        }
-        val fabric = if (carbon) twill(4.dp.toPx().roundToInt().coerceAtLeast(3)) else null
-        val cut = Path().apply {
-            moveTo(w * .58f, h); lineTo(w * .86f, 0f); lineTo(w, 0f); lineTo(w,h); close()
-        }
-        val facet = Path().apply {
-            moveTo(w * .52f,h); lineTo(w * .87f,0f); lineTo(w, h * .58f); close()
-        }
-        val fine = Stroke(.6.dp.toPx())
-        val bold = Stroke(1.25.dp.toPx())
-        onDrawBehind {
-            if (w <= 0 || h <= 0) return@onDrawBehind
-            clipRect {
-                if (fabric != null) {
-                    clipPath(cut) { drawRect(fabric, alpha = .96f) }
-                    drawLine(engraving, Offset(w * .58f, h), Offset(w * .86f, 0f), 1.2.dp.toPx())
-                } else {
-                    if (sapphire) drawPath(facet, f.highlight.copy(.07f))
-                    ribbons.forEachIndexed { index, p ->
-                        drawPath(p, engraving, alpha = if (index % 9 == 0) .94f else .61f,
-                            style = if (index % 9 == 0) bold else fine)
+    val finishLayer = remember(f, compact) {
+        Modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val light = Brush.radialGradient(listOf(f.accent.copy(.23f), Color.Transparent),
+                center = Offset(w * .92f, h * .12f), radius = maxOf(1f, w * .50f))
+            val rim = Brush.horizontalGradient(listOf(Color.Transparent, bright.copy(.85f), bright.copy(.15f), Color.Transparent))
+            val engraving = Brush.linearGradient(listOf(f.deep.copy(.04f), bright.copy(.55f), f.accent.copy(.12f), bright.copy(.65f)),
+                Offset(w * .48f, h), Offset(w, h * .1f))
+            val count = if (compact) 18 else 31
+            val ribbons = if (carbon) emptyList() else List(count) { i ->
+                val t = i.toFloat() / count
+                Path().apply {
+                    if (sapphire) {
+                        moveTo(w * (.28f + t * .44f), 1.14f * h)
+                        cubicTo(w * (.89f - t * .42f), h * (.99f - t), w * (.57f + t * .22f),
+                            h * (t - .56f), w * 1.08f, h * (.26f + t * .58f))
+                    } else {
+                        moveTo(w * (.45f + t * .42f), 1.15f * h)
+                        cubicTo(w * (.86f - t * .40f), h * .82f, w * (.54f + t * .35f),
+                            h * (.12f + t * .73f), 1.10f * w, h * (-.22f + t * .63f))
                     }
                 }
-                drawRect(light)
-                drawLine(rim, Offset.Zero, Offset(w,0f), 2.dp.toPx())
             }
+            val fabric = if (carbon) twill(4.dp.toPx().roundToInt().coerceAtLeast(3)) else null
+            val cut = Path().apply {
+                moveTo(w * .58f, h); lineTo(w * .86f, 0f); lineTo(w, 0f); lineTo(w,h); close()
+            }
+            val facet = Path().apply {
+                moveTo(w * .52f,h); lineTo(w * .87f,0f); lineTo(w, h * .58f); close()
+            }
+            val fine = Stroke(.6.dp.toPx())
+            val bold = Stroke(1.25.dp.toPx())
+            // Rasterize the fine curves once at the measured size. Replaying a list of
+            // stroked Bézier paths on every scroll/tilt frame is costly on older GPUs.
+            if (w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
+            val foil = ImageBitmap(w.roundToInt(), h.roundToInt())
+            CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(foil), size) {
+                clipRect {
+                    if (fabric != null) {
+                        clipPath(cut) { drawRect(fabric, alpha = .96f) }
+                        drawLine(engraving, Offset(w * .58f, h), Offset(w * .86f, 0f), 1.2.dp.toPx())
+                    } else {
+                        if (sapphire) drawPath(facet, f.highlight.copy(.07f))
+                        ribbons.forEachIndexed { index, p ->
+                            drawPath(p, engraving, alpha = if (index % 9 == 0) .94f else .61f,
+                                style = if (index % 9 == 0) bold else fine)
+                        }
+                    }
+                    drawRect(light)
+                    drawLine(rim, Offset.Zero, Offset(w,0f), 2.dp.toPx())
+                }
+            }
+            foil.prepareToDraw()
+            onDrawBehind { drawImage(foil) }
         }
-    }) {
+    }
+    Box(modifier.then(finishLayer)) {
         if (tilt != null) {
             Box(Modifier.matchParentSize().drawWithCache {
                 val w = size.width

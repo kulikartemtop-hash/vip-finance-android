@@ -453,14 +453,12 @@ internal fun FloatingVipDock(
                 DockTabItem("Главная", Icons.Rounded.Dashboard, currentPage == "Главная") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Главная") }
                 DockTabItem("Операции", Icons.Rounded.ReceiptLong, currentPage == "Операции") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelectTab("Операции") }
 
-                // Center Luxury Champagne-Gold Metallic Add Button with breathing halo
-                val dockPulse = rememberInfiniteTransition(label = "dockPlusPulse")
-                val haloScale by dockPulse.animateFloat(
-                    initialValue = 0.94f,
-                    targetValue = 1.08f,
-                    animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                    label = "haloScale"
-                )
+                // A single entrance glow. Once settled the dock has no idle animation.
+                val haloScale = remember { Animatable(.86f) }
+                LaunchedEffect(haloScale) {
+                    haloScale.animateTo(1.05f, tween(290))
+                    haloScale.animateTo(1f, tween(220))
+                }
                 Box(
                     modifier = Modifier.size(60.dp),
                     contentAlignment = Alignment.Center
@@ -468,7 +466,7 @@ internal fun FloatingVipDock(
                     Box(
                         modifier = Modifier
                             .size(58.dp)
-                            .graphicsLayer { scaleX = haloScale; scaleY = haloScale }
+                            .graphicsLayer { scaleX = haloScale.value; scaleY = haloScale.value }
                             .clip(CircleShape)
                             .background(ObsidianTokens.Gold.copy(alpha = 0.16f))
                     )

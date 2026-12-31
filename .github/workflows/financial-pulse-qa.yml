@@ -57,6 +57,8 @@ jobs:
           nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
           adb shell setprop debug.hwui.renderer skiagl
           adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
           adb shell wm size 1080x2400
           adb shell wm density 360
           adb shell settings put global window_animation_scale 1
@@ -217,6 +219,8 @@ jobs:
           nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
           adb shell setprop debug.hwui.renderer skiagl
           adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
           adb shell wm size 1080x2400
           adb shell wm density 360
       - name: Build T-Bank synthetic QA fixture

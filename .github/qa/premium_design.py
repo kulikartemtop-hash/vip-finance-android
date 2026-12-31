@@ -11,6 +11,13 @@ def showcase():
         assert_amount("home_"+key, 84400)
         account_card("Основная карта")
         snap("wallet_"+key)
+        if key == "graphite_gold":
+            adb("shell","settings","put","system","accelerometer_rotation",0)
+            for x,position in [(-4,"left"),(4,"right"),(0,"level")]:
+                print("Emulated tilt",position,adb("emu","sensor","set","acceleration",f"{x}:8.8:1.9",check=False),flush=True)
+                time.sleep(2)
+                if x:
+                    (OUT/("tilt_"+position+".png")).write_bytes(adb("exec-out","screencap","-p",binary=True))
         top()
     # Readability and privacy with larger system fonts on a 360dp phone.
     adb("shell","wm","density",480)

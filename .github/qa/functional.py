@@ -13,15 +13,20 @@ def adb(*args, binary=False, check=True, timeout=30):
     return p.stdout if binary else p.stdout.decode(errors="replace").strip()
 
 def dump():
-    for _ in range(3):
+    # A busy boot or activity transition can outlast the accessibility idle window.
+    # Do not let a failed dump recycle the preceding screen's XML.
+    error = ""
+    for attempt in range(5):
         try:
-            adb("shell","uiautomator","dump","/sdcard/vipqa.xml",timeout=30)
+            adb("shell","rm -f /sdcard/vipqa.xml && uiautomator dump /sdcard/vipqa.xml",timeout=35)
             s = adb("exec-out","cat","/sdcard/vipqa.xml")
             root = ET.fromstring(s[s.index("<?xml"):] if "<?xml" in s else s[s.index("<hierarchy"):])
             return s, list(root.iter("node"))
-        except (ValueError, ET.ParseError, subprocess.SubprocessError):
-            time.sleep(1)
-    raise RuntimeError("UI automation hierarchy unavailable")
+        except (ValueError, ET.ParseError, subprocess.SubprocessError) as exc:
+            error = str(exc)
+            print("Waiting for UI",attempt+1,error,flush=True)
+            time.sleep(1+attempt)
+    raise RuntimeError("UI automation hierarchy unavailable: "+error)
 
 def values(nodes):
     return [v for n in nodes for v in (n.get("text",""),n.get("content-desc","")) if v]

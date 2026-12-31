@@ -16,7 +16,7 @@ def seed_demo():
     tx=[dict(id=1,title="Зарплата",amount=95000,income=True,accountName="Основная карта",category="Зарплата",timestamp=ts(-15),currency="RUB",balanceApplied=True,operationType="income")]
     for i in range(1,15):
         tx.append(dict(id=i+10,title="Продукты",amount=650+(i%4)*120,income=False,accountName="Основная карта",category="Продукты",timestamp=ts(-i),currency="RUB",balanceApplied=True,operationType="expense"))
-    tx += [dict(id=100,title="Кофе и продукты",amount=780,income=False,accountName="Основная карта",category="Продукты",timestamp=ts(0)-8*3600000,currency="RUB",balanceApplied=True,operationType="expense"),
+    tx += [dict(id=100,title="Кофе и продукты",amount=780,income=False,accountName="Основная карта",category="Продукты",timestamp=min(ts(0)-8*3600000,int(time.time()*1000)),currency="RUB",balanceApplied=True,operationType="expense"),
            dict(id=101,title="Зарплата",amount=95000,income=True,accountName="Основная карта",category="Зарплата",timestamp=ts(12),currency="RUB",balanceApplied=False,operationType="income")]
     budgets=[dict(id=1000,name="Продукты",category="Продукты",limit=19000,currency="RUB",period="Месяц"),
              dict(id=1001,name="Транспорт",category="Транспорт",limit=8000,currency="RUB",period="Месяц")]
