@@ -35,12 +35,15 @@ internal fun SubscriptionsScreen(
     auto: Boolean,
     rates: Map<String, Double>,
     onAdd: (Subscription) -> Unit,
+    onEdit: (Subscription) -> Unit,
     onToggleActive: (Subscription) -> Unit,
     onDelete: (Subscription) -> Unit,
     onChargeNow: (Subscription) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingSubscription by remember { mutableStateOf<Subscription?>(null) }
+    fun openNew() { editingSubscription = null; showAddDialog = true }
 
     val activeSubs = remember(subscriptions) { subscriptions.filter { it.active } }
     val monthlyTotal = remember(activeSubs, currency, auto, rates) {
@@ -83,7 +86,7 @@ internal fun SubscriptionsScreen(
                             Button(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showAddDialog = true
+                                    openNew()
                                 },
                                 shape = RoundedCornerShape(14.dp)
                             ) {
@@ -107,7 +110,7 @@ internal fun SubscriptionsScreen(
                     title = "Подписок пока нет",
                     description = "Добавьте Яндекс Плюс, Telegram Premium, VPN, спортзал или связь — приложение посчитает годовую нагрузку и напомнит о списании.",
                     actionLabel = "Добавить подписку",
-                    onAction = { showAddDialog = true },
+                    onAction = { openNew() },
                     iconVector = Icons.Rounded.Subscriptions
                 )
             }
@@ -167,6 +170,12 @@ internal fun SubscriptionsScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) { Text("Списать", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
+                                IconButton(onClick = {
+                                    editingSubscription = sub
+                                    showAddDialog = true
+                                }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Изменить подписку ${sub.name}", tint = MaterialTheme.colorScheme.primary)
+                                }
                                 IconButton(onClick = { onDelete(sub) }) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
                                 }
@@ -179,14 +188,15 @@ internal fun SubscriptionsScreen(
     }
 
     if (showAddDialog) {
-        var name by remember { mutableStateOf("") }
-        var amountText by remember { mutableStateOf("") }
-        var period by remember { mutableStateOf("Месяц") }
-        var intervalText by remember { mutableStateOf("1") }
-        var acc by remember { mutableStateOf(accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
-        var showDatePicker by remember { mutableStateOf(false) }
-        var nextDate by remember {
-            mutableStateOf(
+        val initial = editingSubscription
+        var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+        var amountText by remember(initial?.id) { mutableStateOf(initial?.amount?.toString().orEmpty()) }
+        var period by remember(initial?.id) { mutableStateOf(initial?.period ?: "Месяц") }
+        var intervalText by remember(initial?.id) { mutableStateOf((initial?.let(::subscriptionInterval) ?: 1).toString()) }
+        var acc by remember(initial?.id) { mutableStateOf(initial?.accountName ?: accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
+        var showDatePicker by remember(initial?.id) { mutableStateOf(false) }
+        var nextDate by remember(initial?.id) {
+            mutableStateOf(initial?.nextDate?.takeIf { subscriptionDate(it) != null } ?:
                 SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(
                     Calendar.getInstance().apply { add(Calendar.MONTH, 1) }.time
                 )
@@ -194,10 +204,10 @@ internal fun SubscriptionsScreen(
         }
         val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
         val intervalCount = intervalText.toIntOrNull()?.takeIf { it in 1..MAX_SUBSCRIPTION_INTERVAL }
-        val subCurrency = accounts.firstOrNull { it.name == acc }?.currency ?: currency
+        val subCurrency = accounts.firstOrNull { it.name == acc }?.currency ?: initial?.currency ?: currency
 
         VipModalDialog(
-            title = "Новая подписка",
+            title = if (initial == null) "Новая подписка" else "Изменить подписку",
             subtitle = "Контроль регулярных списаний",
             badge = "ПОДПИСКА",
             iconVector = Icons.Rounded.Subscriptions,
@@ -205,22 +215,16 @@ internal fun SubscriptionsScreen(
             footer = {
                 ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { showAddDialog = false }
                 ObsidianGoldButton(
-                    text = "Добавить",
+                    text = if (initial == null) "Добавить" else "Сохранить",
                     icon = Icons.Rounded.Check,
                     enabled = name.isNotBlank() && amount.isFinite() && amount > 0.0 && intervalCount != null && subscriptionDate(nextDate) != null,
                     modifier = Modifier.weight(1.4f)
                 ) {
-                    onAdd(
-                        Subscription(
-                            name = name.trim(),
-                            amount = amount,
-                            currency = subCurrency,
-                            accountName = acc,
-                            period = period,
-                            nextDate = nextDate.trim(),
-                            intervalCount = intervalCount ?: 1
-                        )
+                    val updated = subscriptionWithEdits(
+                        initial ?: Subscription(name = "", amount = 0.0),
+                        name, amount, subCurrency, acc, period, nextDate, intervalCount ?: 1
                     )
+                    if (initial == null) onAdd(updated) else onEdit(updated)
                     showAddDialog = false
                 }
             }
@@ -240,6 +244,7 @@ internal fun SubscriptionsScreen(
             }
             DialogGroup("Счёт и дата списания") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item { ObsidianChip("Любой счёт", selected = acc.isBlank(), onClick = { acc = "" }) }
                     items(accounts) { a -> ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name }) }
                 }
                 ObsidianGlassButton(

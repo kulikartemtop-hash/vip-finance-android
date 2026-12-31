@@ -946,6 +946,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     auto = auto,
                                     rates = rates,
                                     onAdd = { sub -> subscriptions = subscriptions + sub; s.saveSubscriptions(subscriptions) },
+                                    onEdit = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) sub else it }; s.saveSubscriptions(subscriptions) },
                                     onToggleActive = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) it.copy(active = !it.active) else it }; s.saveSubscriptions(subscriptions) },
                                     onDelete = { sub -> subscriptions = subscriptions.filterNot { it.id == sub.id }; s.saveSubscriptions(subscriptions) },
                                     onChargeNow = { sub ->

@@ -62,4 +62,22 @@ class SubscriptionScheduleTest {
         } finally { java.util.TimeZone.setDefault(old) }
         assertNull(subscriptionPickerMillis("31.02.2027"))
     }
+    @Test fun editPreservesIdentityPauseAndArtworkAndResetsChangedAnchor() {
+        val old = Subscription(id=44,name="Old",amount=100.0,category="Custom",accountName="A",
+            period="Месяц",nextDate="28.02.2027",active=false,icon="star",color="#112233",intervalCount=1,anchorDay=31)
+        val edited = subscriptionWithEdits(old," New ",200.0,"USD","B","Месяц","15.03.2027",3)
+        assertEquals(44L,edited.id)
+        assertFalse(edited.active)
+        assertEquals("Custom",edited.category)
+        assertEquals("star",edited.icon)
+        assertEquals("#112233",edited.color)
+        assertEquals("New",edited.name)
+        assertEquals(200.0,edited.amount,0.001)
+        assertEquals("USD",edited.currency)
+        assertEquals("B",edited.accountName)
+        assertEquals(3,edited.intervalCount)
+        assertEquals(0,edited.anchorDay)
+        assertEquals(listOf("15.03.2027","15.06.2027"),dates(edited.copy(active=true),"01.03.2027","30.06.2027"))
+        assertEquals(31,subscriptionWithEdits(old,"Renamed",100.0,"RUB","A","Месяц","28.02.2027",3).anchorDay)
+    }
 }

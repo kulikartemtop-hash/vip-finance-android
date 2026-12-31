@@ -11,7 +11,7 @@ def seed():
     due=nextmonth.replace(day=5).strftime("%d.%m.%Y")
     paused=nextmonth.replace(day=6).strftime("%d.%m.%Y")
     root=ET.Element("map")
-    data={"accounts":[dict(name="QACard",balance=1000,currency="RUB",type="Карта")],
+    data={"accounts":[dict(name="QACard",balance=1000,currency="RUB",type="Карта"),dict(name="QASecond",balance=0,currency="RUB",type="Карта")],
           "transactions":[],
           "subscriptions":[dict(id=1,name="QAPlus",amount=125,currency="RUB",accountName="QACard",period="Месяц",nextDate=due,active=True),
                            dict(id=2,name="QAPaused",amount=250,currency="RUB",accountName="QACard",period="Месяц",nextDate=paused,active=False)]}
@@ -131,9 +131,68 @@ def subscription_date_picker():
     home();assert_amount("calendar_selection_not_a_debit",1000)
     return "Calendar chooses exact 12th, cancelling preserves original date, saved date visible on card; no ledger mutation"
 
+def subscription_edit():
+    click_menu_tile("Радар подписок")
+    click("Изменить подписку QAPlus")
+    seek("Изменить подписку")
+    edt("Сумма",1,"777")
+    click("Отмена",bottom=True)
+    visible("QAPlus")
+    ns=snap("subscription_edit_cancelled")
+    assert "125,00" in " | ".join(values(ns)) and "777,00" not in " | ".join(values(ns)),values(ns)
+    click("Изменить подписку QAPlus")
+    seek("Изменить подписку")
+    edt("Название",0,"QAUpdated")
+    edt("Сумма",1,"180")
+    edt("Каждые (число)",2,"3")
+    click("QASecond",scroll=True)
+    click("Дата списания:",scroll=True)
+    select_calendar_day(12)
+    click("Применить дату",bottom=True)
+    due=((datetime.now().replace(day=28)+timedelta(days=4)).replace(day=12)).strftime("%d.%m.%Y")
+    seek("Дата списания: "+due,scroll=True)
+    snap("subscription_edit_form")
+    click("Сохранить",bottom=True)
+    visible("QAUpdated")
+    ns=snap("subscription_edit_saved")
+    obs=" | ".join(values(ns))
+    assert "QAUpdated" in obs and "QAPlus" not in obs and "180,00" in obs and "QASecond" in obs and "Каждые 3 мес." in obs and due in obs,obs
+    # Inspect only synthetic app data on the isolated emulator to verify identity and count.
+    prefs=ET.fromstring(adb("shell","run-as",PKG,"cat","shared_prefs/vip_finance.xml"))
+    stored=json.loads(prefs.find("string[@name='subscriptions']").text)
+    assert len(stored)==2,stored
+    updated=next(item for item in stored if item["id"]==1)
+    assert updated["name"]=="QAUpdated" and updated["amount"]==180 and updated["intervalCount"]==3 and updated["nextDate"]==due and updated["accountName"]=="QASecond" and updated["active"],updated
+    assert next(item for item in stored if item["id"]==2)["active"]==False
+    home();assert_amount("edit_actual_balance",1000)
+    click_menu_tile("Календарь")
+    click("Следующий")
+    click("Прогноз")
+    visible("Прогнозный остаток")
+    ns=snap("subscription_edit_recalculated_forecast")
+    obs=" | ".join(values(ns))
+    assert "820,00" in obs and "QAUpdated" in obs and due in obs and "QAPlus" not in obs,obs
+    home()
+    adb("shell","am","force-stop",PKG)
+    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity");time.sleep(8)
+    seek("ОБЩИЙ БАЛАНС")
+    click_menu_tile("Радар подписок")
+    visible("QAUpdated")
+    ns=snap("subscription_edit_restart")
+    assert "QAUpdated" in " | ".join(values(ns)) and due in " | ".join(values(ns)),values(ns)
+    return "In-place edit preserves id=1 and paused record; all fields update; cancel leaves original unchanged; forecast 820, actual balance 1000, persists on restart"
+
 if __name__=="__main__":
+    stages=[("1","subscription_calendar_and_forecast",calendar_forecast),
+            ("2","subscription_custom_interval",subscription_interval),
+            ("3","subscription_date_picker",subscription_date_picker),
+            ("4","subscription_edit",subscription_edit)]
+    chosen=os.environ.get("VIP_SUBSCRIPTION_STAGE","4")
+    selected=[(n,label,fn) for n,label,fn in stages if chosen in ("all",n)]
+    assert selected,chosen
     try:
-        if test("subscription_seed",seed): test("subscription_date_picker",subscription_date_picker)
+        for n,label,fn in selected:
+            if test("subscription_seed_"+n,seed): test(label,fn)
     finally:
         (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
-        if len(RESULTS)!=2 or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)
+        if len(RESULTS)!=2*len(selected) or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)

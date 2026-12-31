@@ -111,6 +111,18 @@ internal fun subscriptionAfterCharge(sub: Subscription, now: Long): Subscription
     }
 }
 
+/** Edit in place; preserve identity, pause state, category, artwork and existing
+ * month-end anchor unless the user selects a different first date or time unit. */
+internal fun subscriptionWithEdits(
+    old: Subscription, name: String, amount: Double, currency: String,
+    accountName: String, period: String, nextDate: String, intervalCount: Int
+): Subscription = old.copy(
+    name = name.trim(), amount = amount, currency = currency, accountName = accountName,
+    period = period, nextDate = nextDate.trim(),
+    intervalCount = intervalCount.coerceIn(1, MAX_SUBSCRIPTION_INTERVAL),
+    anchorDay = if (old.nextDate == nextDate.trim() && old.period == period) old.anchorDay else 0
+)
+
 internal data class SubscriptionPayment(val subscription: Subscription, val date: Long)
 private fun normalizedSubscriptionName(name: String) = name.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 internal fun subscriptionMatchesTransaction(sub: Subscription, tx: Transaction): Boolean =
