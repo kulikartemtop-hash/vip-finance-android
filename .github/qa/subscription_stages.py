@@ -93,12 +93,14 @@ def subscription_interval():
 
 def select_calendar_day(day):
     _,ns=dump()
-    exact=[n for n in ns if n.get("text")==str(day) and bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+    # Actual Material3 emulator semantics: "Thursday, January 14, 2027".
+    label_pattern=re.compile(r"\b"+str(day)+r",\s*\d{4}$")
+    exact=[n for n in ns if any(label_pattern.search(n.get(a) or "") for a in ("text","content-desc")) and
+           not any("Current selection:" in (n.get(a) or "") for a in ("text","content-desc")) and
+           bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
     if not exact:
-        # Material3 may merge the day text into accessibility description.
-        exact=[n for n in ns if re.search(r"(?<!\d)"+str(day)+r"(?!\d)",n.get("content-desc","")) and
-               bounds(n)[2]-bounds(n)[0]<300 and bounds(n)[3]>bounds(n)[1]]
-    assert exact, values(ns)
+        exact=[n for n in ns if n.get("text")==str(day) and bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+    assert exact, [(n.get("text"),n.get("content-desc"),bounds(n)) for n in ns if str(day) in str(n.attrib)]
     tap(exact[0])
 
 def subscription_date_picker():
