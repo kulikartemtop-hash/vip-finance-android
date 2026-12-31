@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1702
-        versionName "17.0.2" // Automatic bank push reconnection
+        versionCode 1800
+        versionName "18.0.0" // Subscription planning and direct customization
     }
     buildTypes {
         release {

@@ -1,11 +1,5 @@
 name: VIP Finance subscription stages QA
 on:
-  push:
-    branches: [feature/v18-seven-improvements]
-    paths:
-      - 'app/**'
-      - '.github/qa/subscription_stages.py'
-      - '.github/workflows/subscription-stages-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
