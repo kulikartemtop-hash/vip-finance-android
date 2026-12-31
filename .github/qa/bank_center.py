@@ -1,4 +1,5 @@
 from functional import *
+from financial_pulse import select_theme
 from datetime import datetime
 
 APK = "app/build/outputs/apk/debug/app-debug.apk"
@@ -120,11 +121,7 @@ def pending_and_refresh():
 
 def choose(title,key):
     home()
-    click("Настройки")
-    seek("ЦВЕТОВОЙ СТИЛЬ",scroll=True)
-    click(title,scroll=True)
-    seek("Выбрана: "+title)
-    click("Закрыть")
+    select_theme(title)
     time.sleep(2)
     _,ns=dump()
     if match(ns,"Проверить позже"): click("Проверить позже")

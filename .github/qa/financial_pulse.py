@@ -61,12 +61,25 @@ def frame_pulse(name):
         time.sleep(.6)
     raise AssertionError("Whole pulse card not visible: "+str(values(ns)))
 
+def select_theme(title):
+    _, ns = dump()
+    if not match(ns, "VIP STUDIO"):
+        click("Настройки")
+    # Scroll the modal itself slowly in both directions; fast swipes can skip style tiles.
+    for direction in (1, -1):
+        for _ in range(15):
+            _,ns=dump()
+            if match(ns,title):
+                tap(match(ns,title)[0])
+                seek("Выбрана: "+title,scroll=False)
+                click("Закрыть")
+                return
+            adb("shell","input","swipe",540,1100 if direction==1 else 780,540,780 if direction==1 else 1100,550)
+            time.sleep(.4)
+    raise AssertionError("Theme tile not found: "+str(values(ns)))
+
 def choose(title,key):
-    click("Настройки")
-    seek("ЦВЕТОВОЙ СТИЛЬ",scroll=True)
-    click(title,scroll=True)
-    seek("Выбрана: "+title)
-    click("Закрыть")
+    select_theme(title)
     ns=frame_pulse("pulse_"+key)
     observed=" | ".join(values(ns))
     for label in ("ФИНАНСОВЫЙ ПУЛЬС","До зарплаты","Доступно сегодня","Прогноз остатка","Платежи впереди","13 990,00","Траты сегодня","Ориентир/день"):

@@ -49,16 +49,16 @@ jobs:
           adb shell settings put global window_animation_scale 1
           adb shell settings put global transition_animation_scale 1
           adb shell settings put global animator_duration_scale 1
-      - name: Verify financial pulse screen and capture three themes
-        run: python3 -u .github/qa/financial_pulse.py
-      - name: Verify independent chart selection and persistence
-        if: success() || failure()
-        run: mkdir -p qa-results/chart && VIP_QA_OUT=qa-results/chart python3 -u .github/qa/chart_choice.py
       - name: Verify bank reconciliation center and three themes
-        if: success() || failure()
         env:
           BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
         run: mkdir -p qa-results/bank && VIP_QA_OUT=qa-results/bank python3 -u .github/qa/bank_center.py
+      - name: Verify financial pulse screen and capture three themes
+        if: success() || failure()
+        run: adb shell pm clear com.example.vipfinance && adb uninstall ru.vtb24.mobilebanking.android || true; python3 -u .github/qa/financial_pulse.py
+      - name: Verify independent chart selection and persistence
+        if: success() || failure()
+        run: mkdir -p qa-results/chart && VIP_QA_OUT=qa-results/chart python3 -u .github/qa/chart_choice.py
       - name: Full regression suite after screenshot capture
         if: success() || failure()
         run: gradle testDebugUnitTest --no-daemon
