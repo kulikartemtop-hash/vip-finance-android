@@ -49,4 +49,17 @@ class SubscriptionScheduleTest {
         assertEquals(listOf("01.01.2027","15.01.2027","29.01.2027"),dates(days.copy(period="Неделя",intervalCount=2),"01.01.2027","31.01.2027"))
         assertEquals(listOf("01.01.2027","01.01.2029"),dates(days.copy(period="Год",intervalCount=2),"01.01.2027","31.12.2029"))
     }
+    @Test fun pickerDatePreservesCivilDayAcrossTimeZones() {
+        val old = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Los_Angeles", "Pacific/Kiritimati", "Europe/Moscow")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                val selected = requireNotNull(subscriptionPickerMillis("31.03.2027"))
+                assertEquals(1806451200000L, selected)
+                assertEquals("31.03.2027", subscriptionPickerDate(selected))
+                assertEquals("31.03.2027", SimpleDateFormat("dd.MM.yyyy",Locale.ROOT).format(Date(date("31.03.2027"))))
+            }
+        } finally { java.util.TimeZone.setDefault(old) }
+        assertNull(subscriptionPickerMillis("31.02.2027"))
+    }
 }

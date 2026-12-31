@@ -5,6 +5,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.Date
+import java.util.TimeZone
 import kotlin.math.abs
 
 /** Local calendar dates, never an actual debit. Each later date is anchored to the first
@@ -17,6 +18,24 @@ internal fun subscriptionDate(value: String): Long? {
     if (pos.index != clean.length) return null
     return startOfDay(Calendar.getInstance().apply { time = parsed }).timeInMillis
 }
+
+/** Material3 DatePicker dates are midnight UTC, not local midnight. Convert via
+ * UTC calendar components so the chosen civil date is stable in every time zone. */
+internal fun subscriptionPickerMillis(value: String): Long? {
+    val clean = value.trim()
+    val format = SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).apply {
+        isLenient = false
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    val pos = ParsePosition(0)
+    val parsed = format.parse(clean, pos) ?: return null
+    return parsed.time.takeIf { pos.index == clean.length }
+}
+
+internal fun subscriptionPickerDate(millis: Long): String =
+    SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date(millis))
 
 internal const val MAX_SUBSCRIPTION_INTERVAL = 999
 internal fun subscriptionInterval(sub: Subscription) = sub.intervalCount.coerceIn(1, MAX_SUBSCRIPTION_INTERVAL)

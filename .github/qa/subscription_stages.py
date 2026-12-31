@@ -91,9 +91,47 @@ def subscription_interval():
     home()
     return "Created quarterly subscription through UI, monthly equivalent 225 incl legacy; persisted after restart"
 
+def select_calendar_day(day):
+    _,ns=dump()
+    exact=[n for n in ns if n.get("text")==str(day) and bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+    if not exact:
+        # Material3 may merge the day text into accessibility description.
+        exact=[n for n in ns if re.search(r"(?<!\d)"+str(day)+r"(?!\d)",n.get("content-desc","")) and
+               bounds(n)[2]-bounds(n)[0]<300 and bounds(n)[3]>bounds(n)[1]]
+    assert exact, values(ns)
+    tap(exact[0])
+
+def subscription_date_picker():
+    click_menu_tile("Радар подписок")
+    click("Добавить")
+    seek("Новая подписка")
+    edt("Название",0,"QACalendar")
+    edt("Сумма",1,"75")
+    date_button=seek("Дата списания:",scroll=True)
+    old_date=date_button.get("text") or date_button.get("content-desc")
+    tap(date_button)
+    seek("Выбрать дату списания")
+    ns=snap("subscription_calendar_picker")
+    assert "Применить дату" in " | ".join(values(ns)),values(ns)
+    select_calendar_day(14)
+    click("Отмена",bottom=True)
+    seek(old_date,scroll=True)
+    click("Дата списания:",scroll=True)
+    select_calendar_day(12)
+    click("Применить дату",bottom=True)
+    due=((datetime.now().replace(day=28)+timedelta(days=4)).replace(day=12)).strftime("%d.%m.%Y")
+    seek("Дата списания: "+due,scroll=True)
+    snap("subscription_calendar_date_selected")
+    click("Добавить",bottom=True)
+    visible("QACalendar")
+    ns=snap("subscription_calendar_date_saved")
+    assert due in " | ".join(values(ns)) and "QACalendar" in " | ".join(values(ns)),values(ns)
+    home();assert_amount("calendar_selection_not_a_debit",1000)
+    return "Calendar chooses exact 12th, cancelling preserves original date, saved date visible on card; no ledger mutation"
+
 if __name__=="__main__":
     try:
-        if test("subscription_seed",seed): test("subscription_custom_interval",subscription_interval)
+        if test("subscription_seed",seed): test("subscription_date_picker",subscription_date_picker)
     finally:
         (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
         if len(RESULTS)!=2 or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)

@@ -184,6 +184,7 @@ internal fun SubscriptionsScreen(
         var period by remember { mutableStateOf("Месяц") }
         var intervalText by remember { mutableStateOf("1") }
         var acc by remember { mutableStateOf(accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
+        var showDatePicker by remember { mutableStateOf(false) }
         var nextDate by remember {
             mutableStateOf(
                 SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(
@@ -241,8 +242,20 @@ internal fun SubscriptionsScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(accounts) { a -> ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name }) }
                 }
-                DialogField("Следующее списание", "Формат: дд.мм.гггг", nextDate, { nextDate = it })
+                ObsidianGlassButton(
+                    text = "Дата списания: $nextDate",
+                    icon = Icons.Rounded.CalendarMonth,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showDatePicker = true }
+                )
             }
+        }
+        if (showDatePicker) {
+            SubscriptionDatePicker(
+                currentDate = nextDate,
+                onDismiss = { showDatePicker = false },
+                onSelect = { nextDate = it; showDatePicker = false }
+            )
         }
     }
 }
