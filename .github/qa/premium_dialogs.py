@@ -15,8 +15,18 @@ def slow_find(label):
 def setup():
     return seed_demo()
 
+def reopen_home():
+    # Isolate each scenario even after a prior failed modal assertion.
+    adb("shell","am","force-stop",PKG)
+    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
+    time.sleep(8)
+    _,ns=dump()
+    for label in ("Allow","Позже"):
+        if match(ns,label): click(label)
+    seek("ОБЩИЙ БАЛАНС")
+
 def date_picker():
-    home()
+    reopen_home()
     sheet("Цель")
     seek("Новая цель")
     tap(slow_find("Выбрать точную дату"))
@@ -26,7 +36,7 @@ def date_picker():
     # Select a day in the displayed month and confirm. Text nodes may merge into content descriptions.
     day=[n for n in ns if n.get("text")=="15" and bounds(n)[3]>bounds(n)[1]]
     if not day:
-        day=[n for n in ns if re.search(r"(^|\D)15(\D|$)",n.get("content-desc","")) and bounds(n)[3]>bounds(n)[1]]
+        day=[n for n in ns if re.search(r"(^|\D)15(\D|$)", " ".join((n.get("text",""),n.get("content-desc","")))) and bounds(n)[3]>bounds(n)[1] and bounds(n)[2]>bounds(n)[0]]
     assert day,values(ns)
     tap(day[0])
     click("Выбрать",bottom=True)
@@ -38,7 +48,7 @@ def date_picker():
     return "Date picker uses selected finish; selection confirmed then goal dismissed without ledger change"
 
 def settings_choice():
-    home()
+    reopen_home()
     click("Настройки")
     tap(slow_find("RUB (Россия)"))
     seek("ДОСТУПНЫЕ ВАРИАНТЫ")
@@ -52,7 +62,7 @@ def settings_choice():
     return "Currency picker is themed, cancels without changing account currency or capital"
 
 def update_dialog():
-    home()
+    reopen_home()
     click_menu_tile("Обновление приложения")
     seek("VIP UPDATE")
     for _ in range(12):
