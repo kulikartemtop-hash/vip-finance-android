@@ -39,7 +39,7 @@ import com.example.vipfinance.*
 import com.example.vipfinance.core.*
 import com.example.vipfinance.ui.components.*
 import com.example.vipfinance.ui.theme.LocalVipFinish
-import java.util.Calendar
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 
@@ -56,6 +56,7 @@ internal fun Home(
     goals: List<Goal>,
     debts: List<Debt>,
     reminders: List<Reminder>,
+    subscriptions: List<Subscription>,
     categories: List<Category>,
     budgets: List<Budget>,
     transactions: List<Transaction>,
@@ -93,34 +94,13 @@ internal fun Home(
         label = "rollingBalance"
     )
 
-    val net = income - expense
-    val spendRate = if (income > 0) (expense / income).coerceIn(0.0, 1.0) else 0.0
     val recentTx = remember(transactions) { transactions.sortedByDescending { it.timestamp }.take(4) }
-
-    val safeToSpendData = remember(total, reminders, debts, transactions, c, auto, r) {
-        val cal = Calendar.getInstance()
-        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
-        val daysLeft = (daysInMonth - currentDay + 1).coerceAtLeast(1)
-        val monthEnd = endOfDay(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, daysInMonth) }).timeInMillis
-        val todayStart = startOfDay(cal).timeInMillis
-
-        val upcomingReminders = reminders.filter { !it.done && it.amount > 0.0 }.sumOf { rem ->
-            val ts = parseDateEnd(rem.date)
-            if (ts != null && ts in todayStart..monthEnd) conv(rem.amount, "RUB", c, auto, r) else 0.0
-        }
-        val upcomingDebts = debts.filter { it.mine && it.outstanding() > 0.0 }.sumOf { debt ->
-            val ts = parseDateEnd(debt.dueDate)
-            if (ts != null && ts in todayStart..monthEnd) conv(debt.outstanding(), "RUB", c, auto, r) else 0.0
-        }
-        val spentToday = transactions
-            .filter { !it.income && it.operationType != "transfer" && it.timestamp >= todayStart }
-            .sumOf { conv(it.amount, it.currency, c, auto, r) }
-
-        val obligations = upcomingReminders + upcomingDebts
-        val freeMoney = (total - obligations).coerceAtLeast(0.0)
-        val dailyAllowance = freeMoney / daysLeft.toDouble()
-        Triple(dailyAllowance, spentToday, Pair(daysLeft, obligations))
+    var pulseNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(60_000); pulseNow = System.currentTimeMillis() }
+    }
+    val financialPulse = remember(accounts, transactions, budgets, reminders, debts, subscriptions, c, auto, r, pulseNow) {
+        calculateFinancialPulse(accounts, transactions, budgets, reminders, debts, subscriptions, c, auto, r, pulseNow)
     }
 
     val displayedTemplates = remember(templates, transactions, accounts, c) {
@@ -152,9 +132,9 @@ internal fun Home(
     val orderedBlocks = remember(homeBlocks) {
         val blocks = homeBlocks.ifEmpty { FinanceStore.DEFAULT_HOME_BLOCKS }
         if (blocks == FinanceStore.DEFAULT_HOME_BLOCKS) {
-            listOf("hero", "accounts", "budgets") + blocks.filterNot { it in setOf("hero", "accounts", "budgets") }
+            listOf("hero", "pulse", "accounts", "budgets") + blocks.filterNot { it in setOf("hero", "pulse", "accounts", "budgets") }
         } else blocks
-    }
+    }.let { blocks -> if ("pulse" in blocks) blocks.filterNot { it == "safe_to_spend" } else blocks }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -251,30 +231,11 @@ internal fun Home(
                 }
 
                 "safe_to_spend" -> item(key = "blk_safe") {
-                    val dailyLimit = safeToSpendData.first
-                    val spentToday = safeToSpendData.second
-                    val daysLeft = safeToSpendData.third.first
-                    val obligations = safeToSpendData.third.second
-                    val todayLeft = (dailyLimit - spentToday).coerceAtLeast(0.0)
-                    val todayRatio = if (dailyLimit > 0.0) (spentToday / dailyLimit).toFloat().coerceIn(0f, 1f) else if (spentToday > 0.0) 1f else 0f
-                    val accent = if (spentToday <= dailyLimit) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                    VipCard(modifier = Modifier.fillMaxWidth(), borderColor = accent.copy(alpha = 0.35f)) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("ЛИМИТ НА СЕГОДНЯ • SAFE TO SPEND", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.0.sp)
-                                    Text(masked(todayLeft, c), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = accent)
-                                }
-                                Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.14f)) {
-                                    Text("$daysLeft дн. до конца", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent)
-                                }
-                            }
-                            VipAnimatedProgressBar(progress = todayRatio, color = accent, height = 8.dp)
-                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                Text("Потрачено сегодня: ${masked(spentToday, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Дневной бюджет: ${masked(dailyLimit, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (obligations > 0.0) Text("Учтены обязательные платежи: ${masked(obligations, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    VipCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("ЛИМИТ НА СЕГОДНЯ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(financialPulse.availableToday?.let { masked(it, c) } ?: "—", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                            Text("Ориентир с учётом предстоящих платежей", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -392,31 +353,7 @@ internal fun Home(
                 }
 
                 "pulse" -> item(key = "blk_pulse") {
-                    VipCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            val expenseRate = if (income > 0) expense / income * 100.0 else 0.0
-                            val status = when {
-                                income <= 0.0 && expense > 0.0 -> "Расходы превышают доход"
-                                expenseRate <= 60.0 -> "Комфортный финансовый темп"
-                                expenseRate <= 85.0 -> "Умеренная нагрузка расходов"
-                                else -> "Высокая нагрузка расходов"
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Финансовый пульс", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                                    Text(status, style = MaterialTheme.typography.bodySmall, color = if (income > 0.0 && expenseRate <= 60.0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
-                                }
-                                Text(masked(net, c), fontWeight = FontWeight.ExtraBold, color = if (net >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
-                            }
-                            val pulseProgress = if (income <= 0.0 && expense > 0.0) 1f else spendRate.toFloat()
-                            VipAnimatedProgressBar(progress = pulseProgress, color = if (income > 0.0 && spendRate <= 0.75) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, height = 9.dp)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MetricCard("Расходы", "%.0f%%".format(expenseRate), if (income > 0.0 && expenseRate <= 60.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                                MetricCard("Цели", goals.count { it.saved < it.target }.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                                MetricCard("Долги", debts.count { it.paid < it.amount }.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                            }
-                        }
-                    }
+                    FinancialPulseCard(financialPulse, hideBalances, onCalendar = { onNavigate("Календарь") }, onBudgets = onOpenBudgets)
                 }
 
                 "recent" -> if (recentTx.isNotEmpty()) item(key = "blk_recent") {

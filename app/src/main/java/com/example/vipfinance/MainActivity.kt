@@ -763,7 +763,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Главная" -> Home(
                                     total = total, c = currency, accounts = accounts, auto = auto, r = rates,
                                     selected = selected, income = inc, expense = exp,
-                                    goals = goals, debts = debts, reminders = reminders,
+                                    goals = goals, debts = debts, reminders = reminders, subscriptions = subscriptions,
                                     categories = categories, budgets = budgets, transactions = tx,
                                     templates = templates,
                                     bankReviewCount = bankAlerts.size,

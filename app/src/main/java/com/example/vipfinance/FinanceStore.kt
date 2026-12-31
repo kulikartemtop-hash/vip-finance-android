@@ -46,7 +46,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             "quick_actions" -> "Быстрые кнопки"
             "smart_input" -> "Умная строка ввода"
             "push_inbox" -> "Входящие пуши банков"
-            "safe_to_spend" -> "Лимит на сегодня"
+            "safe_to_spend" -> "Лимит на сегодня (без пульса)"
             "templates" -> "Быстрые шаблоны"
             "accounts" -> "3D-карусель счетов"
             "pulse" -> "Финансовый пульс"
