@@ -236,5 +236,5 @@ def signed_upgrade():
     assert "versionName=18.0.0" in pkg and "versionCode=1800" in pkg
     return "Signed 17.0.2 to 18.0.0 in place; permission and missed push, ledger 1180, report 300/120/180, legacy monthly subscription with interval 1/date/forecast 1105, and prior menu order/hidden setting retained"
 
-if not test("signed_upgrade",signed_upgrade):
+if __name__ == "__main__" and not test("signed_upgrade",signed_upgrade):
     raise SystemExit(1)

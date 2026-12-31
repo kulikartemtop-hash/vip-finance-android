@@ -26,13 +26,13 @@ data class VipThemeMeta(
 )
 
 val vipThemeCatalog = listOf(
-    VipThemeMeta(VipStyles.GOLD, "Graphite Gold", "Графит и золото", Color(0xFFD9B86C), Color(0xFFB8A58C), Color(0xFF111116)),
-    VipThemeMeta(VipStyles.SAPPHIRE, "Royal Sapphire", "Сапфир и серебро", Color(0xFF65CBFF), Color(0xFFD1DFF2), Color(0xFF07152D)),
-    VipThemeMeta(VipStyles.CARBON, "Titanium Carbon", "Титан и карбон", Color(0xFF79DFFF), Color(0xFFB5C4D0), Color(0xFF10161B))
+    VipThemeMeta(VipStyles.GOLD, "Graphite Gold", "Графит и золото", Color(0xFFE3C182), Color(0xFFB8A58C), Color(0xFF111116)),
+    VipThemeMeta(VipStyles.SAPPHIRE, "Royal Sapphire", "Сапфир и серебро", Color(0xFF90D4FF), Color(0xFFD1DFF2), Color(0xFF07152D)),
+    VipThemeMeta(VipStyles.CARBON, "Titanium Carbon", "Титан и карбон", Color(0xFFBFD1E2), Color(0xFFB5C4D0), Color(0xFF10161B))
 )
 
 private val ObsidianLight = lightColorScheme(
-    primary = Color(0xFF9A7520),
+    primary = Color(0xFF805C14),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFF4E7C8),
     onPrimaryContainer = Color(0xFF2A1E04),
@@ -58,13 +58,8 @@ private val ObsidianLight = lightColorScheme(
     onErrorContainer = Color(0xFF520D10)
 )
 
-// Strict 4-Color Luxury System:
-// 1. Obsidian Carbon (#09090E / #13121B / #1C1B27)
-// 2. Champagne Gold (#D9B86C)
-// 3. Warm Ivory & Stone (#F4EFE6 / #A09A90)
-// 4. Semantic Money Polarity ONLY: Muted Mint (#62D4B8) / Muted Coral (#E56B6F)
 private val ObsidianDark = darkColorScheme(
-    primary = Color(0xFFD9B86C),
+    primary = Color(0xFFE3C182),
     onPrimary = Color(0xFF181204),
     primaryContainer = Color(0xFF2D2515),
     onPrimaryContainer = Color(0xFFF5E0A8),
@@ -81,7 +76,7 @@ private val ObsidianDark = darkColorScheme(
     surface = Color(0xFF13121B),
     onSurface = Color(0xFFF4EFE6),
     surfaceVariant = Color(0xFF1C1B27),
-    onSurfaceVariant = Color(0xFFA09A90),
+    onSurfaceVariant = Color(0xFFB8B1A5),
     outline = Color(0xFF3E3830),
     outlineVariant = Color(0xFF262433),
     error = Color(0xFFE56B6F),
@@ -118,15 +113,15 @@ private val SapphireLight = lightColorScheme(
 )
 
 private val SapphireDark = darkColorScheme(
-    primary = Color(0xFF69CFFF), onPrimary = Color(0xFF06223E),
-    primaryContainer = Color(0xFF123465), onPrimaryContainer = Color(0xFFD6EEFF),
+    primary = Color(0xFF90D4FF), onPrimary = Color(0xFF06223E),
+    primaryContainer = Color(0xFF123465), onPrimaryContainer = Color(0xFFE6F4FF),
     secondary = Color(0xFFB6D1F8), onSecondary = Color(0xFF102E4D),
     secondaryContainer = Color(0xFF173458), onSecondaryContainer = Color(0xFFE0EEFF),
     tertiary = Color(0xFF77E7D6), onTertiary = Color(0xFF042C29),
     tertiaryContainer = Color(0xFF153F41), onTertiaryContainer = Color(0xFFC9F9EF),
     background = Color(0xFF050F22), onBackground = Color(0xFFF0F5FF),
     surface = Color(0xFF0D203C), onSurface = Color(0xFFF0F5FF),
-    surfaceVariant = Color(0xFF142E50), onSurfaceVariant = Color(0xFFB0C7E4),
+    surfaceVariant = Color(0xFF142E50), onSurfaceVariant = Color(0xFFC4D6ED),
     outline = Color(0xFF41628D), outlineVariant = Color(0xFF243E62),
     error = Color(0xFFFF9DA9), onError = Color(0xFF410D19),
     errorContainer = Color(0xFF4A2030), onErrorContainer = Color(0xFFFFDCE1)
@@ -160,7 +155,7 @@ private val PlatinumLight = lightColorScheme(
 )
 
 private val PlatinumDark = darkColorScheme(
-    primary = Color(0xFF79DFFF), onPrimary = Color(0xFF07232D),
+    primary = Color(0xFFBFD1E2), onPrimary = Color(0xFF07232D),
     primaryContainer = Color(0xFF1E3542), onPrimaryContainer = Color(0xFFD5F5FF),
     secondary = Color(0xFFC4CFDA), onSecondary = Color(0xFF1D2831),
     secondaryContainer = Color(0xFF2C3943), onSecondaryContainer = Color(0xFFE6EDF3),
@@ -168,7 +163,7 @@ private val PlatinumDark = darkColorScheme(
     tertiaryContainer = Color(0xFF20423E), onTertiaryContainer = Color(0xFFCBF8EF),
     background = Color(0xFF0A0E12), onBackground = Color(0xFFF1F5F7),
     surface = Color(0xFF171F26), onSurface = Color(0xFFF1F5F7),
-    surfaceVariant = Color(0xFF27313A), onSurfaceVariant = Color(0xFFB7C4CF),
+    surfaceVariant = Color(0xFF27313A), onSurfaceVariant = Color(0xFFC6D2DE),
     outline = Color(0xFF465761), outlineVariant = Color(0xFF30404A),
     error = Color(0xFFFF9DA9), onError = Color(0xFF410D19),
     errorContainer = Color(0xFF46262F), onErrorContainer = Color(0xFFFFDCE1)
@@ -189,10 +184,11 @@ private val VipTypography = Typography(
     titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
     bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.25.sp)
+    labelSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.15.sp)
 )
 
 @Composable

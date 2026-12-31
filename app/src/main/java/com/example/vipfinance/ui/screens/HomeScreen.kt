@@ -101,12 +101,6 @@ internal fun Home(
     val selectedBalance = selected?.let { n ->
         visible.firstOrNull { it.name == n }?.let { conv(it.balance, it.currency, c, auto, r) }
     } ?: total
-    val animatedBalance by animateFloatAsState(
-        targetValue = selectedBalance.toFloat(),
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-        label = "rollingBalance"
-    )
-
     val recentTx = remember(transactions) { transactions.sortedByDescending { it.timestamp }.take(4) }
     var pulseNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -157,7 +151,7 @@ internal fun Home(
             when (blockKey) {
                 "hero" -> item(key = "blk_hero") {
                     PremiumHomeHero(
-                        balance = animatedBalance.toDouble(), currency = c, selected = selected,
+                        balance = selectedBalance, currency = c, selected = selected,
                         hidden = hideBalances, transactions = transactions, auto = auto, rates = r,
                         chartMode = chartMode, onChartModeChange = onChartModeChange,
                         toggle = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleHideBalances() }
@@ -300,6 +294,7 @@ internal fun Home(
                 }
 
                 "accounts" -> item(key = "blk_accounts") {
+                    val tilt = rememberCardTilt(!hideBalances && visible.any { it.type == "Карта" })
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         VipSectionHeader(
                             eyebrow = "Кошельки",
@@ -327,7 +322,8 @@ internal fun Home(
                                 }
                                 Card(
                                     modifier = Modifier
-                                        .width(156.dp)
+                                        .width(204.dp)
+                                        .walletPerspective(accountsListState, idx, isSelected)
                                         .semantics(mergeDescendants = true) {
                                             contentDescription = "Счёт ${a.name}"
                                             role = Role.Button
@@ -356,31 +352,11 @@ internal fun Home(
                                     colors = CardDefaults.cardColors(containerColor = finish.shellMid, contentColor = finish.text),
                                     border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) cardAccent else cardAccent.copy(alpha = 0.45f))
                                 ) {
-                                    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(finish.cardStops))) {
-                                        PremiumMaterial(Modifier.matchParentSize(), compact = true)
-                                        Box(Modifier.fillMaxWidth().height(3.dp).background(Brush.horizontalGradient(listOf(cardAccent, cardAccent.copy(alpha = 0.15f)))))
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(cardAccent.copy(alpha = 0.24f)).border(1.dp, cardAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                                        Icon(vipIconVector(a.icon), contentDescription = null, tint = Color(0xFFF9F6EE), modifier = Modifier.size(21.dp))
-                                                    }
-                                                }
-                                                Surface(shape = RoundedCornerShape(9.dp), color = Color.White.copy(alpha = 0.14f), contentColor = Color(0xFFF9F6EE), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))) {
-                                                    Text(a.currency, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
-                                                }
-                                            }
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(a.name, color = finish.muted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                                Text(masked(conv(a.balance, a.currency, c, auto, r), c), color = finish.text, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                                            }
-                                            Text(a.type.uppercase(), color = finish.muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.9.sp)
-                                        }
-                                    }
+                                    AccountFace(a, masked(conv(a.balance, a.currency, c, auto, r), c), isSelected, tilt)
                                 }
                             }
                             item {
-                                VipCard(modifier = Modifier.width(156.dp).height(152.dp), shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceVariant, borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), onClick = onAddAccount) {
+                                VipCard(modifier = Modifier.width(154.dp).height(146.dp), shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceVariant, borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), onClick = onAddAccount) {
                                     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                         Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary) }
                                         Spacer(Modifier.height(10.dp))

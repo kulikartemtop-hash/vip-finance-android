@@ -164,7 +164,11 @@ internal fun Accounts(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                VipIconBadge(icon = account.icon, colorHex = account.iconColor, size = 48.dp, cornerRadius = 15.dp)
+                                if (account.type == "Карта" && account.icon == "credit_card") {
+                                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
+                                        .background(Brush.linearGradient(com.example.vipfinance.ui.theme.LocalVipFinish.current.cardStops)),
+                                        contentAlignment = Alignment.Center) { CardChip() }
+                                } else VipIconBadge(icon = account.icon, colorHex = account.iconColor, size = 48.dp, cornerRadius = 15.dp)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(account.name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -188,11 +192,10 @@ internal fun Accounts(
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { edit(account) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Изменить") }
                             TextButton(onClick = { transfer(account) }, enabled = items.count { it.name != account.name } > 0, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Перевод") }
                             TextButton(onClick = { toggle(account.name) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (account.hidden) "Показать" else "Скрыть") }
-                            Spacer(Modifier.weight(1f))
                             TextButton(onClick = { remove(account) }, enabled = !usedByTransactions, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                 Text("Удалить", color = if (!usedByTransactions) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
                             }

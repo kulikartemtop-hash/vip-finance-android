@@ -3,6 +3,19 @@ package com.example.vipfinance.ui.components
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,62 +58,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
-/** Subtle procedural materials: no external textures, no expensive per-frame bitmap effects. */
-@Composable
-internal fun PremiumMaterial(modifier: Modifier = Modifier, compact: Boolean = false) {
-    val finish = LocalVipFinish.current
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-        when (finish.key) {
-            VipStyles.SAPPHIRE -> {
-                // Guilloché, like the dial of a mechanical watch. Detail sits at the right edge.
-                val n = if (compact) 9 else 23
-                repeat(n) { i ->
-                    val phase = i.toFloat() / n
-                    val path = Path()
-                    path.moveTo(w * 0.39f, h * (1.12f - phase * 0.18f))
-                    path.cubicTo(w * 0.64f, h * (1.15f - phase * 0.38f), w * 0.56f, h * (0.25f - phase * 0.58f), w * 1.10f, h * (0.50f - phase * 0.57f))
-                    drawPath(path, finish.accent.copy(alpha = 0.13f + phase * .11f), style = Stroke(width = .65.dp.toPx()))
-                }
-                drawLine(Brush.linearGradient(listOf(Color.Transparent, finish.highlight.copy(alpha = .55f), Color.Transparent)), Offset(w * .40f, h * .99f), Offset(w, h * .06f), strokeWidth = 1.2.dp.toPx())
-            }
-            VipStyles.CARBON -> {
-                val step = 7.dp.toPx()
-                val bandStart = w * if (compact) .77f else .70f
-                val countX = ((w - bandStart) / step).toInt() + 1
-                val countY = (h / step).toInt() + 1
-                for (y in 0 until countY) for (x in 0 until countX) {
-                    val left = bandStart + x * step
-                    val top = y * step
-                    if (left >= w * (.92f - .22f * top / h)) {
-                        drawRect(Color.Black.copy(alpha = if ((x + y) % 2 == 0) .24f else .08f), Offset(left, top), Size(step, step))
-                        drawLine(finish.highlight.copy(alpha = .07f), Offset(left, top), Offset(left + step, top + step), strokeWidth = 1.dp.toPx())
-                    }
-                }
-                drawLine(Brush.linearGradient(listOf(Color.Transparent, finish.accent, Color.Transparent)), Offset(w * .96f, 0f), Offset(w * .64f, h), strokeWidth = 1.3.dp.toPx())
-                repeat(24) { i ->
-                    val y = (i + 1) * h / 25f
-                    drawLine(finish.highlight.copy(alpha = .025f), Offset(0f, y), Offset(w * .72f, y), .6.dp.toPx())
-                }
-            }
-            else -> {
-                repeat(if (compact) 3 else 5) { i ->
-                    val path = Path().apply {
-                        moveTo(w * (.66f + i * .06f), h * 1.08f)
-                        cubicTo(w * (.58f + i * .07f), h * .42f, w * .79f, h * (.12f + i * .14f), w * 1.05f, h * (.02f + i * .18f))
-                    }
-                    drawPath(path, Brush.linearGradient(listOf(finish.deep.copy(alpha = .24f), finish.highlight.copy(alpha = .65f), finish.deep.copy(alpha = .16f))), style = Stroke(width = .85.dp.toPx()))
-                }
-                repeat(28) { i ->
-                    val y = i * h / 28f
-                    drawLine(finish.highlight.copy(alpha = .025f), Offset(0f, y), Offset(w, y + h * .08f), .55.dp.toPx())
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun PremiumHomeHero(
@@ -130,9 +87,7 @@ internal fun PremiumHomeHero(
                             Icon(if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Скрыть или показать баланс", tint = f.highlight)
                         }
                     }
-                    Text(heroBalanceText(balance, currency, hidden, serifDigits = f.key != VipStyles.CARBON), color = f.text, fontSize = 34.sp, lineHeight = 40.sp,
-                        fontFamily = FontFamily.Default,
-                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    HeroAmount(balance, currency, hidden, f)
                     Text(when (f.key) { VipStyles.SAPPHIRE -> "ROYAL SAPPHIRE"; VipStyles.CARBON -> "TITANIUM CARBON"; else -> "GRAPHITE GOLD" }, color = f.highlight, fontSize = 10.sp, letterSpacing = 1.9.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -167,6 +122,7 @@ internal fun PremiumHomeHero(
 /** Theme-colored segmented control; appearance changes never change the selected chart. */
 @Composable
 private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMode) -> Unit, f: VipFinish) {
+    val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape)
@@ -191,7 +147,12 @@ private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMod
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(segment)
                     .background(fill)
                     .border(1.dp, if (active) f.accent.copy(alpha = .65f) else Color.Transparent, segment)
-                    .selectable(selected = active, onClick = { onSelected(mode) }, role = Role.Tab)
+                    .selectable(selected = active, onClick = {
+                        if (!active) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelected(mode)
+                        }
+                    }, role = Role.Tab)
                     .padding(horizontal = 3.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
@@ -232,6 +193,7 @@ private fun PremiumKpi(title: String, amount: String, tint: Color, income: Boole
 
 @Composable
 private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+    val reveal = chartReveal(monthly)
     val points = monthly.dailyNet
     val low = minOf(0.0, points.minOrNull() ?: 0.0)
     val high = maxOf(0.0, points.maxOrNull() ?: 0.0)
@@ -252,8 +214,11 @@ private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
             else { path.lineTo(x,y); shade.lineTo(x,y) }
         }
         shade.lineTo(w,zero); shade.close()
-        drawPath(shade, Brush.verticalGradient(listOf(f.accent.copy(alpha = .36f), f.accent.copy(alpha = .07f))))
-        drawPath(path, f.accent, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+        clipRect(right = w * reveal.value, top = -4.dp.toPx(), bottom = h + 4.dp.toPx()) {
+            drawPath(shade, Brush.verticalGradient(listOf(f.accent.copy(alpha = .32f), f.accent.copy(alpha = .02f))))
+            drawPath(path, Brush.horizontalGradient(listOf(f.deep, f.accent, f.highlight)),
+                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+        }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("1-е число", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -264,6 +229,7 @@ private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 
 @Composable
 private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+    val reveal = chartReveal(monthly)
     val sum = monthly.income + monthly.expense
     val portion = if (sum > 0) (monthly.income / sum).toFloat().coerceIn(0f,1f) else 0f
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -272,7 +238,7 @@ private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
             val top = Offset(stroke,stroke)
             val d = Size(size.width-2*stroke,size.height-2*stroke)
             drawArc(f.muted.copy(alpha = .5f), -90f,360f,false,topLeft=top,size=d,style=Stroke(stroke))
-            if (portion > 0f) drawArc(Brush.sweepGradient(listOf(f.deep,f.accent,f.highlight,f.deep)), -90f,360f*portion,false,topLeft=top,size=d,style=Stroke(stroke,cap=StrokeCap.Round))
+            if (portion > 0f) drawArc(Brush.sweepGradient(listOf(f.deep,f.accent,f.highlight,f.deep)), -90f,360f*portion*reveal.value,false,topLeft=top,size=d,style=Stroke(stroke,cap=StrokeCap.Round))
             drawCircle(f.highlight.copy(alpha=.18f), radius = size.minDimension / 2f - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -287,6 +253,7 @@ private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 
 @Composable
 private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+    val reveal = chartReveal(monthly)
     val maxAmount = max(monthly.income, monthly.expense).coerceAtLeast(1.0)
     val barLabels = listOf("Доходы" to monthly.income, "Расходы" to monthly.expense)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -294,7 +261,9 @@ private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
             barLabels.forEachIndexed { index, (label, amount) ->
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                    Box(Modifier.fillMaxWidth((amount/maxAmount).toFloat().coerceIn(0f,1f)).fillMaxHeight().background(Brush.horizontalGradient(if (index==0) listOf(f.deep, f.accent) else listOf(f.muted, f.highlight))))
+                    Box(Modifier.fillMaxWidth((amount/maxAmount).toFloat().coerceIn(0f,1f)).fillMaxHeight()
+                        .graphicsLayer { transformOrigin = TransformOrigin(0f, .5f); scaleX = reveal.value }
+                        .background(Brush.horizontalGradient(if (index==0) listOf(f.deep, f.accent) else listOf(f.muted, f.highlight))))
                 }
             }
         }
@@ -308,4 +277,39 @@ private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
         }
     }
     Text("Итого: " + money(monthly.income-monthly.expense,currency), fontWeight = FontWeight.Bold, color = if (monthly.income>=monthly.expense) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun chartReveal(monthly: MonthMoney): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val progress = remember(monthly) { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(420)) }
+    return progress
+}
+
+internal fun balanceFrame(from: Double, to: Double, progress: Float): Double = when {
+    progress <= 0f -> from
+    progress >= 1f -> to
+    else -> from + (to - from) * progress.toDouble()
+}
+
+@Composable
+private fun HeroAmount(balance: Double, currency: String, hidden: Boolean, f: VipFinish) {
+    // Animate only the fraction. Converting a large account balance to float loses cents.
+    var shown by remember(currency, hidden) { mutableDoubleStateOf(balance) }
+    LaunchedEffect(balance, currency, hidden) {
+        val start = shown
+        if (!hidden && start != balance) {
+            animate(0f, 1f, animationSpec = tween(390)) { fraction, _ ->
+                shown = balanceFrame(start, balance, fraction)
+            }
+        }
+        shown = balance
+    }
+    BasicText(heroBalanceText(shown, currency, hidden, serifDigits = f.key != VipStyles.CARBON),
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Default, color = f.text,
+            fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum",
+            shadow = Shadow(Color.Black.copy(.65f), Offset(0f, 2f), 3f)),
+        autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 36.sp),
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

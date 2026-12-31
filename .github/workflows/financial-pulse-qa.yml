@@ -1,19 +1,20 @@
-name: VIP Finance 18.0.0 cumulative candidate QA
+name: VIP Finance 18.1.0 premium design QA
 on:
   push:
-    branches: [feature/v18-seven-improvements]
+    branches: [feature/vip-18-1-premium-design]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   android:
+    needs: unit-regression
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        suite: [monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout]
+        suite: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["design", "monthly", "pulse", "charts", "bank", "dialogs", "reconnect", "subscription1", "subscription2", "subscription3", "subscription4", "calendar-day", "home-accounts", "menu-layout"]' || '["design", "home-accounts", "charts", "dialogs", "menu-layout", "calendar-day"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -28,11 +29,10 @@ jobs:
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
           echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
         with:
-          gradle-version: '9.4.1'
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+          name: vip-18-10-debug
+          path: app/build/outputs/apk/debug
       - name: Build synthetic bank fixture
         if: matrix.suite == 'bank'
         run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/bank-fixture.apk"
@@ -64,6 +64,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           case "$SUITE" in
+            design) python3 -u .github/qa/premium_design.py ;;
             monthly) python3 -u .github/qa/monthly_report.py ;;
             pulse) python3 -u .github/qa/financial_pulse.py ;;
             charts) python3 -u .github/qa/chart_choice.py ;;
@@ -86,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vip-18-00-qa-${{ matrix.suite }}
+          name: vip-18-10-qa-${{ matrix.suite }}
           path: |
             qa-results/
             app/build/test-results/testDebugUnitTest/
@@ -112,18 +113,24 @@ jobs:
           gradle-version: '9.4.1'
       - name: Complete unit suite and release guard
         run: |
-          gradle testDebugUnitTest --no-daemon
+          gradle assembleDebug testDebugUnitTest --no-daemon
           python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vip-18-10-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 2
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vip-18-00-full-unit-regression
+          name: vip-18-10-full-unit-regression
           path: app/build/test-results/testDebugUnitTest/
           retention-days: 14
           if-no-files-found: warn
   signed-candidate:
     name: Signed release candidate (no publication)
-    needs: [android, unit-regression]
+    needs: unit-regression
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -152,11 +159,11 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
           python3 .github/ci/release_guard.py plan app/build.gradle "$RUNNER_TEMP/releases.json" "$GITHUB_OUTPUT"
           grep -Fxq 'publish=true' "$GITHUB_OUTPUT"
-          grep -Fxq 'tag=v18.0.0' "$GITHUB_OUTPUT"
-          grep -Fxq 'previous_tag=v17.0.2' "$GITHUB_OUTPUT"
-          grep -Fxq 'previous_size=57760884' "$GITHUB_OUTPUT"
-          grep -Fxq 'previous_digest=sha256:caf6386500b41b002b182b47543a0bb1f822ff3b6a3e8147b9ab3500d9811524' "$GITHUB_OUTPUT"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = 81f9b5d7b5bdfdc04ed5c5ec29f5dc8b70b37c5a
+          grep -Fxq 'tag=v18.1.0' "$GITHUB_OUTPUT"
+          grep -Fxq 'previous_tag=v18.0.0' "$GITHUB_OUTPUT"
+          grep -Fxq 'previous_size=57810032' "$GITHUB_OUTPUT"
+          grep -Fxq 'previous_digest=sha256:b6b7cee708e71e41fea92b1d7973b5838ac809064bea0345f41344af9ee53e58' "$GITHUB_OUTPUT"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = 360877bb4689175d4a4adef44fefde5a2a0d1eb2
       - name: Build signed candidate using existing key
         env:
           KEYSTORE_B64: ${{ secrets.VIP_KEYSTORE_BASE64 }}
@@ -204,7 +211,7 @@ jobs:
         env:
           PREVIOUS_APK: ${{ runner.temp }}/previous.apk
           TBANK_FIXTURE_APK: ${{ runner.temp }}/tbank-fixture.apk
-        run: python3 -u .github/qa/signed_candidate_upgrade.py
+        run: python3 -u .github/qa/premium_upgrade.py
       - name: Capture diagnostics
         if: always()
         run: |
@@ -214,13 +221,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: VIP-Finance-18.0.0-signed-candidate
+          name: VIP-Finance-18.1.0-signed-candidate
           path: VIP-Finance.apk
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: VIP-Finance-18.0.0-signed-upgrade-evidence
+          name: VIP-Finance-18.1.0-signed-upgrade-evidence
           path: qa-results/
           retention-days: 14

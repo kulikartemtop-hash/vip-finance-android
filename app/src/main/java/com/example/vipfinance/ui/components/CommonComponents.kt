@@ -176,7 +176,8 @@ internal fun VipCard(
             containerColor = containerColor,
             contentColor = contentColor
         ),
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, Brush.linearGradient(listOf(
+            borderColor, borderColor.copy(alpha = borderColor.alpha * .35f), borderColor))),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation)
     ) {
         content()
@@ -189,20 +190,15 @@ internal fun VipStaggeredAppear(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val alphaAnim = remember { Animatable(0f) }
-    val offsetAnim = remember { Animatable(24f) }
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay((index * 55L).coerceAtMost(330L))
-        alphaAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
-    }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay((index * 55L).coerceAtMost(330L))
-        offsetAnim.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+        progress.animateTo(1f, tween(225, delayMillis = (index * 28).coerceIn(0, 112),
+            easing = FastOutSlowInEasing))
     }
     Box(
         modifier = modifier.graphicsLayer {
-            alpha = alphaAnim.value
-            translationY = offsetAnim.value
+            alpha = progress.value
+            translationY = (1f - progress.value) * 10.dp.toPx()
         }
     ) {
         content()
@@ -443,11 +439,13 @@ internal fun FloatingVipDock(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(finish.accent.copy(.48f),
+                MaterialTheme.colorScheme.outline.copy(.32f), finish.accent.copy(.28f))))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(finish.highlight.copy(.07f), Color.Transparent)))
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
@@ -477,15 +475,16 @@ internal fun FloatingVipDock(
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .shadow(10.dp, CircleShape)
-                            .clip(CircleShape)
+                            .raisedButton(CircleShape, true) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onAddClick()
+                            }
                             .background(
                                 Brush.linearGradient(
                                     finish.buttonStops
                                 )
                             )
-                            .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape)
-                            .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAddClick() },
+                            .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -568,6 +567,7 @@ internal fun QuickActionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(ObsidianTokens.Gold.copy(.05f), Color.Transparent)))
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

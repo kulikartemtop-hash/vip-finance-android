@@ -1,6 +1,16 @@
 package com.example.vipfinance.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,12 +67,21 @@ internal fun ObsidianDialogSurface(
     accentGlow: Color = ObsidianTokens.Gold,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val finish = LocalVipFinish.current
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(enter) { enter.animateTo(1f, tween(190)) }
     Surface(
-        modifier = modifier.clip(RoundedCornerShape(28.dp)),
+        modifier = modifier.graphicsLayer {
+            alpha = enter.value
+            translationY = 12.dp.toPx() * (1f - enter.value)
+            scaleX = .975f + .025f * enter.value
+            scaleY = scaleX
+        },
         shape = RoundedCornerShape(28.dp),
         color = ObsidianTokens.ShellMid,
         contentColor = ObsidianTokens.WarmWhite,
-        border = BorderStroke(1.2.dp, accentGlow.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, Brush.linearGradient(listOf(
+            finish.highlight.copy(.67f), accentGlow.copy(.26f), Color.White.copy(.07f), accentGlow.copy(.37f)))),
         tonalElevation = 0.dp,
         shadowElevation = 24.dp
     ) {
@@ -84,9 +103,11 @@ internal fun ObsidianDialogSurface(
                     )
             ) {
                 Canvas(Modifier.matchParentSize()) {
+                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(.065f), Color.Transparent),
+                        endY = 110.dp.toPx()))
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(accentGlow.copy(alpha = 0.16f), Color.Transparent),
+                            listOf(accentGlow.copy(alpha = 0.11f), Color.Transparent),
                             center = Offset(size.width * 0.5f, 0f),
                             radius = size.width * 0.78f
                         ),
@@ -178,6 +199,25 @@ internal fun ObsidianDialogHeader(
     }
 }
 
+// Offset, light and shadow move together without changing touch bounds or row layout.
+@Composable
+internal fun Modifier.raisedButton(shape: Shape, enabled: Boolean, onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val depth by animateFloatAsState(if (pressed && enabled) 1f else 0f,
+        animationSpec = tween(if (pressed) 70 else 145), label = "buttonDepth")
+    val indication = LocalIndication.current
+    return graphicsLayer {
+        this.shape = shape
+        shadowElevation = if (enabled) (5f - 4f * depth) * density else 0f
+        scaleX = 1f - .027f * depth
+        scaleY = scaleX
+        translationY = depth * density
+        clip = true
+    }.clickable(interactionSource = interaction, indication = indication,
+        enabled = enabled, role = Role.Button, onClick = onClick)
+}
+
 @Composable
 internal fun ObsidianGoldButton(
     text: String,
@@ -188,26 +228,26 @@ internal fun ObsidianGoldButton(
     onClick: () -> Unit
 ) {
     val bgBrush = when {
-        !enabled -> Brush.horizontalGradient(listOf(Color(0xFF2D2B3A), Color(0xFF252432)))
-        danger -> Brush.horizontalGradient(listOf(Color(0xFFFF8A8A), Color(0xFFE05252), Color(0xFFB33232)))
-        else -> Brush.horizontalGradient(LocalVipFinish.current.buttonStops)
+        !enabled -> Brush.verticalGradient(listOf(ObsidianTokens.SurfaceInner, ObsidianTokens.FieldBg))
+        danger -> Brush.linearGradient(listOf(Color(0xFFB13445), Color(0xFF992939), Color(0xFF7E182D)))
+        else -> Brush.linearGradient(LocalVipFinish.current.buttonStops)
     }
     val textColor = when {
-        !enabled -> Color(0xFF7B7786)
+        !enabled -> ObsidianTokens.MutedBeige.copy(.68f)
         danger -> Color.White
         else -> LocalVipFinish.current.buttonText
     }
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .raisedButton(RoundedCornerShape(16.dp), enabled, onClick)
             .background(bgBrush)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.08f), Color.Transparent, Color.Black.copy(.06f))))
             .border(
                 width = 1.dp,
                 color = if (enabled) Color.White.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(16.dp)
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -236,19 +276,20 @@ internal fun ObsidianGlassButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .raisedButton(RoundedCornerShape(16.dp), enabled, onClick),
         shape = RoundedCornerShape(16.dp),
         color = ObsidianTokens.SurfaceInner,
         contentColor = accent,
         border = BorderStroke(1.dp, if (accent == ObsidianTokens.WarmWhite) ObsidianTokens.Hairline else accent.copy(alpha = 0.40f))
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.085f), Color.Transparent)))
+            .padding(horizontal = 8.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (icon != null) {
                     Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                 }
-                Text(text, color = accent, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Text(text, color = accent, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
             }
         }
     }

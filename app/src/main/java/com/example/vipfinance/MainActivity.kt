@@ -12,7 +12,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -798,7 +799,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                             targetState = page,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             transitionSpec = {
-                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 32 }) togetherWith fadeOut(tween(140))
+                                val direction = if (targetState == "Главная") -1 else 1
+                                (fadeIn(tween(185)) + slideInHorizontally(tween(235)) { direction * it / 15 }) togetherWith
+                                    (fadeOut(tween(130)) + slideOutHorizontally(tween(165)) { -direction * it / 26 })
                             },
                             label = "pageTransition"
                         ) { activePage ->

@@ -1,5 +1,6 @@
 package com.example.vipfinance.ui.screens
 
+import com.example.vipfinance.ui.theme.LocalVipFinish
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -68,20 +69,20 @@ internal fun SubscriptionsScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF12141E), contentColor = Color(0xFFF4EFE6)),
-                border = BorderStroke(1.2.dp, Color(0xFFD9B86C).copy(alpha = 0.45f))
+                colors = CardDefaults.cardColors(containerColor = LocalVipFinish.current.shellMid, contentColor = LocalVipFinish.current.text),
+                border = BorderStroke(1.2.dp, LocalVipFinish.current.accent.copy(alpha = 0.45f))
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(Color(0xFF11121B), Color(0xFF1A1B29), Color(0xFF231E16))))
+                        .background(Brush.linearGradient(LocalVipFinish.current.heroStops))
                         .padding(20.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("РАДАР ПОДПИСОК • В МЕСЯЦ", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD9B86C), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                                Text(money(monthlyTotal, currency), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF4EFE6))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("РАДАР ПОДПИСОК • В МЕСЯЦ", style = MaterialTheme.typography.labelSmall, color = LocalVipFinish.current.accent, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                                Text(money(monthlyTotal, currency), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, color = LocalVipFinish.current.text)
                             }
                             Button(
                                 onClick = {
