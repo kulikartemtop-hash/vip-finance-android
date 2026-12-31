@@ -2,6 +2,15 @@ from functional import *
 from financial_pulse import select_theme
 from datetime import datetime
 
+def scroll_center(label):
+    for _ in range(14):
+        _,ns=dump()
+        n=match(ns,label)
+        if n: return n[0]
+        adb('shell','input','swipe',540,1470,540,1090,450)
+        time.sleep(.4)
+    raise AssertionError(f'Center label {label} not found: {values(ns)}')
+
 APK = "app/build/outputs/apk/debug/app-debug.apk"
 FIXTURE = os.environ.get("BANK_FIXTURE_APK")
 THEMES = [("Graphite Gold","graphite_gold"),("Royal Sapphire","royal_sapphire"),("Titanium Carbon","titanium_carbon")]
@@ -94,7 +103,14 @@ def confirm_and_skip():
     post("unknown")
     seek("Добавить операцию?")
     seek("Выберите счёт или карту")
-    assert any(x.get("enabled")=="false" for x in match(dump()[1],"Добавить"))
+    # Some Compose builds report enabled=True on the nested Text even though its Button is disabled.
+    # Exercise the actual control instead: without an account selection the dialog must stay open and no decision is recorded.
+    before=history_json()["decisions"]
+    snap("bank_center_unmatched_no_account")
+    click("Добавить")
+    seek("Добавить операцию?")
+    seek("Выберите счёт или карту")
+    assert history_json()["decisions"]==before,history_json()
     click("Не добавлять")
     home()
     assert_amount("bank_center_skipped",1200)
@@ -128,10 +144,10 @@ def choose(title,key):
     center_screen()
     seek("Последняя проверка")
     snap("bank_center_"+key)
-    seek("История проверок",scroll=True)
+    scroll_center("История проверок")
     snap("bank_history_"+key)
-    seek("История решений",scroll=True)
-    seek("Остаток скорректирован",scroll=True)
+    scroll_center("История решений")
+    scroll_center("Остаток скорректирован")
     snap("bank_decisions_"+key)
     return "Real app center, checks and decision history in selected theme"
 
@@ -140,8 +156,8 @@ def restart_and_verify():
     start()
     assert_amount("bank_center_restart_no_duplicate",1200)
     center_screen()
-    seek("Ожидают подтверждения",scroll=True)
-    seek("ВТБ",scroll=True)
+    scroll_center("Ожидают подтверждения")
+    scroll_center("ВТБ")
     assert any(x["decision"]=="RECORDED" for x in history_json()["decisions"])
     return "Decision history and pending operations survive restart, no duplicates"
 
