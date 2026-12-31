@@ -8,6 +8,12 @@ permissions:
   actions: read
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [light, design, default]
+    env:
+      MODE: ${{ matrix.mode }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -35,7 +41,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p qa-results
-          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          case "$MODE" in
+            light) flags="-gpu swiftshader_indirect -feature -Vulkan" ;;
+            design) flags="-gpu swangle -feature -Vulkan" ;;
+            default) flags="-gpu swiftshader_indirect" ;;
+          esac
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim $flags -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           for i in $(seq 1 120); do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
@@ -43,6 +54,8 @@ jobs:
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
           adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
           adb shell wm size 1080x2400
           adb shell wm density 360
           adb shell settings put global window_animation_scale 1
@@ -51,6 +64,11 @@ jobs:
           nohup adb logcat -T 1000 > qa-results/device.log 2>&1 &
       - name: Render home on the default emulator graphics backend
         run: |
+          if [ "$MODE" = design ]; then
+            adb shell setprop debug.hwui.renderer skiagl
+            python3 -u .github/qa/premium_design.py
+            exit 0
+          fi
           PYTHONPATH=.github/qa python3 -u - <<'PY'
           from financial_pulse import *
           from home_accounts import account_card,top
@@ -74,12 +92,13 @@ jobs:
         if: always()
         run: |
           mkdir -p qa-results
+          sudo dmesg | grep -Ei 'killed process|oom-kill|segfault|qemu' | tail -n 16 || true
           timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
           timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vip-18-10-render-check
+          name: vip-18-10-render-check-${{ matrix.mode }}
           path: |
             qa-results/
             app/build/test-results/testDebugUnitTest/
