@@ -8,7 +8,7 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -29,6 +29,8 @@ jobs:
           gradle-version: '9.4.1'
       - name: Build and test financial pulse without release
         run: gradle assembleDebug --no-daemon
+      - name: Build synthetic notification fixture
+        run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/bank-fixture.apk"
       - name: Boot emulator
         run: |
           set -euo pipefail
@@ -52,6 +54,11 @@ jobs:
       - name: Verify independent chart selection and persistence
         if: success() || failure()
         run: mkdir -p qa-results/chart && VIP_QA_OUT=qa-results/chart python3 -u .github/qa/chart_choice.py
+      - name: Verify bank reconciliation center and three themes
+        if: success() || failure()
+        env:
+          BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
+        run: mkdir -p qa-results/bank && VIP_QA_OUT=qa-results/bank python3 -u .github/qa/bank_center.py
       - name: Full regression suite after screenshot capture
         if: success() || failure()
         run: gradle testDebugUnitTest --no-daemon
@@ -66,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: financial-pulse-preview
+          name: vip-finance-feature-preview
           path: |
             qa-results/
             app/build/test-results/testDebugUnitTest/

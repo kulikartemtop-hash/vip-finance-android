@@ -25,7 +25,12 @@ import com.example.vipfinance.ui.components.*
 @Composable
 internal fun AutomationScreen(
     guestMode: Boolean = false,
-    bankReviewCount: Int,
+    bankAlerts: List<BankAlert>,
+    bankHistory: BankCheckHistory,
+    bankAccess: BankAccess,
+    bankChecking: Boolean,
+    hideBalances: Boolean,
+    onOpenSettings: () -> Unit,
     autoRules: List<AutoCategoryRule>,
     categories: List<Category>,
     onOpenBankReview: () -> Unit,
@@ -34,61 +39,23 @@ internal fun AutomationScreen(
     onDeleteRule: (AutoCategoryRule) -> Unit
 ) {
     val context = LocalContext.current
-    var listenerActive by remember { mutableStateOf(!guestMode && BankNotificationListener.isEnabled(context)) }
     var showAddRule by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        listenerActive = !guestMode && BankNotificationListener.isEnabled(context)
-        onRefreshPushes()
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 128.dp)
     ) {
-        // 1. Bank Push Interceptor Card (not available in a disposable guest session).
-        if (!guestMode) item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = ObsidianTokens.ShellMid, contentColor = ObsidianTokens.WarmWhite),
-                border = BorderStroke(1.2.dp, (if (listenerActive) ObsidianTokens.Mint else ObsidianTokens.Gold).copy(alpha = 0.45f))
-            ) {
-                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(ObsidianTokens.ShellTop, ObsidianTokens.ShellMid, ObsidianTokens.ShellBottom))).padding(20.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("БАНКОВСКИЙ АВТОПИЛОТ", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                                Text("Сверка банковских операций", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.WarmWhite)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = (if (listenerActive) ObsidianTokens.Mint else ObsidianTokens.Coral).copy(alpha = 0.16f)
-                            ) {
-                                Text(
-                                    if (listenerActive) "Активен" else "Выключен",
-                                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (listenerActive) ObsidianTokens.Mint else ObsidianTokens.Coral
-                                )
-                            }
-                        }
-                        Text("Т-Банк, Сбер, Альфа, ВТБ, Озон, Райффайзен, Яндекс Пэй, Газпромбанк, Revolut", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
-                        Text("Проверка за ${BankReviewRepository.hours(context)} ч. Push, разрешённые банковские SMS и распознанные электронные чеки.", style = MaterialTheme.typography.bodySmall)
-                        Text("Операции и остатки — только по вашему подтверждению. Старые удалённые уведомления недоступны.", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
-                        ObsidianGoldButton(
-                            text = if (listenerActive) "Настройки доступа" else "Включить доступ",
-                            icon = Icons.Rounded.NotificationsActive,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { BankNotificationListener.openSettings(context) }
-                        Button(onClick = onOpenBankReview, modifier = Modifier.fillMaxWidth()) {
-                            Text("Проверить операции ($bankReviewCount)")
-                        }
-                    }
-                }
+        // Private, local center. Guest profile never sees owner queue/history.
+        if (!guestMode) {
+            item {
+                BankCenterOverview(bankAccess, bankHistory, bankAlerts, BankReviewRepository.hours(context),
+                    bankChecking, hideBalances, onRefreshPushes, onOpenBankReview, onOpenSettings,
+                    onPushSettings = { BankNotificationListener.openSettings(context) })
             }
+            item { BankCenterQueue(bankAlerts, hideBalances, onOpenBankReview) }
+            item { BankCenterHistory(bankHistory, hideBalances) }
+            item { BankCenterDecisions(bankHistory) }
         }
 
         // 3. Auto-Categorization Rules

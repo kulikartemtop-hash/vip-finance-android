@@ -39,17 +39,26 @@ class BankNotificationListener : NotificationListenerService() {
         runCatching { readNotification(sbn)?.let { BankReviewRepository.ingest(applicationContext, listOf(it)) } }
     }
 
-    private fun scanActive() {
-        runCatching {
+    private fun scanActive(): BankScanSource {
+        var count = 0
+        val result = runCatching {
             val cutoff = System.currentTimeMillis() - BankReviewRepository.hours(applicationContext) * BANK_HOUR
             val candidates = activeNotifications.orEmpty().filter { it.postTime >= cutoff }.mapNotNull(::readNotification)
+            count = candidates.size
             BankReviewRepository.ingest(applicationContext, candidates)
         }
+        return BankScanSource(if (result.isSuccess) BankScanStatus.READY else BankScanStatus.FAILED, count)
     }
 
     companion object {
         @Volatile private var connected: BankNotificationListener? = null
+        internal fun scanRecent(context: Context): BankScanSource = when {
+            !isEnabled(context) -> BankScanSource(BankScanStatus.PERMISSION)
+            else -> connected?.scanActive() ?: BankScanSource(BankScanStatus.CONNECTING)
+        }
+        // Compatibility for callers that only need a best-effort refresh.
         fun scanRecent() { connected?.scanActive() }
+        internal fun isConnected() = connected != null
 
         val SUPPORTED_BANKS = mapOf(
             "com.idamob.tinkoff.android" to "Т-Банк",
