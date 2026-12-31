@@ -430,10 +430,10 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             buildList { for (i in 0 until a.length()) add(a.getString(i)) }
         } else {
             val old = prefs.getStringSet("menu", null)
-            val standardOrder = listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр")
+            val standardOrder = listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Итоги месяца", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр")
             if (old.isNullOrEmpty()) standardOrder else standardOrder.filter { it in old }
         }
-    }.getOrDefault(listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр"))
+    }.getOrDefault(listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Итоги месяца", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр"))
 
     fun saveMenu(v: List<String>) {
         val clean = v.distinct()

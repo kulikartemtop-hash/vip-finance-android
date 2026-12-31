@@ -1,0 +1,139 @@
+"""Monthly report black-box tests with synthetic demo data on isolated emulator."""
+from functional import *
+from financial_pulse import select_theme
+from datetime import datetime,timedelta
+
+THEMES=[("Graphite Gold","graphite_gold"),("Royal Sapphire","royal_sapphire"),("Titanium Carbon","titanium_carbon")]
+APK="app/build/outputs/apk/debug/app-debug.apk"
+
+def seed():
+    adb("install","-g",APK,timeout=120)
+    adb("shell","pm","clear",PKG)
+    now=datetime.now()
+    first=now.replace(day=1,hour=0,minute=0,second=0,microsecond=0)
+    prev=(first-timedelta(days=1)).replace(day=1)
+    def d(month,day):
+        return int((month+timedelta(days=min(day,now.day)-1,minutes=1)).timestamp()*1000)
+    accounts=[dict(name="Основная карта",balance=75000,currency="RUB",type="Карта"),
+              dict(name="Резерв",balance=90000,currency="RUB",hidden=True)]
+    tx=[]
+    def add(id, month, day, amount, category, income=False, account="Основная карта", typ=None, applied=True):
+        tx.append(dict(id=id,title=category,amount=amount,income=income,accountName=account,category=category,
+                       timestamp=d(month,day),currency="RUB",operationType=typ or ("income" if income else "expense"),balanceApplied=applied))
+    add(1,first,1,90000,"Зарплата",True)
+    add(2,first,2,16000,"Продукты")
+    add(3,first,8,8000,"Рестораны и кафе")
+    add(4,first,15,6000,"Транспорт")
+    add(5,first,20,4000,"Развлечения")
+    add(6,first,25,3000,"Подписки")
+    add(7,prev,1,80000,"Зарплата",True)
+    add(8,prev,2,20000,"Продукты")
+    add(9,prev,3,4000,"Рестораны и кафе")
+    add(10,prev,4,10000,"Транспорт")
+    add(11,prev,5,11000,"Покупки")
+    add(12,first,1,9000,"Перевод",typ="transfer")
+    add(13,first,1,4000,"Покупки",account="Резерв")
+    add(14,first,1,7000,"Будущий платёж",applied=False)
+    root=ET.Element("map")
+    for k,v in (("accounts",accounts),("transactions",tx)):
+        ET.SubElement(root,"string",name=k).text=json.dumps(v,ensure_ascii=False)
+    for k,v in (("style","graphite_gold"),("theme","dark"),("currency","RUB")):
+        ET.SubElement(root,"string",name=k).text=v
+    ET.SubElement(root,"boolean",name="v12_unified_gold_migrated",value="true")
+    adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
+    subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"], input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
+    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
+    time.sleep(8)
+    for _ in range(4):
+        _,ns=dump()
+        if match(ns,"Allow"): click("Allow"); continue
+        if match(ns,"Позже"): click("Позже"); continue
+        if match(ns,"ОБЩИЙ БАЛАНС"): break
+        time.sleep(.5)
+    assert_amount("monthly_before",75000)
+    return "Synthetic month pair loaded, hidden account omitted from capital"
+
+def report_screen():
+    click("Меню",bottom=True)
+    click("Итоги месяца",scroll=True)
+    seek("ИТОГИ МЕСЯЦА")
+    time.sleep(1)
+
+def frame(label, screenshot=None):
+    for _ in range(18):
+        _,ns=dump()
+        n=match(ns,label)
+        if n:
+            y=center(n[0])[1]
+            if 245<y<1250:
+                time.sleep(.7)
+                return snap(screenshot) if screenshot else ns
+            if y<=245:
+                adb("shell","input","swipe",540,700,540,1000,400)
+            else:
+                adb("shell","input","swipe",540,1420,540,1040,450)
+        else:
+            adb("shell","input","swipe",540,1420,540,1020,450)
+        time.sleep(.4)
+    raise AssertionError(f"Report section {label} missing: {values(ns)}")
+
+def choose(title,key):
+    home()
+    select_theme(title)
+    report_screen()
+    ns=snap("monthly_"+key)
+    observed=" | ".join(values(ns))
+    for s in ("ИТОГИ МЕСЯЦА","Чистый денежный поток","53 000,00","90 000,00","37 000,00","Доля накоплений"):
+        assert s in observed,(s,observed)
+    return "Real premium report rendered correctly with theme; transfers/hidden/future excluded"
+
+def details():
+    frame("Предыдущий месяц","monthly_comparison")
+    ns=frame("Доходы")
+    text=" | ".join(values(ns))
+    # Previous comparison includes 80k income, 45k expenses; delta relative to 90k/37k.
+    assert "80 000,00" in text or "80 000,00" in " | ".join(values(frame("Изменение чистого потока"))),text
+    frame("Денежный поток по неделям","monthly_weeks")
+    _,ns=dump()
+    candidates=[n for n in ns if n.get("text") in ("1–7","1","8–14")]
+    assert candidates,values(ns)
+    tap(candidates[0])
+    seek("Дни ")
+    snap("monthly_week_selected")
+    frame("Куда ушли деньги")
+    frame("Рестораны и кафе")
+    click("Рестораны и кафе")
+    seek("операций 1")
+    snap("monthly_category_selected")
+    frame("Где можно сэкономить")
+    frame("Резерв в категории","monthly_tips")
+    seek("800,00")
+    return "Comparison, week interaction, category selection and 10% optional savings scenario verified"
+
+def month_navigation_privacy():
+    home();report_screen()
+    click("Предыдущий месяц")
+    ns=snap("monthly_previous")
+    text=" | ".join(values(ns))
+    assert "80 000,00" in text and "45 000,00" in text,text
+    click("Следующий месяц")
+    seek("53 000,00")
+    click("Скрыть баланс")
+    ns=snap("monthly_private")
+    text=" | ".join(values(ns))
+    assert "Суммы скрыты" in text and "53 000,00" not in text and "90 000,00" not in text and "Где можно сэкономить" not in text,text
+    click("Скрыть баланс")
+    seek("53 000,00")
+    home(); assert_amount("monthly_after",75000)
+    return "Month navigation/restoration and privacy work; report never mutates balances"
+
+if __name__=="__main__":
+    try:
+        if test("monthly_seed",seed):
+            for title,key in THEMES: test(key,lambda t=title,k=key:choose(t,k))
+            test("monthly_interactions",details)
+            test("monthly_navigation_privacy",month_navigation_privacy)
+    finally:
+        (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
+        print("MONTHLY_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
+        if len(RESULTS)!=6 or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)

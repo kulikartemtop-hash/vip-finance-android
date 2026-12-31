@@ -59,6 +59,7 @@ internal fun HubScreen(
         HubItem("Категории", "Категории", "$categoriesCount в каталоге", Icons.Rounded.Category, primary),
         HubItem("Бюджеты", "Бюджеты", "$budgetsCount лимитов", Icons.Rounded.PieChart, primary),
         HubItem("Аналитика", "Аналитика", "Графики и отчёты", Icons.Rounded.DonutLarge, primary),
+        HubItem("Итоги месяца", "Итоги месяца", "Сравнение и советы", Icons.Rounded.Assessment, primary),
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
         HubItem("Подписки", "Радар подписок", "$subscriptionsCount активных", Icons.Rounded.Subscriptions, primary),
