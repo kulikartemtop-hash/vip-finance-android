@@ -31,7 +31,7 @@ jobs:
         with:
           gradle-version: '9.4.1'
       - name: Build debug APK
-        run: gradle assembleDebug testDebugUnitTest --tests '*SubscriptionScheduleTest' --no-daemon
+        run: gradle assembleDebug testDebugUnitTest --tests '*SubscriptionScheduleTest' --tests '*FinancialPulseTest' --no-daemon
       - name: Boot emulator
         run: |
           set -euo pipefail

@@ -34,4 +34,19 @@ class SubscriptionScheduleTest {
         assertEquals(1,subscriptionPayments(listOf(sub),listOf(tx.copy(timestamp=date("06.01.2027"))),from,through,through).size)
         assertEquals(1,subscriptionPayments(listOf(sub,sub.copy(id=2)),listOf(tx),from,through,through).size)
     }
+    @Test fun customIntervalsAndAnchorSurviveRecordingCharge() {
+        val quarterly = Subscription(name="Quarter",amount=300.0,nextDate="31.01.2027",intervalCount=3)
+        assertEquals(listOf("31.01.2027","30.04.2027","31.07.2027","31.10.2027"), dates(quarterly,"01.01.2027","31.12.2027"))
+        assertEquals(100.0,subscriptionMonthlyEquivalent(quarterly,300.0),0.001)
+        assertEquals("Каждые 3 мес.", subscriptionPeriodLabel(quarterly))
+        val after=subscriptionAfterCharge(quarterly,date("25.01.2027"))
+        assertEquals("30.04.2027",after.nextDate)
+        assertEquals(31,after.anchorDay)
+        assertEquals(listOf("30.04.2027","31.07.2027"),dates(after,"01.04.2027","31.07.2027"))
+        assertEquals("31.07.2027", subscriptionAfterCharge(after,date("01.05.2027")).nextDate)
+        val days=quarterly.copy(nextDate="01.01.2027",period="День",intervalCount=10)
+        assertEquals(listOf("01.01.2027","11.01.2027","21.01.2027","31.01.2027"),dates(days,"01.01.2027","31.01.2027"))
+        assertEquals(listOf("01.01.2027","15.01.2027","29.01.2027"),dates(days.copy(period="Неделя",intervalCount=2),"01.01.2027","31.01.2027"))
+        assertEquals(listOf("01.01.2027","01.01.2029"),dates(days.copy(period="Год",intervalCount=2),"01.01.2027","31.12.2029"))
+    }
 }

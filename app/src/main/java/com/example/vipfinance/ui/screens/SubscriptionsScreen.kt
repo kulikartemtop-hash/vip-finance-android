@@ -46,11 +46,7 @@ internal fun SubscriptionsScreen(
     val monthlyTotal = remember(activeSubs, currency, auto, rates) {
         activeSubs.sumOf { sub ->
             val converted = conv(sub.amount, sub.currency, currency, auto, rates)
-            when (sub.period) {
-                "Год" -> converted / 12.0
-                "Неделя" -> converted * 4.33
-                else -> converted
-            }
+            subscriptionMonthlyEquivalent(sub, converted)
         }
     }
     val yearlyTotal = monthlyTotal * 12.0
@@ -120,7 +116,7 @@ internal fun SubscriptionsScreen(
                 val days = daysUntil(sub.nextDate)
                 val badgeText = when {
                     !sub.active -> "На паузе"
-                    days == null -> sub.period
+                    days == null -> subscriptionPeriodLabel(sub)
                     days < 0 -> "Просрочено"
                     days == 0L -> "Списание сегодня"
                     days == 1L -> "Завтра"
@@ -144,7 +140,7 @@ internal fun SubscriptionsScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(sub.name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "${sub.period} • ${sub.accountName.ifBlank { "Любой счёт" }}" + if (sub.nextDate.isNotBlank()) " • ${sub.nextDate}" else "",
+                                    "${subscriptionPeriodLabel(sub)} • ${sub.accountName.ifBlank { "Любой счёт" }}" + if (sub.nextDate.isNotBlank()) " • ${sub.nextDate}" else "",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -186,6 +182,7 @@ internal fun SubscriptionsScreen(
         var name by remember { mutableStateOf("") }
         var amountText by remember { mutableStateOf("") }
         var period by remember { mutableStateOf("Месяц") }
+        var intervalText by remember { mutableStateOf("1") }
         var acc by remember { mutableStateOf(accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
         var nextDate by remember {
             mutableStateOf(
@@ -195,6 +192,7 @@ internal fun SubscriptionsScreen(
             )
         }
         val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+        val intervalCount = intervalText.toIntOrNull()?.takeIf { it in 1..MAX_SUBSCRIPTION_INTERVAL }
         val subCurrency = accounts.firstOrNull { it.name == acc }?.currency ?: currency
 
         VipModalDialog(
@@ -208,7 +206,7 @@ internal fun SubscriptionsScreen(
                 ObsidianGoldButton(
                     text = "Добавить",
                     icon = Icons.Rounded.Check,
-                    enabled = name.isNotBlank() && amount > 0.0,
+                    enabled = name.isNotBlank() && amount.isFinite() && amount > 0.0 && intervalCount != null && subscriptionDate(nextDate) != null,
                     modifier = Modifier.weight(1.4f)
                 ) {
                     onAdd(
@@ -218,7 +216,8 @@ internal fun SubscriptionsScreen(
                             currency = subCurrency,
                             accountName = acc,
                             period = period,
-                            nextDate = nextDate.trim()
+                            nextDate = nextDate.trim(),
+                            intervalCount = intervalCount ?: 1
                         )
                     )
                     showAddDialog = false
@@ -228,11 +227,15 @@ internal fun SubscriptionsScreen(
             DialogGroup("Сервис и стоимость") {
                 DialogField("Название", "Telegram Premium, Яндекс Плюс, VPN, Спортзал", name, { name = it })
                 DialogField("Сумма ($subCurrency)", "", amountText, { amountText = it })
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Неделя", "Месяц", "Год").forEach { p ->
-                        ObsidianChip(p, selected = period == p, modifier = Modifier.weight(1f), onClick = { period = p })
+            }
+            DialogGroup("Периодичность") {
+                DialogField("Каждые (число)", "От 1 до 999", intervalText, { intervalText = it.filter(Char::isDigit).take(3) })
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("День", "Неделя", "Месяц", "Год")) { p ->
+                        ObsidianChip(p, selected = period == p, onClick = { period = p })
                     }
                 }
+                if (intervalCount == null) Text("Укажите интервал от 1 до 999", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
             DialogGroup("Счёт и дата списания") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

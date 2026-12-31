@@ -961,8 +961,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                                 timestamp = System.currentTimeMillis(),
                                                 currency = targetAcc.currency,
                                                 operationType = "expense",
-                                                note = "Списание подписки (${sub.period})"
+                                                note = "Списание подписки (${subscriptionPeriodLabel(sub)})"
                                             ))
+                                            subscriptions = subscriptions.map { if (it.id == sub.id) subscriptionAfterCharge(it, System.currentTimeMillis()) else it }
+                                            s.saveSubscriptions(subscriptions)
                                             uiScope.launch { snackbarHostState.showSnackbar("Списано: ${sub.name} (−${money(sub.amount, targetAcc.currency)})") }
                                         }
                                     }

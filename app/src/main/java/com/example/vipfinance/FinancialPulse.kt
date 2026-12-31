@@ -142,10 +142,11 @@ internal fun calculateFinancialPulse(
         }
     }
     subscriptions.filter { it.active && (it.accountName.isBlank() || it.accountName in names) }.forEach { sub ->
-        val repeat = when (sub.period) { "Неделя" -> "Еженедельно"; "Год" -> "Ежегодно"; else -> "Ежемесячно" }
-        parseDateEnd(sub.nextDate)?.let { date -> dateSeries(date, repeat) {
-            addObligation(PulseEvent(it, sub.name, sub.amount, sub.currency, false, sub.accountName, sub.category))
-        } }
+        fun addSubscription(date: Long) {
+            addObligation(PulseEvent(date, sub.name, sub.amount, sub.currency, false, sub.accountName, sub.category))
+        }
+        subscriptionDate(sub.nextDate)?.takeIf { it < today }?.let(::addSubscription)
+        subscriptionDates(sub, today, horizon).forEach(::addSubscription)
     }
     val reserved = sumBase(planned.map { it.amount to it.currency })
     val allToday = actual.filter { !it.income && it.timestamp >= today && it.timestamp < tomorrow }

@@ -78,4 +78,9 @@ class FinancialPulseTest {
         assertEquals(0.0,p.availableToday!!,.001)
         assertEquals(-100.0,p.projectedBalance!!,.001)
     }
+    @Test fun subscriptionIntervalsReserveOnlyScheduledCycles() {
+        val daily = Subscription(name="Daily",amount=100.0,accountName="Карта",period="День",intervalCount=10,nextDate="10.01.2027")
+        val quarterly = Subscription(name="Quarterly",amount=300.0,accountName="Карта",intervalCount=3,nextDate="10.12.2026")
+        assertEquals(600.0, calculate(subs=listOf(daily,quarterly)).reserved!!,0.001) // 3 daily + one overdue quarter, no invented Jan charge
+    }
 }

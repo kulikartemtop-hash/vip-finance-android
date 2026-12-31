@@ -63,9 +63,37 @@ def calendar_forecast():
     home();assert_amount("after_subscription_forecast",1000)
     return "Exact dated subscription appears in day and forecast; paused excluded; future balance 875; actual balance unchanged"
     
+def subscription_interval():
+    click_menu_tile("Подписки")
+    click("Добавить")
+    seek("Новая подписка")
+    edt("Название",0,"QAQuarter")
+    edt("Сумма",1,"300")
+    edt("Каждые (число)",2,"3")
+    # Month is the default, with the custom count set explicitly.
+    ns=snap("custom_subscription_interval")
+    assert "Каждые (число)" in " | ".join(values(ns)),values(ns)
+    click("Добавить",bottom=True)
+    visible("QAQuarter")
+    ns=snap("quarterly_subscription_created")
+    obs=" | ".join(values(ns))
+    assert "Каждые 3 мес." in obs and "300,00" in obs,obs
+    # Return to the top: existing monthly 125 + new quarterly 300/3 = 225.
+    for _ in range(5): adb("shell","input","swipe",540,600,540,1300,400)
+    assert_amount("quarterly_monthly_equivalent",225)
+    adb("shell","am","force-stop",PKG)
+    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity");time.sleep(8)
+    seek("ОБЩИЙ БАЛАНС")
+    click_menu_tile("Подписки")
+    visible("QAQuarter")
+    ns=snap("quarterly_subscription_restart")
+    assert "Каждые 3 мес." in " | ".join(values(ns)),values(ns)
+    home()
+    return "Created quarterly subscription through UI, monthly equivalent 225 incl legacy; persisted after restart"
+
 if __name__=="__main__":
     try:
-        if test("subscription_seed",seed): test("subscription_calendar_and_forecast",calendar_forecast)
+        if test("subscription_seed",seed) and test("subscription_calendar_and_forecast",calendar_forecast): test("subscription_custom_interval",subscription_interval)
     finally:
         (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
-        if len(RESULTS)!=2 or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)
+        if len(RESULTS)!=3 or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)

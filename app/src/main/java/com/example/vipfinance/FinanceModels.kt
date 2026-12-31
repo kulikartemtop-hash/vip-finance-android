@@ -111,7 +111,9 @@ data class Subscription(
     val nextDate: String = "",
     val active: Boolean = true,
     val icon: String = "subscriptions",
-    val color: String = "#D9B86C"
+    val color: String = "#D9B86C",
+    val intervalCount: Int = 1,
+    val anchorDay: Int = 0
 )
 
 data class AutoCategoryRule(

@@ -4,6 +4,7 @@ import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.Date
 import kotlin.math.abs
 
 /** Local calendar dates, never an actual debit. Each later date is anchored to the first
@@ -17,32 +18,77 @@ internal fun subscriptionDate(value: String): Long? {
     return startOfDay(Calendar.getInstance().apply { time = parsed }).timeInMillis
 }
 
+internal const val MAX_SUBSCRIPTION_INTERVAL = 999
+internal fun subscriptionInterval(sub: Subscription) = sub.intervalCount.coerceIn(1, MAX_SUBSCRIPTION_INTERVAL)
+internal fun subscriptionPeriodLabel(sub: Subscription): String {
+    val n = subscriptionInterval(sub)
+    if (n == 1) return sub.period
+    val unit = when (sub.period) { "День" -> "дн."; "Неделя" -> "нед."; "Год" -> "г."; else -> "мес." }
+    return "Каждые $n $unit"
+}
+internal fun subscriptionMonthlyEquivalent(sub: Subscription, amount: Double): Double = amount / subscriptionInterval(sub) *
+    when (sub.period) { "День" -> 365.2425 / 12.0; "Неделя" -> 365.2425 / (12.0 * 7.0); "Год" -> 1.0 / 12.0; else -> 1.0 }
+
+private fun subscriptionOccurrence(sub: Subscription, first: Long, index: Int): Long {
+    val anchor = Calendar.getInstance().apply { timeInMillis = first }
+    if (index == 0) return first
+    val n = Math.multiplyExact(index, subscriptionInterval(sub))
+    val targetDay = sub.anchorDay.takeIf { it in 1..31 } ?: anchor.get(Calendar.DAY_OF_MONTH)
+    return (anchor.clone() as Calendar).apply {
+        when (sub.period) {
+            "День" -> add(Calendar.DAY_OF_YEAR, n)
+            "Неделя" -> add(Calendar.DAY_OF_YEAR, Math.multiplyExact(n, 7))
+            else -> {
+                set(Calendar.DAY_OF_MONTH, 1)
+                if (sub.period == "Год") add(Calendar.YEAR, n) else add(Calendar.MONTH, n)
+                set(Calendar.DAY_OF_MONTH, minOf(targetDay, getActualMaximum(Calendar.DAY_OF_MONTH)))
+            }
+        }
+    }.timeInMillis
+}
+
+/** Estimate a starting index; a couple of extra candidates cover time-zone/DST differences. */
+private fun subscriptionStartIndex(sub: Subscription, first: Long, fromDay: Long): Int {
+    val anchor = Calendar.getInstance().apply { timeInMillis = first }
+    val start = Calendar.getInstance().apply { timeInMillis = fromDay }
+    val monthDiff = (start.get(Calendar.YEAR) - anchor.get(Calendar.YEAR)) * 12 + start.get(Calendar.MONTH) - anchor.get(Calendar.MONTH)
+    val diff = when (sub.period) {
+        "День" -> (fromDay - first) / 86_400_000L
+        "Неделя" -> (fromDay - first) / (7L * 86_400_000L)
+        "Год" -> (monthDiff / 12).toLong()
+        else -> monthDiff.toLong()
+    }
+    return (diff / subscriptionInterval(sub) - 2).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+}
+
 internal fun subscriptionDates(sub: Subscription, from: Long, through: Long): List<Long> {
     if (!sub.active || !sub.amount.isFinite() || sub.amount <= 0.0 || through < from) return emptyList()
     val first = subscriptionDate(sub.nextDate) ?: return emptyList()
     val fromDay = startOfDay(Calendar.getInstance().apply { timeInMillis = from }).timeInMillis
-    val anchor = Calendar.getInstance().apply { timeInMillis = first }
-    val rangeStart = Calendar.getInstance().apply { timeInMillis = fromDay }
-    val monthDiff = (rangeStart.get(Calendar.YEAR) - anchor.get(Calendar.YEAR)) * 12 +
-        rangeStart.get(Calendar.MONTH) - anchor.get(Calendar.MONTH)
-    var index = when (sub.period) {
-        "Неделя" -> ((fromDay - first) / (7L * 86_400_000L)).toInt() - 2
-        "Год" -> monthDiff / 12 - 1
-        else -> monthDiff - 1
-    }.coerceAtLeast(0)
+    var index = subscriptionStartIndex(sub, first, fromDay)
     return buildList {
         while (true) {
-            val date = (anchor.clone() as Calendar).apply {
-                when (sub.period) {
-                    "Неделя" -> add(Calendar.DAY_OF_YEAR, index * 7)
-                    "Год" -> add(Calendar.YEAR, index)
-                    else -> add(Calendar.MONTH, index)
-                }
-            }.timeInMillis
+            val date = runCatching { subscriptionOccurrence(sub, first, index) }.getOrNull() ?: break
             if (date > through) break
             if (date >= fromDay) add(date)
             index++
         }
+    }
+}
+
+/** Recording a debit settles one billing cycle, so an early payment also advances its due date.
+ * Overdue recurring cycles roll to the first future date instead of fabricating past debits. */
+internal fun subscriptionAfterCharge(sub: Subscription, now: Long): Subscription {
+    val first = subscriptionDate(sub.nextDate) ?: return sub
+    val today = startOfDay(Calendar.getInstance().apply { timeInMillis = now }).timeInMillis
+    val threshold = maxOf(first, today)
+    var index = subscriptionStartIndex(sub, first, threshold).coerceAtLeast(1)
+    while (true) {
+        val date = runCatching { subscriptionOccurrence(sub, first, index++) }.getOrNull() ?: return sub
+        if (date > threshold) return sub.copy(
+            nextDate = SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).format(Date(date)),
+            anchorDay = sub.anchorDay.takeIf { it in 1..31 } ?: Calendar.getInstance().apply { timeInMillis = first }.get(Calendar.DAY_OF_MONTH)
+        )
     }
 }
 
