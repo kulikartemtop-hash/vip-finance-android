@@ -58,3 +58,15 @@ internal fun calculateRoundUp(amount: Double, step: Int, available: Double, sour
     if (!credit.isFinite() || credit <= 0.0) return null
     return RoundUpAllocation(goal.id, debit, credit)
 }
+
+/** Account names are references in multiple persisted features; deleting a linked account would orphan them. */
+internal fun accountHasLinks(
+    name: String,
+    transactions: List<Transaction>,
+    budgets: List<Budget> = emptyList(),
+    templates: List<QuickTemplate> = emptyList(),
+    subscriptions: List<Subscription> = emptyList(),
+    cashbackRules: List<CashbackRule> = emptyList()
+): Boolean = transactions.any { it.accountName == name || it.toAccountName == name } ||
+    budgets.any { it.accountName == name } || templates.any { it.accountName == name } ||
+    subscriptions.any { it.accountName == name } || cashbackRules.any { it.accountName == name }

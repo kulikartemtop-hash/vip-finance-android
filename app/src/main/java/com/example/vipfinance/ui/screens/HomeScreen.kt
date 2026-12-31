@@ -7,6 +7,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -78,6 +88,7 @@ internal fun Home(
     onVoiceTransaction: (Transaction) -> Unit,
     onOpenBudgets: () -> Unit,
     onAddAccount: () -> Unit,
+    onManageAccount: (Account) -> Unit = {},
     onNavigate: (String) -> Unit,
     pick: (String?) -> Unit
 ) {
@@ -306,12 +317,39 @@ internal fun Home(
                             itemsIndexed(visible) { idx, a ->
                                 val cardAccent = finish.accent
                                 val isSelected = selected == a.name
+                                val tapAccount by rememberUpdatedState {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    pick(if (isSelected) null else a.name)
+                                }
+                                val holdAccount by rememberUpdatedState {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onManageAccount(a)
+                                }
                                 Card(
                                     modifier = Modifier
                                         .width(156.dp)
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            pick(if (isSelected) null else a.name)
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = "Счёт ${a.name}"
+                                            role = Role.Button
+                                            onClick(label = "Выбрать счёт") { tapAccount(); true }
+                                            onLongClick(label = "Управление счётом") { holdAccount(); true }
+                                        }
+                                        .pointerInput(a.name) {
+                                            awaitEachGesture {
+                                                awaitFirstDown(requireUnconsumed = false)
+                                                // Let the horizontal/vertical parent scroll consume movement.
+                                                // A real held touch opens management after two seconds, never toggling the balance.
+                                                val shortPress = withTimeoutOrNull(2_000L) { Pair(true, waitForUpOrCancellation()) }
+                                                if (shortPress == null) {
+                                                    holdAccount()
+                                                    do {
+                                                        val event = awaitPointerEvent()
+                                                        event.changes.forEach { it.consume() }
+                                                    } while (event.changes.any { it.pressed })
+                                                } else {
+                                                    shortPress.second?.let { it.consume(); tapAccount() }
+                                                }
+                                            }
                                         },
                                     shape = RoundedCornerShape(24.dp),
                                     elevation = CardDefaults.cardElevation(6.dp),

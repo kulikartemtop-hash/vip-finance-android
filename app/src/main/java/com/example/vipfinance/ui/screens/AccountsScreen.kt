@@ -37,7 +37,8 @@ internal fun Accounts(
     remove: (Account) -> Unit,
     select: (String) -> Unit,
     toggle: (String) -> Unit,
-    transfer: (Account) -> Unit
+    transfer: (Account) -> Unit,
+    canRemove: (Account) -> Boolean = { account -> transactions.none { it.accountName == account.name || it.toAccountName == account.name } }
 ) {
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("Все") }
@@ -141,7 +142,7 @@ internal fun Accounts(
         }
         items(shown, key = { it.name }) { account ->
             val converted = conv(account.balance, account.currency, c, auto, r)
-            val usedByTransactions = transactions.any { it.accountName == account.name || it.toAccountName == account.name }
+            val usedByTransactions = !canRemove(account)
             val accent = softLuxuryColor(account.iconColor)
 
             VipCard(
@@ -197,7 +198,7 @@ internal fun Accounts(
                             }
                         }
                         if (usedByTransactions) {
-                            Text("Есть связанные операции — можно скрыть, но нельзя удалить.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Есть связанные данные — счёт можно скрыть, но нельзя удалить.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

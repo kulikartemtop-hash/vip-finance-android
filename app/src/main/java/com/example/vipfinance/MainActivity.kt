@@ -190,6 +190,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var templates by remember(s) { mutableStateOf(s.loadTemplates()) }
     var cashbackRules by remember(s) { mutableStateOf(s.loadCashbackRules()) }
     var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
+    fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
     var shoppingItems by remember(s) { mutableStateOf(s.loadShoppingItems()) }
     var projects by remember(s) { mutableStateOf(s.loadProjects()) }
@@ -247,6 +248,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var editingAccount by remember { mutableStateOf<Account?>(null) }
     var deletingAccount by remember { mutableStateOf<Account?>(null) }
+    var managingAccount by remember { mutableStateOf<Account?>(null) }
     var filter by remember { mutableStateOf<String?>(null) }
     var newest by remember { mutableStateOf(true) }
     var search by remember { mutableStateOf("") }
@@ -852,6 +854,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     onVoiceTransaction = ::add,
                                     onOpenBudgets = { page = "Бюджеты" },
                                     onAddAccount = { editingAccount = null; dialog = "account" },
+                                    onManageAccount = { managingAccount = it },
                                     onNavigate = { page = it },
                                     pick = { selected = it }
                                 )
@@ -972,7 +975,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 )
                                 "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
                                 "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
-                                "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" })
+                                "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(
                                     items = categories,
                                     transactions = tx,
@@ -1282,6 +1285,31 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             }
         }
+        managingAccount?.let { account ->
+            val linked=linkedAccount(account.name)
+            VipModalDialog(
+                title = "Управление счётом",
+                subtitle = account.name,
+                badge = "КОШЕЛЁК",
+                iconVector = Icons.Rounded.AccountBalanceWallet,
+                onDismiss = { managingAccount = null },
+                footer = {
+                    ObsidianGlassButton("Закрыть", modifier = Modifier.fillMaxWidth()) { managingAccount = null }
+                }
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    ObsidianGoldButton("Изменить",Modifier.fillMaxWidth(),Icons.Rounded.Edit) {
+                        managingAccount = null; editingAccount = account; dialog = "account"
+                    }
+                    ObsidianGlassButton("Удалить",Modifier.fillMaxWidth(),Icons.Rounded.DeleteOutline,
+                        accent=ObsidianTokens.Coral,enabled=!linked) {
+                        managingAccount = null; deletingAccount = account
+                    }
+                    if(linked) Text("Есть связанные операции, подписки или правила. Сначала перенесите или удалите связи в соответствующих разделах. Счёт можно скрыть.",
+                        color=ObsidianTokens.MutedBeige,style=MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         deletingAccount?.let { account ->
             VipModalDialog(
                 title = "Удалить «${account.name}»?",
@@ -1291,7 +1319,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 onDismiss = { deletingAccount = null },
                 footer = {
                     ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { deletingAccount = null }
-                    ObsidianGoldButton("Удалить", icon = Icons.Rounded.DeleteOutline, danger = true, modifier = Modifier.weight(1.3f)) {
+                    ObsidianGoldButton("Удалить", icon = Icons.Rounded.DeleteOutline, danger = true, enabled = !linkedAccount(account.name), modifier = Modifier.weight(1.3f)) {
+                        if (linkedAccount(account.name)) { deletingAccount = null; return@ObsidianGoldButton }
                         accounts = accounts.filterNot { it.name == account.name }
                         s.saveAccounts(accounts)
                         if (!guestMode) BalanceWidget.updateAll(context)
@@ -1301,7 +1330,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             ) {
                 Text(
-                    "Удалить можно только счёт без связанных операций. Если хотите временно убрать его из общего капитала, используйте кнопку «Скрыть».",
+                    "Удалить можно только счёт без связанных операций, подписок, бюджетов, шаблонов и правил. Остаток счёта будет исключён из общего капитала. Если нужно временно убрать счёт, используйте кнопку «Скрыть».",
                     modifier = Modifier.padding(horizontal = 20.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

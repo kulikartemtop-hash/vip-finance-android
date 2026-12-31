@@ -57,4 +57,14 @@ class FinanceIntegrityTest {
         assertNull(calculateRoundUp(1.0, 500, 1.0, "RUB", goal, rates))
         assertNull(calculateRoundUp(100.0, 100, 1000.0, "RUB", goal, rates))
     }
+
+    @Test fun deletionProtectsAllPersistedAccountReferences() {
+        assertTrue(accountHasLinks("A", listOf(transfer)))
+        assertTrue(accountHasLinks("B", listOf(transfer)))
+        assertTrue(accountHasLinks("A", emptyList(), budgets=listOf(Budget(name="Test",limit=10.0,accountName="A"))))
+        assertTrue(accountHasLinks("A", emptyList(), templates=listOf(QuickTemplate(title="Test",amount=10.0,accountName="A"))))
+        assertTrue(accountHasLinks("A", emptyList(), subscriptions=listOf(Subscription(name="Test",amount=10.0,accountName="A",active=false))))
+        assertTrue(accountHasLinks("A", emptyList(), cashbackRules=listOf(CashbackRule(accountName="A",category="Test",percent=1.0))))
+        assertFalse(accountHasLinks("Empty", listOf(transfer)))
+    }
 }
