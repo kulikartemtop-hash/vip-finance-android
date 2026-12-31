@@ -44,13 +44,18 @@ jobs:
           set -euo pipefail
           mkdir -p qa-results
           gradle --stop || true
-          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+          df -h /; free -m
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swangle -feature -Vulkan -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
           timeout 300 adb wait-for-device
           for i in $(seq 1 120); do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
             sleep 3
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
           adb shell input keyevent 82
           adb shell wm size 1080x2400
           adb shell wm density 360
@@ -82,6 +87,10 @@ jobs:
         run: |
           mkdir -p qa-results
           adb devices -l || true
+          free -m
+          df -h /
+          ps -p "$(cat qa-results/emulator.pid)" -o pid,etime,stat,pcpu,rss || true
+          sudo dmesg | grep -Ei 'killed process|oom-kill|segfault|qemu' | tail -n 16 || true
           timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
           timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
       - uses: actions/upload-artifact@v4
@@ -195,13 +204,18 @@ jobs:
           set -euo pipefail
           mkdir -p qa-results
           gradle --stop || true
-          nohup "$ANDROID_HOME/emulator/emulator" -avd vipupgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+          df -h /; free -m
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipupgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swangle -feature -Vulkan -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
           timeout 300 adb wait-for-device
           for i in $(seq 1 120); do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
             sleep 3
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
           adb shell input keyevent 82
           adb shell wm size 1080x2400
           adb shell wm density 360
@@ -216,6 +230,10 @@ jobs:
         if: always()
         run: |
           mkdir -p qa-results
+          free -m
+          df -h /
+          ps -p "$(cat qa-results/emulator.pid)" -o pid,etime,stat,pcpu,rss || true
+          sudo dmesg | grep -Ei 'killed process|oom-kill|segfault|qemu' | tail -n 16 || true
           timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
           timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
       - uses: actions/upload-artifact@v4
