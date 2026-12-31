@@ -1,4 +1,4 @@
-name: VIP Finance feature preview
+name: VIP Finance 17.0 candidate QA
 on:
   push:
     branches: [feature/financial-pulse]
@@ -6,9 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
-  preview:
+  android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [monthly, pulse, charts, bank]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -18,7 +22,6 @@ jobs:
       - uses: android-actions/setup-android@v4
       - name: Install SDK and emulator
         run: |
-          set -e
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
           test -c /dev/kvm
@@ -27,9 +30,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
-      - name: Build and test financial pulse without release
+      - name: Build debug APK
         run: gradle assembleDebug --no-daemon
-      - name: Build synthetic notification fixture
+      - name: Build synthetic bank fixture
+        if: matrix.suite == 'bank'
         run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/bank-fixture.apk"
       - name: Boot emulator
         run: |
@@ -49,27 +53,131 @@ jobs:
           adb shell settings put global window_animation_scale 1
           adb shell settings put global transition_animation_scale 1
           adb shell settings put global animator_duration_scale 1
-      - name: Verify bank reconciliation center and three themes
+      - name: Real Android suite
         env:
           BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
-        run: mkdir -p qa-results/bank && VIP_QA_OUT=qa-results/bank python3 -u .github/qa/bank_center.py
-      - name: Full regression suite after screenshot capture
-        if: success() || failure()
-        run: gradle testDebugUnitTest --no-daemon
+          SUITE: ${{ matrix.suite }}
+        run: |
+          case "$SUITE" in
+            monthly) python3 -u .github/qa/monthly_report.py ;;
+            pulse) python3 -u .github/qa/financial_pulse.py ;;
+            charts) python3 -u .github/qa/chart_choice.py ;;
+            bank) python3 -u .github/qa/bank_center.py ;;
+          esac
+      - name: Full unit regression and release guard
+        if: (success() || failure()) && matrix.suite == 'monthly'
+        run: |
+          gradle testDebugUnitTest --no-daemon
+          python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
       - name: Capture diagnostics
         if: always()
         run: |
           mkdir -p qa-results
           adb devices -l || true
-          tail -n 70 qa-results/emulator.log || true
           timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
           timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vip-finance-feature-preview
+          name: vip-17-qa-${{ matrix.suite }}
           path: |
             qa-results/
             app/build/test-results/testDebugUnitTest/
           retention-days: 14
           if-no-files-found: warn
+  signed-candidate:
+    name: Signed release candidate (no publication)
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipupgrade --package "system-images;android-34;google_apis;x86_64"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Verify version plan and prior release
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 .github/ci/release_guard.py plan app/build.gradle "$RUNNER_TEMP/releases.json" "$GITHUB_OUTPUT"
+          grep -Fxq 'publish=true' "$GITHUB_OUTPUT"
+          grep -Fxq 'tag=v17.0.0' "$GITHUB_OUTPUT"
+      - name: Build signed candidate using existing key
+        env:
+          KEYSTORE_B64: ${{ secrets.VIP_KEYSTORE_BASE64 }}
+          VIP_KEYSTORE_PATH: ${{ runner.temp }}/vip-release.jks
+          VIP_KEYSTORE_PASSWORD: ${{ secrets.VIP_KEYSTORE_PASSWORD }}
+          VIP_KEY_ALIAS: vip-finance
+          VIP_KEY_PASSWORD: ${{ secrets.VIP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEYSTORE_B64"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$VIP_KEYSTORE_PATH"
+          trap 'rm -f "$VIP_KEYSTORE_PATH"' EXIT
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk VIP-Finance.apk
+      - name: Verify same certificate and upgrade compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ steps.guard.outputs.previous_tag }}
+          PREVIOUS_SIZE: ${{ steps.guard.outputs.previous_size }}
+          PREVIOUS_DIGEST: ${{ steps.guard.outputs.previous_digest }}
+        run: |
+          set -euo pipefail
+          gh release download "$PREVIOUS_TAG" --pattern VIP-Finance.apk --output "$RUNNER_TEMP/previous.apk"
+          python3 .github/ci/release_guard.py verify-apks app/build.gradle "$ANDROID_HOME/build-tools/37.0.0" "$RUNNER_TEMP/previous.apk" VIP-Finance.apk "$PREVIOUS_TAG" "$PREVIOUS_SIZE" "$PREVIOUS_DIGEST"
+          sha256sum VIP-Finance.apk
+      - name: Boot emulator for signed update
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          gradle --stop || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipupgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+      - name: Actual signed upgrade preserves ledger
+        env:
+          PREVIOUS_APK: ${{ runner.temp }}/previous.apk
+        run: python3 -u .github/qa/signed_candidate_upgrade.py
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: VIP-Finance-17.0.0-signed-candidate
+          path: VIP-Finance.apk
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VIP-Finance-17.0.0-signed-upgrade-evidence
+          path: qa-results/
+          retention-days: 14
