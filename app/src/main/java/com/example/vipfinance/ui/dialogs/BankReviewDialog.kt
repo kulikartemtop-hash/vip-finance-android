@@ -24,7 +24,8 @@ internal fun BankReviewDialog(
     onRecord: (BankAlert, Account, String) -> Unit,
     onResolve: (BankAlert, Boolean) -> Unit,
     onBalance: (BankAlert, Account) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onAlreadyRecorded: (BankAlert) -> Unit = { a -> onResolve(a, true) }
 ) {
     val a = alerts.firstOrNull()
     if (a == null) {
@@ -86,7 +87,7 @@ internal fun BankReviewDialog(
                                 Text("${tx.title} • ${SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(tx.timestamp))}", style = MaterialTheme.typography.bodySmall)
                             }
                             Text("Если это та же покупка, выберите «Уже записано».", style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(onClick = { onResolve(a, true) }, modifier = Modifier.fillMaxWidth()) { Text("Уже записано") }
+                            OutlinedButton(onClick = { onAlreadyRecorded(a) }, modifier = Modifier.fillMaxWidth()) { Text("Уже записано") }
                         }
                         if (a.title.contains("перевод", ignoreCase = true))
                             Text("Если это перевод между своими счетами, не добавляйте его как доход/расход: внесите перевод отдельно.", style = MaterialTheme.typography.bodySmall)

@@ -62,7 +62,7 @@ internal fun HubScreen(
         HubItem("Расходы", "Центр расходов", "Анализ трат", Icons.Rounded.ArrowDownward, error),
         HubItem("Доходы", "Центр доходов", "Источники", Icons.Rounded.ArrowUpward, tertiary),
         HubItem("Подписки", "Радар подписок", "$subscriptionsCount активных", Icons.Rounded.Subscriptions, primary),
-        HubItem("Автопилот", "Автопилот и пуши", if (pendingPushesCount > 0) "$pendingPushesCount новых пушей" else "Пуши банков и правила", Icons.Rounded.AutoFixHigh, if (pendingPushesCount > 0) tertiary else primary),
+        HubItem("Автопилот", "Центр банковской сверки", if (pendingPushesCount > 0) "$pendingPushesCount ожидают решения" else "История проверок и правила", Icons.Rounded.AutoFixHigh, if (pendingPushesCount > 0) tertiary else primary),
         HubItem("Кэшбэк", "Кэшбэк-помощник", "$cashbackRulesCount правил карт", Icons.Rounded.Percent, primary),
         HubItem("Календарь", "Календарь", "Прогноз и даты", Icons.Rounded.CalendarMonth, primary)
     )

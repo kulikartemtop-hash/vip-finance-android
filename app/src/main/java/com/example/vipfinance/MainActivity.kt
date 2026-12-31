@@ -194,6 +194,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var bankReviewOpen by remember(s) { mutableStateOf(false) }
     var bankRefresh by remember(s) { mutableIntStateOf(0) }
     var bankAutoPrompt by remember(s) { mutableStateOf(true) }
+    var bankCheckTrigger by remember(s) { mutableStateOf(BankCheckTrigger.LAUNCH) }
+    var bankCheckHistory by remember(s) { mutableStateOf(BankCheckHistory()) }
+    var bankAccess by remember(s) { mutableStateOf(BankAccess(false, false, false, false, false)) }
+    var bankChecking by remember(s) { mutableStateOf(false) }
     var envelopeConfig by remember(s) { mutableStateOf(s.loadEnvelopeConfig()) }
     var splitBillOpen by remember { mutableStateOf(false) }
     var voiceQuickOpen by remember { mutableStateOf(false) }
@@ -260,6 +264,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         val observer = LifecycleEventObserver { _, event ->
             if (!guestMode && event == Lifecycle.Event.ON_RESUME) {
                 bankAutoPrompt = true
+                if (bankRefresh > 0 || bankCheckHistory.checks.isNotEmpty()) bankCheckTrigger = BankCheckTrigger.RESUME
                 bankRefresh++
             }
         }
@@ -268,16 +273,33 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
     LaunchedEffect(s, bankRefresh) {
         if (!guestMode) {
-            BankNotificationListener.scanRecent()
-            withContext(Dispatchers.IO) {
-                runCatching { BankReviewRepository.migrateLegacy(context, s) }
-                runCatching { BankReviewRepository.scanSms(context) }
-            }
-            bankAlerts = BankReviewRepository.visible(context)
-            // The listener may be connecting after a cold start.
-            delay(800)
-            BankNotificationListener.scanRecent()
-            bankAlerts = BankReviewRepository.visible(context)
+            val trigger = bankCheckTrigger
+            val hours = BankReviewRepository.hours(context)
+            bankChecking = true
+            try {
+                bankCheckHistory = withContext(Dispatchers.IO) { BankCheckHistoryStore.read(context) }
+                bankAccess = BankCheckHistoryStore.access(context)
+                val (firstPush, sms) = withContext(Dispatchers.IO) {
+                    val push = BankNotificationListener.scanRecent(context)
+                    runCatching { BankReviewRepository.migrateLegacy(context, s) }
+                    push to runCatching { BankReviewRepository.scanSms(context) }.getOrDefault(BankScanSource(BankScanStatus.FAILED))
+                }
+                bankAlerts = BankReviewRepository.visible(context)
+                // A listener can connect after a cold launch; count the strongest snapshot, never sum both.
+                delay(800)
+                val second = withContext(Dispatchers.IO) { BankNotificationListener.scanRecent(context) }
+                val push = if (second.status == BankScanStatus.READY) second.copy(recognized = maxOf(firstPush.recognized, second.recognized))
+                    else if (firstPush.status == BankScanStatus.READY) firstPush else second
+                bankAlerts = BankReviewRepository.visible(context)
+                bankAccess = BankCheckHistoryStore.access(context)
+                val entry = BankCheck(System.currentTimeMillis(), trigger, hours, sms, push,
+                    bankAlerts.count { !it.operationResolved && it.amount != null },
+                    bankAlerts.count { !it.balanceResolved && it.balance != null })
+                bankCheckHistory = withContext(Dispatchers.IO) {
+                    runCatching { BankCheckHistoryStore.check(context, entry) }
+                    BankCheckHistoryStore.read(context)
+                }
+            } finally { bankChecking = false }
         }
     }
     LaunchedEffect(bankAlerts, hideBalances, dialog, bankAutoPrompt, guestMode) {
@@ -288,13 +310,20 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
     fun refreshBankReview() {
         if (guestMode) return
+        if (bankChecking) return
+        bankAutoPrompt = false
+        bankCheckTrigger = BankCheckTrigger.MANUAL
         bankAlerts = BankReviewRepository.visible(context)
         bankRefresh++
+    }
+    fun noteBankDecision(decision: BankDecision) {
+        runCatching { BankCheckHistoryStore.decision(context, decision) }
+        bankCheckHistory = BankCheckHistoryStore.read(context)
     }
     fun openBankReview() {
         if (!guestMode) {
             bankAutoPrompt = false
-            refreshBankReview()
+            bankAlerts = BankReviewRepository.visible(context)
             bankReviewOpen = true
         }
     }
@@ -802,7 +831,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                             }
                                         }
                                     },
-                                    onOpenBankReview = ::openBankReview,
+                                    onOpenBankReview = { if (!guestMode) page = "Автопилот" },
                                     onRunTemplate = ::runQuickTemplate,
                                     onAddTemplate = { tpl -> templates = templates + tpl; s.saveTemplates(templates) },
                                     onDeleteTemplate = { tpl -> templates = templates.filterNot { it.id == tpl.id }; s.saveTemplates(templates) },
@@ -842,7 +871,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Автопилот" -> AutomationScreen(
                                     guestMode = guestMode,
-                                    bankReviewCount = bankAlerts.size,
+                                    bankAlerts = bankAlerts,
+                                    bankHistory = bankCheckHistory,
+                                    bankAccess = bankAccess,
+                                    bankChecking = bankChecking,
+                                    hideBalances = hideBalances,
+                                    onOpenSettings = { dialog = "settings" },
                                     autoRules = autoRules,
                                     categories = categories,
                                     onOpenBankReview = ::openBankReview,
@@ -1145,7 +1179,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 backup = { s.exportBackupJson() },
                 importBackup = { json -> s.importBackupJson(json) },
                 resetData = { s.resetAllData(); dialog = ""; activity?.recreate() },
-                close = { dialog = ""; if (!guestMode) { bankAutoPrompt = true; bankRefresh++ } }
+                close = { dialog = ""; if (!guestMode) { bankAutoPrompt = true; bankCheckTrigger = BankCheckTrigger.SETTINGS; bankRefresh++ } }
             )
         }
         if (!guestMode && bankReviewOpen && !hideBalances && dialog.isBlank()) {
@@ -1168,17 +1202,26 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         if (canRecord(candidate)) {
                             record(candidate, false, applyRoundUp = false)
                             BankReviewRepository.resolve(context, a.id, true)
+                            noteBankDecision(BankDecision.RECORDED)
                             bankAlerts = BankReviewRepository.visible(context)
                             if (bankAlerts.isEmpty()) bankReviewOpen = false
                         }
                     } else if (already) {
                         BankReviewRepository.resolve(context, a.id, true)
+                        noteBankDecision(BankDecision.ALREADY_RECORDED)
                         bankAlerts = BankReviewRepository.visible(context)
                         if (bankAlerts.isEmpty()) bankReviewOpen = false
                     }
                 },
                 onResolve = { a, operation ->
                     BankReviewRepository.resolve(context, a.id, operation)
+                    noteBankDecision(if (operation) BankDecision.SKIPPED else BankDecision.BALANCE_KEPT)
+                    bankAlerts = BankReviewRepository.visible(context)
+                    if (bankAlerts.isEmpty()) bankReviewOpen = false
+                },
+                onAlreadyRecorded = { a ->
+                    BankReviewRepository.resolve(context, a.id, true)
+                    noteBankDecision(BankDecision.ALREADY_RECORDED)
                     bankAlerts = BankReviewRepository.visible(context)
                     if (bankAlerts.isEmpty()) bankReviewOpen = false
                 },
@@ -1190,6 +1233,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         s.saveAccounts(accounts)
                         BalanceWidget.updateAll(context)
                         BankReviewRepository.resolve(context, a.id, false)
+                        noteBankDecision(BankDecision.BALANCE_ADJUSTED)
                         bankAlerts = BankReviewRepository.visible(context)
                         if (bankAlerts.isEmpty()) bankReviewOpen = false
                         uiScope.launch { snackbarHostState.showSnackbar("Учётный остаток скорректирован") }

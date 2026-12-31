@@ -80,7 +80,7 @@ internal object BankReviewRepository {
             if (operation) it.copy(operationResolved = true) else it.copy(balanceResolved = true)
         } else it })
     }
-    @Synchronized fun clear(c: Context) { file(c).delete() }
+    @Synchronized fun clear(c: Context) { file(c).delete(); BankCheckHistoryStore.clear(c) }
 
     // Live SMS and inbox backfill use the same normalized sender/timestamp fingerprint.
     fun fromSms(sender: String, text: String, timestamp: Long): BankAlert? {
@@ -88,14 +88,16 @@ internal object BankReviewRepository {
         return BankReview.parse(bank, text, timestamp, "SMS", bank)
     }
 
-    fun scanSms(c: Context) {
-        if (!smsEnabled(c) || !canReadSms(c)) return
+    fun scanSms(c: Context): BankScanSource {
+        if (!smsEnabled(c)) return BankScanSource(BankScanStatus.DISABLED)
+        if (!canReadSms(c)) return BankScanSource(BankScanStatus.PERMISSION)
         val cutoff = System.currentTimeMillis() - hours(c) * BANK_HOUR
         val candidates = mutableListOf<BankAlert>()
         // Query recent sender/date metadata first. Read message bodies only for recognized bank/receipt senders.
-        runCatching {
-            c.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf("_id", "address", "date", "date_sent"), "date >= ?", arrayOf(cutoff.toString()), "date DESC")?.use { cursor ->
+        val result = runCatching {
+            val inbox = c.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf("_id", "address", "date", "date_sent"), "date >= ?", arrayOf(cutoff.toString()), "date DESC") ?: error("SMS inbox unavailable")
+            inbox.use { cursor ->
                 while (cursor.moveToNext()) {
                     if (candidates.size >= 1000) break
                     val id = cursor.getLong(0)
@@ -108,8 +110,9 @@ internal object BankReviewRepository {
                     }
                 }
             }
+            ingest(c, candidates)
         }
-        ingest(c, candidates)
+        return BankScanSource(if (result.isSuccess) BankScanStatus.READY else BankScanStatus.FAILED, candidates.size)
     }
 
     fun migrateLegacy(c: Context, store: FinanceStore) {

@@ -1,0 +1,158 @@
+from functional import *
+from datetime import datetime
+
+APK = "app/build/outputs/apk/debug/app-debug.apk"
+FIXTURE = os.environ.get("BANK_FIXTURE_APK")
+THEMES = [("Graphite Gold","graphite_gold"),("Royal Sapphire","royal_sapphire"),("Titanium Carbon","titanium_carbon")]
+
+def start():
+    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
+    time.sleep(8)
+    for _ in range(5):
+        _,ns=dump()
+        if match(ns,"Allow"): click("Allow"); continue
+        if match(ns,"Позже"): click("Позже"); continue
+        if match(ns,"Проверить позже"): click("Проверить позже"); continue
+        if match(ns,"ОБЩИЙ БАЛАНС"): break
+        time.sleep(.5)
+    seek("ОБЩИЙ БАЛАНС")
+
+def fresh():
+    adb("install","-g",APK,timeout=90)
+    adb("shell","cmd","notification","disallow_listener",PKG+"/.BankNotificationListener",check=False)
+    adb("shell","pm","clear",PKG)
+    adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS",check=False)
+    adb("shell","pm","grant",PKG,"android.permission.READ_SMS",check=False)
+    adb("shell","pm","grant",PKG,"android.permission.RECEIVE_SMS",check=False)
+    # The only seeded wallet entries are synthetic emulator data.
+    root=ET.Element("map")
+    a=[dict(name="VTB-4582",balance=1000,currency="RUB",type="Карта"),
+       dict(name="Sber-4582",balance=500,currency="RUB",type="Карта")]
+    ET.SubElement(root,"string",name="accounts").text=json.dumps(a)
+    for k,v in (("style","graphite_gold"),("theme","dark"),("currency","RUB")):
+        ET.SubElement(root,"string",name=k).text=v
+    ET.SubElement(root,"boolean",name="v12_unified_gold_migrated",value="true")
+    ET.SubElement(root,"boolean",name="sms_import_enabled",value="false")
+    adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
+    subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],
+        input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
+    start()
+    assert_amount("bank_center_initial_balance",1500)
+    return "Fresh synthetic accounts, bank SMS disabled at first launch"
+
+def center_screen():
+    click("Меню",bottom=True)
+    click("Центр банковской сверки",scroll=True)
+    seek("БАНКОВСКАЯ СВЕРКА")
+    time.sleep(2)
+
+def history_json():
+    raw=adb("shell","run-as",PKG,"cat","no_backup/bank-check-history-v1.json")
+    return json.loads(raw)
+
+def denied_and_manual():
+    center_screen()
+    seek("Последняя проверка")
+    seek("Нет доступа")
+    initial=history_json()
+    assert any(x["trigger"]=="LAUNCH" for x in initial["checks"]),initial
+    click("Проверить сейчас",scroll=True)
+    time.sleep(3)
+    assert history_json()["checks"][0]["trigger"]=="MANUAL",history_json()
+    snap("bank_center_no_access")
+    home()
+    assert_amount("bank_center_denied_no_change",1500)
+    return "Launch and manual history persist; disabled sources do not create ledger entries"
+
+def post(scenario):
+    adb("shell","am","start","-W","-n","ru.vtb24.mobilebanking.android/.PostActivity","--es","scenario",scenario)
+    time.sleep(2)
+    adb("shell","am","start","-W","-n",PKG+"/.MainActivity",check=False)
+    time.sleep(2)
+
+def confirm_and_skip():
+    assert FIXTURE, "BANK_FIXTURE_APK required"
+    adb("install","-g",FIXTURE,timeout=90)
+    adb("shell","cmd","notification","allow_listener",PKG+"/.BankNotificationListener")
+    time.sleep(2)
+    post("purchase")
+    seek("Добавить операцию?")
+    seek("VTB-4582")
+    seek("250,00")
+    click("Добавить")
+    seek("Сверить баланс?")
+    seek("750,00")
+    seek("700,00")
+    click("Скорректировать")
+    home()
+    assert_amount("bank_center_confirmed",1200)
+    post("otp")
+    _,ns=dump()
+    assert "Добавить операцию?" not in values(ns)
+    assert_amount("bank_center_otp_ignored",1200)
+    post("unknown")
+    seek("Добавить операцию?")
+    seek("Выберите счёт или карту")
+    assert any(x.get("enabled")=="false" for x in match(dump()[1],"Добавить"))
+    click("Не добавлять")
+    home()
+    assert_amount("bank_center_skipped",1200)
+    decisions=history_json()["decisions"]
+    for action in ("RECORDED","BALANCE_ADJUSTED","SKIPPED"):
+        assert any(x["decision"]==action for x in decisions),decisions
+    return "Real pushes: explicit operation and balance decisions recorded; OTP ignored; unmatched card not auto-recorded"
+
+def pending_and_refresh():
+    # An additional, real fresh fixture; leave pending for screenshots.
+    post("manual")
+    seek("Добавить операцию?")
+    click("Проверить позже")
+    center_screen()
+    click("Проверить сейчас",scroll=True)
+    time.sleep(3)
+    last=history_json()["checks"][0]
+    assert last["trigger"]=="MANUAL" and last["operations"]==1 and last["push"]["status"]=="READY",last
+    raw=json.dumps(history_json())
+    assert "4582" not in raw and "amount" not in raw and "Market" not in raw
+    home()
+    assert_amount("bank_center_pending_unchanged",1200)
+    return "Manual refresh saw one pending unique operation, history contains no raw content, ledger unchanged"
+
+def choose(title,key):
+    home()
+    click("Настройки")
+    seek("ЦВЕТОВОЙ СТИЛЬ",scroll=True)
+    click(title,scroll=True)
+    seek("Выбрана: "+title)
+    click("Закрыть")
+    time.sleep(2)
+    _,ns=dump()
+    if match(ns,"Проверить позже"): click("Проверить позже")
+    center_screen()
+    seek("Последняя проверка")
+    snap("bank_center_"+key)
+    seek("История проверок",scroll=True)
+    snap("bank_history_"+key)
+    seek("История решений",scroll=True)
+    seek("Остаток скорректирован",scroll=True)
+    snap("bank_decisions_"+key)
+    return "Real app center, checks and decision history in selected theme"
+
+def restart_and_verify():
+    adb("shell","am","force-stop",PKG)
+    start()
+    assert_amount("bank_center_restart_no_duplicate",1200)
+    center_screen()
+    seek("Ожидают подтверждения",scroll=True)
+    seek("ВТБ",scroll=True)
+    assert any(x["decision"]=="RECORDED" for x in history_json()["decisions"])
+    return "Decision history and pending operations survive restart, no duplicates"
+
+try:
+    if test("fresh",fresh) and test("denied_and_manual",denied_and_manual) and test("confirmation_and_otp",confirm_and_skip) and test("pending_and_refresh",pending_and_refresh):
+        for title,key in THEMES: test(key,lambda t=title,k=key:choose(t,k))
+        test("restart_and_verify",restart_and_verify)
+finally:
+    (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
+    print("FINAL_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
+    if len(RESULTS)!=8 or any(x["status"]!="PASS" for x in RESULTS): raise SystemExit(1)
