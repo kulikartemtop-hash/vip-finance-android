@@ -377,6 +377,13 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         return normalized
     }
     fun saveStyle(v: String) = prefs.edit().putString("style", VipStyles.normalize(v)).apply()
+    internal fun loadHomeChartMode(): HomeChartMode {
+        val stored = prefs.getString("home_chart_mode", null)
+        return HomeChartMode.fromKey(stored) ?: HomeChartMode.initialForStyle(loadStyle()).also {
+            saveHomeChartMode(it)
+        }
+    }
+    internal fun saveHomeChartMode(mode: HomeChartMode) = prefs.edit().putString("home_chart_mode", mode.key).apply()
     fun loadBackgroundStyle(): String {
         ensureUnifiedPaletteMigration()
         return prefs.getString("bg_style", "gold_glow") ?: "gold_glow"
@@ -551,6 +558,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             root.optJSONObject("settings")?.let { q ->
                 saveCurrency(q.optString("currency", "RUB")); saveAutoConversion(q.optBoolean("autoConversion", true))
                 saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", VipStyles.GOLD))
+                HomeChartMode.fromKey(q.optString("homeChartMode"))?.let { saveHomeChartMode(it) }
                 saveBackgroundStyle(q.optString("bgStyle", "gold_glow")); saveHideBalances(q.optBoolean("hideBalances", false))
                 saveBiometricEnabled(q.optBoolean("biometricEnabled", false)); saveRoundUpStep(q.optInt("roundUpStep", 0))
                 saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))
@@ -589,6 +597,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("settings", JSONObject().apply {
             put("currency", loadCurrency()); put("autoConversion", loadAutoConversion())
             put("theme", loadTheme()); put("style", loadStyle()); put("bgStyle", loadBackgroundStyle())
+            put("homeChartMode", loadHomeChartMode().key)
             put("hideBalances", loadHideBalances()); put("biometricEnabled", loadBiometricEnabled())
             put("roundUpStep", loadRoundUpStep()); put("roundUpGoalId", loadRoundUpGoalId())
             put("notificationsEnabled", loadNotificationsEnabled()); put("shakeToHide", loadShakeToHide())

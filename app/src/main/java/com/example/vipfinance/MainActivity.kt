@@ -95,6 +95,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
     var theme by remember(s) { mutableStateOf(s.loadTheme()) }
     var style by remember(s) { mutableStateOf(s.loadStyle()) }
+    var homeChartMode by remember(s) { mutableStateOf(s.loadHomeChartMode()) }
     var bgStyle by remember(s) { mutableStateOf(s.loadBackgroundStyle()) }
     var hideBalances by remember(s) { mutableStateOf(s.loadHideBalances()) }
     var biometricEnabled by remember(s) { mutableStateOf(s.loadBiometricEnabled()) }
@@ -768,6 +769,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     templates = templates,
                                     bankReviewCount = bankAlerts.size,
                                     homeBlocks = homeBlocks,
+                                    chartMode = homeChartMode,
+                                    onChartModeChange = { mode -> homeChartMode = mode; s.saveHomeChartMode(mode) },
                                     hideBalances = hideBalances,
                                     onToggleHideBalances = { hideBalances = !hideBalances; s.saveHideBalances(hideBalances); if (!guestMode) BalanceWidget.updateAll(context) },
                                     onQuickExpense = { repeatSource = null; dialog = "expense" },

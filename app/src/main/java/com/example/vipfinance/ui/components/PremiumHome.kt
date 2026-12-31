@@ -1,17 +1,23 @@
 package com.example.vipfinance.ui.components
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -98,7 +105,8 @@ internal fun PremiumMaterial(modifier: Modifier = Modifier, compact: Boolean = f
 @Composable
 internal fun PremiumHomeHero(
     balance: Double, currency: String, selected: String?, hidden: Boolean,
-    transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, toggle: () -> Unit
+    transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>,
+    chartMode: HomeChartMode, onChartModeChange: (HomeChartMode) -> Unit, toggle: () -> Unit
 ) {
     val f = LocalVipFinish.current
     val monthly = remember(transactions, selected, currency, auto, rates) { monthMoney(transactions, selected, currency, auto, rates) }
@@ -137,13 +145,70 @@ internal fun PremiumHomeHero(
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Движение денег", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("Текущий месяц", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                HomeChartSelector(chartMode, onChartModeChange, f)
                 when {
                     hidden -> Text("Суммы скрыты", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     monthly.income == 0.0 && monthly.expense == 0.0 -> Text("Пока нет операций за этот месяц", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    f.key == VipStyles.CARBON -> CarbonFlow(monthly, currency, f)
-                    f.key == VipStyles.SAPPHIRE -> SapphireFlow(monthly, currency, f)
-                    else -> GoldFlow(monthly, currency, f)
+                    else -> Crossfade(targetState = chartMode, animationSpec = tween(180), label = "homeChartMode") { mode ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            when (mode) {
+                                HomeChartMode.LINE -> LineFlow(monthly, currency, f)
+                                HomeChartMode.BARS -> BarsFlow(monthly, currency, f)
+                                HomeChartMode.RING -> RingFlow(monthly, currency, f)
+                            }
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+/** Theme-colored segmented control; appearance changes never change the selected chart. */
+@Composable
+private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMode) -> Unit, f: VipFinish) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(f.deep.copy(alpha = .26f))
+            .border(1.dp, f.accent.copy(alpha = .22f), shape)
+            .padding(3.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        HomeChartMode.entries.forEach { mode ->
+            val active = mode == selected
+            val fill by animateColorAsState(
+                if (active) f.accent.copy(alpha = .18f) else Color.Transparent,
+                animationSpec = tween(200), label = "chartSelection"
+            )
+            val tint by animateColorAsState(
+                if (active) f.highlight else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(200), label = "chartSelectionText"
+            )
+            val segment = RoundedCornerShape(11.dp)
+            Row(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(segment)
+                    .background(fill)
+                    .border(1.dp, if (active) f.accent.copy(alpha = .65f) else Color.Transparent, segment)
+                    .selectable(selected = active, onClick = { onSelected(mode) }, role = Role.Tab)
+                    .padding(horizontal = 3.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    when (mode) {
+                        HomeChartMode.LINE -> Icons.Rounded.ShowChart
+                        HomeChartMode.BARS -> Icons.Rounded.BarChart
+                        HomeChartMode.RING -> Icons.Rounded.DonutLarge
+                    },
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(mode.label, color = tint, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -166,7 +231,7 @@ private fun PremiumKpi(title: String, amount: String, tint: Color, income: Boole
 }
 
 @Composable
-private fun GoldFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val points = monthly.dailyNet
     val low = minOf(0.0, points.minOrNull() ?: 0.0)
     val high = maxOf(0.0, points.maxOrNull() ?: 0.0)
@@ -198,7 +263,7 @@ private fun GoldFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 }
 
 @Composable
-private fun CarbonFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val sum = monthly.income + monthly.expense
     val portion = if (sum > 0) (monthly.income / sum).toFloat().coerceIn(0f,1f) else 0f
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -221,11 +286,11 @@ private fun CarbonFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 }
 
 @Composable
-private fun SapphireFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val maxAmount = max(monthly.income, monthly.expense).coerceAtLeast(1.0)
     val barLabels = listOf("Доходы" to monthly.income, "Расходы" to monthly.expense)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.weight(1f).semantics { contentDescription = "Полосовой график доходов и расходов" }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             barLabels.forEachIndexed { index, (label, amount) ->
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {

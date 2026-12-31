@@ -63,6 +63,8 @@ internal fun Home(
     templates: List<QuickTemplate>,
     bankReviewCount: Int,
     homeBlocks: List<String>,
+    chartMode: HomeChartMode,
+    onChartModeChange: (HomeChartMode) -> Unit,
     hideBalances: Boolean,
     onToggleHideBalances: () -> Unit,
     onQuickExpense: () -> Unit,
@@ -146,6 +148,7 @@ internal fun Home(
                     PremiumHomeHero(
                         balance = animatedBalance.toDouble(), currency = c, selected = selected,
                         hidden = hideBalances, transactions = transactions, auto = auto, rates = r,
+                        chartMode = chartMode, onChartModeChange = onChartModeChange,
                         toggle = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleHideBalances() }
                     )
                 }

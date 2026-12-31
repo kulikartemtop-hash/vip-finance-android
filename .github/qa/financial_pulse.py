@@ -83,12 +83,13 @@ def privacy():
     assert "13 990,00" in " | ".join(values(ns))
     return "Pulse hides financial quantities and private horizon immediately"
 
-try:
-    if test("synthetic_seed",seed_demo):
-        for title,key in THEMES:
-            test(key,lambda t=title,k=key:choose(t,k))
-        test("privacy",privacy)
-finally:
-    (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
-    print("FINAL_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
-    if len(RESULTS)!=5 or any(x["status"]!="PASS" for x in RESULTS): raise SystemExit(1)
+if __name__ == "__main__":
+    try:
+        if test("synthetic_seed",seed_demo):
+            for title,key in THEMES:
+                test(key,lambda t=title,k=key:choose(t,k))
+            test("privacy",privacy)
+    finally:
+        (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
+        print("FINAL_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
+        if len(RESULTS)!=5 or any(x["status"]!="PASS" for x in RESULTS): raise SystemExit(1)
