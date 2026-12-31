@@ -239,7 +239,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
 
     var currency by remember(s) { mutableStateOf(s.loadCurrency()) }
     var auto by remember(s) { mutableStateOf(s.loadAutoConversion()) }
-    var menu by remember(s) { mutableStateOf(s.loadMenu().filter { it in pages }.distinct().ifEmpty { pages }) }
+    var menu by remember(s) { mutableStateOf(cleanMenuOrder(s.loadMenu())) }
     var rates by remember(s) { mutableStateOf(s.loadRates()) }
     var rateTime by remember(s) { mutableStateOf(s.loadRatesTime()) }
     var loading by remember { mutableStateOf(false) }
@@ -870,6 +870,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     pendingPushesCount = bankAlerts.size,
                                     shoppingCount = shoppingItems.count { !it.checked },
                                     projectsCount = projects.count { it.active },
+                                    menuOrder = menu,
+                                    onMenuChange = { updated -> menu = cleanMenuOrder(updated); s.saveMenu(menu) },
                                     onSplitBill = { splitBillOpen = true },
                                     onNavigate = { page = it },
                                     onOpenSettings = { dialog = "settings" },

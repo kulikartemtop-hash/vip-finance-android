@@ -1,0 +1,72 @@
+name: VIP Finance menu layout QA
+on:
+  push:
+    branches: [feature/v18-seven-improvements]
+    paths:
+      - 'app/src/main/java/com/example/vipfinance/ui/screens/HubScreen.kt'
+      - 'app/src/main/java/com/example/vipfinance/MenuLayout.kt'
+      - 'app/src/main/java/com/example/vipfinance/FinanceStore.kt'
+      - '.github/qa/menu_layout.py'
+      - '.github/workflows/menu-layout-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  menu-layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Build debug APK
+        run: gradle assembleDebug testDebugUnitTest --tests '*MenuLayoutTest' --no-daemon
+      - name: Boot emulator
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          gradle --stop || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          adb shell settings put global animator_duration_scale 1
+      - name: Real menu layout stages
+        run: python3 -u .github/qa/menu_layout.py
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          adb devices -l || true
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-menu-layout-qa
+          path: |
+            qa-results/
+            app/build/test-results/testDebugUnitTest/
+          retention-days: 14
+          if-no-files-found: warn

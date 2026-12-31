@@ -425,19 +425,20 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
 
     fun loadMenu(): List<String> = runCatching {
         val savedOrder = prefs.getString("menu_order", null)
-        if (!savedOrder.isNullOrBlank()) {
+        val saved = if (!savedOrder.isNullOrBlank()) {
             val a = JSONArray(savedOrder)
             buildList { for (i in 0 until a.length()) add(a.getString(i)) }
         } else {
-            val old = prefs.getStringSet("menu", null)
-            val standardOrder = listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Итоги месяца", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр")
-            if (old.isNullOrEmpty()) standardOrder else standardOrder.filter { it in old }
+            prefs.getStringSet("menu", null)?.let { old -> defaultMenuOrder.filter { it in old } }
         }
-    }.getOrDefault(listOf("Главная", "Операции", "Счета", "Категории", "Бюджеты", "Аналитика", "Итоги месяца", "Календарь", "Конвертер", "Долги", "Цели", "Напоминания", "Чеки", "VIP Центр"))
+        if (prefs.getBoolean("menu_layout_v18", false)) cleanMenuOrder(saved ?: defaultMenuOrder)
+        else migrateLegacyMenu(saved)
+    }.getOrDefault(defaultMenuOrder)
 
     fun saveMenu(v: List<String>) {
-        val clean = v.distinct()
-        prefs.edit().putString("menu_order", JSONArray(clean).toString()).putStringSet("menu", clean.toSet()).apply()
+        val clean = cleanMenuOrder(v)
+        prefs.edit().putString("menu_order", JSONArray(clean).toString()).putStringSet("menu", clean.toSet())
+            .putBoolean("menu_layout_v18", true).apply()
     }
 
     fun saveRates(rates: Map<String, Double>) {
@@ -564,7 +565,10 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))
                 saveShakeToHide(q.optBoolean("shakeToHide", true)); saveScreenSecurity(q.optBoolean("screenSecurity", false))
                 savePushAutoAdd(q.optBoolean("pushAutoAdd", false)); saveAutoBackupEnabled(q.optBoolean("autoBackupEnabled", true))
-                q.optJSONArray("menu")?.let { arr -> saveMenu(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
+                q.optJSONArray("menu")?.let { arr ->
+                    val menu = buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }
+                    saveMenu(if (q.optInt("menuLayoutVersion", 1) >= 2) menu else migrateLegacyMenu(menu))
+                }
                 q.optJSONArray("homeBlocks")?.let { arr -> saveHomeBlocks(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
                 q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
                 if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
@@ -603,7 +607,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             put("notificationsEnabled", loadNotificationsEnabled()); put("shakeToHide", loadShakeToHide())
             put("screenSecurity", loadScreenSecurity()); put("pushAutoAdd", loadPushAutoAdd())
             put("autoBackupEnabled", loadAutoBackupEnabled())
-            put("menu", JSONArray(loadMenu().toList()))
+            put("menu", JSONArray(loadMenu().toList())); put("menuLayoutVersion", 2)
             put("homeBlocks", JSONArray(loadHomeBlocks().toList()))
             put("rates", JSONObject().apply { loadRates().forEach { (k, v) -> put(k, v) } })
             put("ratesTime", loadRatesTime())

@@ -2,6 +2,7 @@ package com.example.vipfinance.core
 
 import androidx.compose.ui.graphics.Color
 import com.example.vipfinance.Category
+import com.example.vipfinance.defaultMenuOrder
 import java.util.Locale
 
 internal val currencies = listOf("RUB", "GBP", "EUR", "USD", "CNY", "JPY", "CHF", "CAD", "AUD", "PLN", "BYN")
@@ -12,11 +13,7 @@ internal val currencyCountries = mapOf(
 )
 internal fun currencyLabel(code: String) = code + " (" + (currencyCountries[code] ?: "—") + ")"
 
-internal val pages = listOf(
-    "Главная", "Операции", "Расходы", "Доходы", "Счета", "Категории",
-    "Бюджеты", "Аналитика", "Итоги месяца", "Календарь", "Конвертер", "Долги", "Цели",
-    "Напоминания", "Чеки", "VIP Центр"
-)
+internal val pages = defaultMenuOrder
 
 internal val backgroundStyles = listOf(
     "gold_glow" to "Золотое свечение",
