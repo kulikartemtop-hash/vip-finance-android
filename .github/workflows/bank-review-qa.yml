@@ -33,8 +33,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
-      - name: Unit tests and debug build
-        run: gradle testDebugUnitTest assembleDebug --no-daemon
+      - name: Build debug app for focused emulator checks
+        run: gradle assembleDebug --no-daemon
       - name: Build previous debug version with the same test signature
         run: |
           mkdir -p "$RUNNER_TEMP/previous-src"

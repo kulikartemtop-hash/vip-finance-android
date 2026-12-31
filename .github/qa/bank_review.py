@@ -176,7 +176,12 @@ def other():
     seek("Выберите счёт или карту")
     _,ns=dump()
     buttons=match(ns,"Добавить")
-    assert any(n.get("enabled")=="false" for n in buttons),[(n.get("text"),n.get("enabled")) for n in buttons]
+    assert buttons, "Confirmation label missing"
+    # Text subnode may report enabled even when its Compose parent is disabled.
+    # Verify actual tap cannot proceed without an account, rather than the text accessibility flag.
+    tap(buttons[0])
+    seek("Добавить операцию?")
+    seek("Выберите счёт или карту")
     snap("unmatched_card_requires_selection")
     click("Не добавлять")
     assert_amount("dismiss_no_change",1100)
