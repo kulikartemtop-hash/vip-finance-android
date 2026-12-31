@@ -1,0 +1,87 @@
+name: VIP 18.1.0 SwiftShader render check
+on:
+  push:
+    branches: [qa/vip-18-1-rendering]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK and emulator
+        run: |
+          set -e
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vip-18-10-debug
+          path: app/build/outputs/apk/debug
+          github-token: ${{ github.token }}
+          run-id: 53056802193
+      - name: Boot fresh virtual Android device
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          adb shell settings put global animator_duration_scale 1
+          nohup adb logcat -T 1000 > qa-results/device.log 2>&1 &
+      - name: Render home on the default emulator graphics backend
+        run: |
+          PYTHONPATH=.github/qa python3 -u - <<'PY'
+          from financial_pulse import *
+          from home_accounts import account_card,top
+          seed_demo()
+          click("Тема")
+          assert_amount("light_gold",84400)
+          for title,key in THEMES[1:]:
+              select_theme(title)
+              seek(title.upper())
+              assert_amount("light_"+key,84400)
+          account_card("Основная карта")
+          snap("light_wallet")
+          top()
+          print(adb("shell","dumpsys","gfxinfo",PKG).split("View hierarchy:")[0][:850])
+          adb("shell","dumpsys","gfxinfo",PKG,"reset")
+          time.sleep(8)
+          print("IDLE",adb("shell","dumpsys","gfxinfo",PKG).split("View hierarchy:")[0][:850])
+          assert_amount("light_after_idle",84400)
+          PY
+      - name: Capture UI logs
+        if: always()
+        run: |
+          mkdir -p qa-results
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-18-10-render-check
+          path: |
+            qa-results/
+            app/build/test-results/testDebugUnitTest/
+          retention-days: 7
+          if-no-files-found: warn
