@@ -41,7 +41,7 @@ def settings_choice():
     home()
     click("Настройки")
     tap(slow_find("RUB (Россия)"))
-    seek("Доступные варианты")
+    seek("ДОСТУПНЫЕ ВАРИАНТЫ")
     seek("Валюта учёта")
     snap("premium_currency_picker")
     click("Отмена",bottom=True)

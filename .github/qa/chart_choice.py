@@ -52,11 +52,7 @@ def switch(label, desc, key):
 
 def theme_and_restart():
     # Last chosen chart is ring. It must remain ring on either theme and after process restart.
-    click("Настройки")
-    seek("ЦВЕТОВОЙ СТИЛЬ", scroll=True)
-    click("Royal Sapphire", scroll=True)
-    seek("Выбрана: Royal Sapphire")
-    click("Закрыть")
+    select_theme("Royal Sapphire")
     ns = chart_frame("Круг", CHARTS[-1][1])
     assert match(ns, CHARTS[-1][1]), values(ns)
     snap("chart_ring_sapphire")

@@ -112,7 +112,7 @@ def confirm_and_skip():
     assert history_json()["decisions"]==before,history_json()
     # Nested themed pickers must be real, cancelable, and leave the ledger untouched.
     click("Выберите счёт или карту",scroll=True)
-    seek("Доступные варианты")
+    seek("ДОСТУПНЫЕ ВАРИАНТЫ")
     snap("bank_modal_account_picker")
     click("VTB-4582")
     seek("Добавить операцию?")
