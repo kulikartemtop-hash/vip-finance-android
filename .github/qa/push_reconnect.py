@@ -8,6 +8,13 @@ FIXTURE=os.environ["TBANK_FIXTURE_APK"]
 def granted():
     return PKG in adb("shell","settings","get","secure","enabled_notification_listeners")
 
+def wait_grant(timeout=18):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        if granted(): return
+        time.sleep(.5)
+    raise AssertionError("Android did not persist listener permission: "+adb("shell","settings","get","secure","enabled_notification_listeners"))
+
 def wait_ui(label, timeout=35):
     limit=time.monotonic()+timeout
     while time.monotonic()<limit:
@@ -57,8 +64,8 @@ def seed():
 
 def grant_once():
     adb("shell","cmd","notification","allow_listener",COMP)
-    assert granted()
-    time.sleep(3)
+    wait_grant()
+    time.sleep(2)
     open_center()
     click("Проверить сейчас",scroll=True)
     wait_ui("Доступ есть")

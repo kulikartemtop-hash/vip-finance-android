@@ -1,4 +1,11 @@
 from functional import *
+def wait_grant(timeout=18):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        if PKG in adb("shell","settings","get","secure","enabled_notification_listeners"): return
+        time.sleep(.5)
+    raise AssertionError("Android did not retain listener permission")
+
 def start(allow_pending=False):
     adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
     time.sleep(8)
@@ -22,13 +29,13 @@ def signed_upgrade():
     # Preserve the existing permission across the signed package replacement.
     adb("install","-g",os.environ["TBANK_FIXTURE_APK"],timeout=120)
     adb("shell","cmd","notification","allow_listener",PKG+"/.BankNotificationListener")
-    assert PKG in adb("shell","settings","get","secure","enabled_notification_listeners")
+    wait_grant()
     adb("shell","am","force-stop",PKG)
     adb("shell","am","start","-W","-n","com.idamob.tinkoff.android/ru.vtb24.mobilebanking.android.PostActivity","--es","scenario","merchant")
     time.sleep(2)
     adb("install","-r","-g","VIP-Finance.apk",timeout=120)
     start(allow_pending=True)
-    assert PKG in adb("shell","settings","get","secure","enabled_notification_listeners")
+    wait_grant()
     # The waiting purchase may open automatically or be accessible from the review center.
     for _ in range(9):
         _,ns=dump()
