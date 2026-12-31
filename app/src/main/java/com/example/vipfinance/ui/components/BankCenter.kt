@@ -94,7 +94,7 @@ internal fun BankCenterOverview(
     val last = history.checks.firstOrNull()
     val pushStatus = when {
         !access.pushEnabled -> BankScanStatus.PERMISSION
-        !access.pushConnected -> BankScanStatus.CONNECTING
+        !access.pushConnected -> if (checking) BankScanStatus.CONNECTING else BankScanStatus.FAILED
         else -> BankScanStatus.READY
     }
     val smsStatus = when {
@@ -133,7 +133,11 @@ internal fun BankCenterOverview(
                 Text("Push-уведомления", fontWeight = FontWeight.Bold, color = text)
                 Text("Только доступные уведомления", color = muted, style = MaterialTheme.typography.labelSmall)
             }
-            BankStatusPill(if (pushStatus == BankScanStatus.READY) "Доступ есть" else pushStatus.caption(), pushStatus.tint())
+            BankStatusPill(when {
+                pushStatus == BankScanStatus.READY -> "Доступ есть"
+                access.pushEnabled && !access.pushConnected && !checking -> "Нет соединения"
+                else -> pushStatus.caption()
+            }, pushStatus.tint())
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

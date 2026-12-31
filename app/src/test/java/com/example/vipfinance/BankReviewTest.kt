@@ -19,6 +19,14 @@ class BankReviewTest {
         assertEquals(now, a.timestamp)
         assertTrue(a.pending)
     }
+    @Test fun merchantTitleAndSingleDecimalTBankPurchase() {
+        val a = BankReview.parse("Т-Банк", "Магазин Тест Покупка на 700,5 ₽, счет карты *1234\nДоступно 1 290,00 ₽", now, "Push", "merchant")!!
+        assertEquals("1234", a.card)
+        assertEquals(700.5, a.amount!!, 0.001)
+        assertEquals(1290.0, a.balance!!, 0.001)
+        assertEquals(false, a.income)
+        assertEquals("RUB", a.currency)
+    }
     @Test fun incomeAndRefund() {
         assertEquals(true, parse("Зачисление на карту МИР-4582 +2 000 р. Остаток 3 000 р.")!!.income)
         assertEquals(true, parse("Возврат покупки 50 ₽ Карта 4582")!!.income)

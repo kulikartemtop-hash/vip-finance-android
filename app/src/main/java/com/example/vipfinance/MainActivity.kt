@@ -50,6 +50,8 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collect
 
 class MainActivity : FragmentActivity() {
     private val pendingActionState = mutableStateOf("")
@@ -272,6 +274,15 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         if (!guestMode) lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(s, guestMode) {
+        if (!guestMode) BankNotificationListener.connectionState.drop(1).collect { linked ->
+            bankAccess = BankCheckHistoryStore.access(context)
+            if (linked && !bankChecking && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                bankCheckTrigger = BankCheckTrigger.RESUME
+                bankRefresh++
+            }
+        }
+    }
     LaunchedEffect(s, bankRefresh) {
         if (!guestMode) {
             val trigger = bankCheckTrigger
@@ -288,7 +299,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 bankAlerts = BankReviewRepository.visible(context)
                 // A listener can connect after a cold launch; count the strongest snapshot, never sum both.
                 delay(800)
-                val second = withContext(Dispatchers.IO) { BankNotificationListener.scanRecent(context) }
+                val second = withContext(Dispatchers.IO) { BankNotificationListener.awaitScan(context) }
                 val push = if (second.status == BankScanStatus.READY) second.copy(recognized = maxOf(firstPush.recognized, second.recognized))
                     else if (firstPush.status == BankScanStatus.READY) firstPush else second
                 bankAlerts = BankReviewRepository.visible(context)

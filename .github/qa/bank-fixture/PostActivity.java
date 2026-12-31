@@ -15,12 +15,14 @@ public class PostActivity extends Activity {
         if ("clear".equals(item)) { nm.cancelAll(); finish(); return; }
         int id;
         String body;
+        String title = "Synthetic alert";
         if ("otp".equals(item)) { id = 2; body = "Код 1234. Покупка 900 ₽. Никому не сообщайте"; }
+        else if ("merchant".equals(item)) { id = 5; title = "Магазин Тест"; body = "Покупка на 700,5 ₽, счет карты *1234\nДоступно 1 290,00 ₽"; }
         else if ("manual".equals(item)) { id = 3; body = "Purchase card 4582 75 RUB at MarketTwo"; }
         else if ("unknown".equals(item)) { id = 4; body = "Purchase card 9999 20 RUB at Unknown"; }
         else { id = 1; body = "Purchase card 4582 250 RUB at Market. Balance 700 RUB"; }
         nm.notify(id, new Notification.Builder(this, "qa").setSmallIcon(android.R.drawable.ic_dialog_info)
-          .setContentTitle("Synthetic alert").setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).build());
+          .setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).build());
         finish();
     }
 }
