@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import com.example.vipfinance.ui.theme.VIPFinanceTheme
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +66,9 @@ internal fun ObsidianDialogSurface(
         tonalElevation = 0.dp,
         shadowElevation = 24.dp
     ) {
+        // The shell is intentionally a dark premium panel in every app brightness mode.
+        // A matching local scheme keeps Material input/calendar/semantic colors legible inside it.
+        VIPFinanceTheme(theme = "dark", style = LocalVipFinish.current.key) {
         CompositionLocalProvider(LocalContentColor provides ObsidianTokens.WarmWhite) {
             Box(
                 modifier = Modifier
@@ -90,6 +96,7 @@ internal fun ObsidianDialogSurface(
                 }
                 content()
             }
+        }
         }
     }
 }
@@ -139,7 +146,7 @@ internal fun ObsidianDialogHeader(
                 }
             }
             Surface(
-                modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onClose),
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose),
                 shape = CircleShape,
                 color = ObsidianTokens.SurfaceInner,
                 contentColor = ObsidianTokens.WarmWhite,
@@ -192,7 +199,7 @@ internal fun ObsidianGoldButton(
     }
     Box(
         modifier = modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(bgBrush)
             .border(
@@ -200,18 +207,18 @@ internal fun ObsidianGoldButton(
                 color = if (enabled) Color.White.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(16.dp)
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 14.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
         ) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
             }
-            Text(text, color = textColor, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(text, color = textColor, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
         }
     }
 }
@@ -227,16 +234,16 @@ internal fun ObsidianGlassButton(
 ) {
     Surface(
         modifier = modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = ObsidianTokens.SurfaceInner,
         contentColor = accent,
         border = BorderStroke(1.dp, if (accent == ObsidianTokens.WarmWhite) ObsidianTokens.Hairline else accent.copy(alpha = 0.40f))
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (icon != null) {
                     Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))

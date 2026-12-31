@@ -514,18 +514,30 @@ internal fun GoalDialog(c: String, initial: Goal?, close: () -> Unit, save: (Goa
 
     if (showPicker) {
         val state = rememberDatePickerState(initialSelectedDateMillis = parsedDate)
-        DatePickerDialog(
-            onDismissRequest = { showPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        d = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it))
-                        showPicker = false
-                    }
-                }) { Text("Выбрать") }
-            },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Отмена") } }
-        ) { DatePicker(state = state) }
+        VipModalDialog(
+            title = "Выбрать точную дату", badge = "КАЛЕНДАРЬ", iconVector = Icons.Rounded.CalendarMonth,
+            onDismiss = { showPicker = false },
+            footer = {
+                ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = { showPicker = false })
+                ObsidianGoldButton("Выбрать", modifier = Modifier.weight(1f), enabled = state.selectedDateMillis != null,
+                    onClick = {
+                        state.selectedDateMillis?.let {
+                            d = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it))
+                            showPicker = false
+                        }
+                    })
+            }
+        ) {
+            com.example.vipfinance.ui.theme.VIPFinanceTheme(
+                theme = "dark", style = com.example.vipfinance.ui.theme.LocalVipFinish.current.key
+            ) {
+                DatePicker(
+                    state = state, modifier = Modifier.fillMaxWidth(),
+                    title = null, showModeToggle = true,
+                    colors = DatePickerDefaults.colors(containerColor = Color.Transparent)
+                )
+            }
+        }
     }
 }
 

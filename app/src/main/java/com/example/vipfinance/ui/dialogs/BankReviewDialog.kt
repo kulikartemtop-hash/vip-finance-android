@@ -1,14 +1,15 @@
 package com.example.vipfinance.ui.dialogs
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.vipfinance.*
+import com.example.vipfinance.ui.components.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,9 +30,16 @@ internal fun BankReviewDialog(
 ) {
     val a = alerts.firstOrNull()
     if (a == null) {
-        AlertDialog(onDismissRequest = onDismiss, title = { Text("Банковская сверка") },
-            text = { Text("Нет новых операций или остатков за выбранный период. Проверьте доступ к уведомлениям и SMS в настройках.") },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
+        VipModalDialog(
+            title = "Банковская сверка", badge = "ЦЕНТР КОНТРОЛЯ",
+            iconVector = Icons.Rounded.AccountBalance, onDismiss = onDismiss,
+            footer = { ObsidianGoldButton("Закрыть", modifier = Modifier.fillMaxWidth(), onClick = onDismiss) }
+        ) {
+            DialogGroup("Статус проверки") {
+                Text("Нет новых операций или остатков за выбранный период. Проверьте доступ к уведомлениям и SMS в настройках.",
+                    style = MaterialTheme.typography.bodyMedium, color = ObsidianTokens.MutedBeige)
+            }
+        }
         return
     }
     key(a.id, a.operationResolved, a.balanceResolved) {
@@ -49,71 +57,92 @@ internal fun BankReviewDialog(
         }
         val near = account != null && a.balance != null && abs(account.balance - a.balance) < 0.005
         val date = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(a.timestamp))
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(if (operation) "Добавить операцию?" else "Сверить баланс?") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${a.bank}${if (a.card.isNotBlank()) " •••• ${a.card}" else ""}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("$date • ${a.sources.joinToString(" + ")} • Осталось: ${alerts.size}", style = MaterialTheme.typography.bodySmall)
-                    if (operation) {
-                        Text(a.title, style = MaterialTheme.typography.titleMedium)
-                        Text((if (a.income == true) "+" else "−") + money(a.amount!!, a.currency),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = if (a.income == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
+        VipModalDialog(
+            title = if (operation) "Добавить операцию?" else "Сверить баланс?",
+            subtitle = "$date • ${a.sources.joinToString(" + ")} • Осталось: ${alerts.size}",
+            badge = "БАНКОВСКАЯ СВЕРКА",
+            iconVector = Icons.Rounded.AccountBalance,
+            onDismiss = onDismiss,
+            footer = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ObsidianGoldButton(
+                        text = if (operation) { if (matches.isNotEmpty()) "Всё равно добавить" else "Добавить" } else "Скорректировать",
+                        icon = Icons.Rounded.Check,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = if (operation) account != null else account != null && !later && !near && a.balance != null,
+                        onClick = {
+                            account?.let {
+                                if (operation) onRecord(a, it, category.ifBlank { "Без категории" })
+                                else if (!later && !near && a.balance != null) onBalance(a, it)
+                            }
+                        }
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ObsidianGlassButton(if (operation) "Не добавлять" else "Оставить как есть",
+                            modifier = Modifier.weight(1f), onClick = { onResolve(a, operation) })
+                        ObsidianGlassButton("Проверить позже", modifier = Modifier.weight(1f), onClick = onDismiss)
                     }
-                    if (available.isEmpty()) Text("Создайте счёт в валюте ${a.currency}, затем вернитесь к сверке.", color = MaterialTheme.colorScheme.error)
-                    else {
-                        Box {
-                            OutlinedButton(onClick = { accountMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text(accountName.ifBlank { "Выберите счёт или карту" })
-                            }
-                            DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
-                                available.forEach { acc -> DropdownMenuItem(text = { Text(acc.name) }, onClick = { accountName = acc.name; accountMenu = false }) }
-                            }
-                        }
-                        if (BankReview.suggestedAccount(a, available) == null) Text("Карта не сопоставлена однозначно. Выберите правильный счёт самостоятельно.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (operation) {
-                        if (options.isNotEmpty()) Box {
-                            OutlinedButton(onClick = { categoryMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Категория: $category") }
-                            DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
-                                options.forEach { cat -> DropdownMenuItem(text = { Text(cat) }, onClick = { category = cat; categoryMenu = false }) }
-                            }
-                        }
-                        if (matches.isNotEmpty()) {
-                            Text("Возможно, уже записано:", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            matches.take(3).forEach { tx ->
-                                Text("${tx.title} • ${SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(tx.timestamp))}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text("Если это та же покупка, выберите «Уже записано».", style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(onClick = { onAlreadyRecorded(a) }, modifier = Modifier.fillMaxWidth()) { Text("Уже записано") }
-                        }
-                        if (a.title.contains("перевод", ignoreCase = true))
-                            Text("Если это перевод между своими счетами, не добавляйте его как доход/расход: внесите перевод отдельно.", style = MaterialTheme.typography.bodySmall)
-                        if (!a.balanceResolved && a.balance != null)
-                            Text("После решения по операции можно отдельно сверить остаток.", style = MaterialTheme.typography.bodySmall)
-                    } else if (a.balance != null) {
-                        Text("По уведомлению банка: ${money(a.balance, a.currency)}", fontWeight = FontWeight.Bold)
-                        if (account != null) {
-                            Text("В VIP Finance: ${money(account.balance, account.currency)}")
-                            Text("Разница: ${money(a.balance - account.balance, account.currency)}")
-                            if (later) Text("После этого уведомления есть более новые операции. Старый остаток не следует применять к текущему балансу.", color = MaterialTheme.colorScheme.error)
-                            if (near) Text("Остатки совпадают.", color = MaterialTheme.colorScheme.tertiary)
-                        }
-                        Text("Остаток указан на момент уведомления, это не прямой запрос к банку. Коррекция изменяет только учётный остаток, не переводит деньги и не создаёт доход/расход.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Проверить позже") }
                 }
-            },
-            confirmButton = {
-                if (operation) TextButton(enabled = account != null, onClick = { account?.let { onRecord(a, it, category.ifBlank { "Без категории" }) } }) {
-                    Text(if (matches.isNotEmpty()) "Всё равно добавить" else "Добавить")
-                } else TextButton(enabled = account != null && !later && !near && a.balance != null, onClick = { account?.let { onBalance(a, it) } }) { Text("Скорректировать") }
-            },
-            dismissButton = {
-                TextButton(onClick = { onResolve(a, operation) }) { Text(if (operation) "Не добавлять" else "Оставить как есть") }
             }
+        ) {
+            DialogGroup(if (operation) "Операция из банка" else "Остаток из банка") {
+                Text("${a.bank}${if (a.card.isNotBlank()) " •••• ${a.card}" else ""}",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (operation) {
+                    Text(a.title, color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.bodyMedium)
+                    Text((if (a.income == true) "+" else "−") + money(a.amount!!, a.currency),
+                        style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold,
+                        color = if (a.income == true) ObsidianTokens.Mint else ObsidianTokens.Coral)
+                    } else if (a.balance != null) {
+                    Text("По уведомлению банка", style = MaterialTheme.typography.labelMedium, color = ObsidianTokens.MutedBeige)
+                    Text(money(a.balance, a.currency), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = ObsidianTokens.Gold)
+                }
+            }
+            DialogGroup(if (operation) "Счёт и категория" else "Счёт") {
+                if (available.isEmpty()) Text("Создайте счёт в валюте ${a.currency}, затем вернитесь к сверке.", color = ObsidianTokens.Coral)
+                else {
+                    VipChoiceField(accountName.ifBlank { "Выберите счёт или карту" }, onClick = { accountMenu = true })
+                    if (BankReview.suggestedAccount(a, available) == null)
+                        Text("Карта не сопоставлена однозначно. Выберите правильный счёт самостоятельно.",
+                            style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+                }
+                if (operation && options.isNotEmpty()) VipChoiceField("Категория: $category", onClick = { categoryMenu = true })
+            }
+            if (operation) {
+                if (matches.isNotEmpty()) DialogGroup("Возможно, уже записано:") {
+                    matches.take(3).forEach { tx ->
+                        Text("${tx.title} • ${SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(tx.timestamp))}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Если это та же покупка, выберите «Уже записано».", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+                    ObsidianGlassButton("Уже записано", modifier = Modifier.fillMaxWidth(), onClick = { onAlreadyRecorded(a) })
+                }
+                if (a.title.contains("перевод", ignoreCase = true) || (!a.balanceResolved && a.balance != null))
+                    DialogGroup("Важно") {
+                        if (a.title.contains("перевод", ignoreCase = true))
+                            Text("Если это перевод между своими счетами, не добавляйте его как доход/расход: внесите перевод отдельно.", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+                        if (!a.balanceResolved && a.balance != null)
+                            Text("После решения по операции можно отдельно сверить остаток.", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+                    }
+            } else if (a.balance != null) {
+                if (account != null) DialogGroup("Сравнение остатков") {
+                    Text("В VIP Finance: ${money(account.balance, account.currency)}")
+                    Text("Разница: ${money(a.balance - account.balance, account.currency)}", fontWeight = FontWeight.Bold, color = ObsidianTokens.Gold)
+                    if (later) Text("После этого уведомления есть более новые операции. Старый остаток не следует применять к текущему балансу.", color = ObsidianTokens.Coral)
+                    if (near) Text("Остатки совпадают.", color = ObsidianTokens.Mint)
+                }
+                DialogGroup("Важно") {
+                    Text("Остаток указан на момент уведомления, это не прямой запрос к банку. Коррекция изменяет только учётный остаток, не переводит деньги и не создаёт доход/расход.",
+                        style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.MutedBeige)
+                }
+            }
+        }
+        if (accountMenu) VipChoiceDialog(
+            title = "Счёт или карта", options = available.map { it.name to it.name }, selected = accountName,
+            onDismiss = { accountMenu = false }, onSelected = { accountName = it; accountMenu = false }
+        )
+        if (categoryMenu) VipChoiceDialog(
+            title = "Выбрать категорию", options = options.map { it to it }, selected = category,
+            onDismiss = { categoryMenu = false }, onSelected = { category = it; categoryMenu = false }
         )
     }
 }

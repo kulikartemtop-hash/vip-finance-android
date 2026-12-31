@@ -28,8 +28,8 @@ def signed_upgrade():
     observed=" | ".join(values(ns))
     assert "300,00" in observed and "120,00" in observed and "180,00" in observed,observed
     pkg=adb("shell","dumpsys","package",PKG)
-    assert "versionName=17.0.0" in pkg and "versionCode=1700" in pkg
-    return "Signed v16.1.0 updated in place to 17.0.0; same package, real ledger and report retained"
+    assert "versionName=17.0.1" in pkg and "versionCode=1701" in pkg
+    return "Signed v17.0.0 updated in place to 17.0.1; same package, real ledger and report retained"
 
 if not test("signed_upgrade",signed_upgrade):
     raise SystemExit(1)

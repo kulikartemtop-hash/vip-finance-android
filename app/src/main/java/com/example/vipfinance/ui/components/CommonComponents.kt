@@ -640,13 +640,17 @@ internal fun VipModalDialog(
     footer: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val resolvedAccent = if (accentColor == MaterialTheme.colorScheme.error) ObsidianTokens.Coral else ObsidianTokens.Gold
+    val resolvedAccent = when (accentColor) {
+        MaterialTheme.colorScheme.error -> ObsidianTokens.Coral
+        else -> accentColor
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ObsidianDialogSurface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 790.dp),
             accentGlow = resolvedAccent

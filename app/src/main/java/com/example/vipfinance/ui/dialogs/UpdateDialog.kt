@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,16 +35,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.vipfinance.AppUpdater
 import com.example.vipfinance.UpdateUiState
+import com.example.vipfinance.ui.components.*
+import com.example.vipfinance.ui.theme.LocalVipFinish
 import java.util.Locale
 
-private val GoldChampagne = Color(0xFFD9B86C)
-private val GoldDeep = Color(0xFF9F7A32)
-private val GoldLight = Color(0xFFF3DC9B)
-private val MintGlow = Color(0xFF7CE6D5)
-private val ObsidianGlass = Color(0xFF171622)
-private val ObsidianInner = Color(0xFF21202F)
-private val WarmWhite = Color(0xFFF4EFE6)
-private val MutedBeige = Color(0xFFB3ACA0)
+private val GoldChampagne: Color @Composable get() = ObsidianTokens.Gold
+private val GoldDeep: Color @Composable get() = ObsidianTokens.GoldDeep
+private val MintGlow = ObsidianTokens.Mint
+private val ObsidianGlass: Color @Composable get() = ObsidianTokens.ShellMid
+private val ObsidianInner: Color @Composable get() = ObsidianTokens.SurfaceInner
+private val WarmWhite: Color @Composable get() = ObsidianTokens.WarmWhite
+private val MutedBeige: Color @Composable get() = ObsidianTokens.MutedBeige
 
 private fun formatMb(bytes: Long): String = "%.1f МБ".format(Locale.US, bytes / (1024.0 * 1024.0))
 
@@ -87,45 +90,11 @@ internal fun AppUpdateDialogHost(activity: Activity?) {
         onDismissRequest = { AppUpdater.dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(28.dp)),
-            shape = RoundedCornerShape(28.dp),
-            color = ObsidianGlass,
-            contentColor = WarmWhite,
-            border = BorderStroke(1.2.dp, GoldChampagne.copy(alpha = 0.48f)),
-            tonalElevation = 16.dp
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF1D1B2A),
-                                Color(0xFF14131E),
-                                Color(0xFF1A171C)
-                            )
-                        )
-                    )
-            ) {
-                // Subtle golden halo at top
-                Canvas(Modifier.matchParentSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(GoldChampagne.copy(alpha = 0.16f), Color.Transparent),
-                            center = Offset(size.width * 0.5f, 0f),
-                            radius = size.width * 0.72f
-                        ),
-                        center = Offset(size.width * 0.5f, 0f),
-                        radius = size.width * 0.72f
-                    )
-                }
-
+        ObsidianDialogSurface(modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 790.dp)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -316,7 +285,6 @@ internal fun AppUpdateDialogHost(activity: Activity?) {
                         UpdateUiState.Hidden -> Unit
                     }
                 }
-            }
         }
     }
 }
@@ -328,6 +296,7 @@ private fun ObsidianGlowProgressBar(progress: Float) {
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "updateGlowProgress"
     )
+    val finish = LocalVipFinish.current
     Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
         val barH = 8.dp.toPx()
         val y = (size.height - barH) / 2f
@@ -335,7 +304,7 @@ private fun ObsidianGlowProgressBar(progress: Float) {
 
         // Track
         drawRoundRect(
-            color = Color(0xFF2B2A3A),
+            color = finish.inner,
             topLeft = Offset(0f, y),
             size = Size(size.width, barH),
             cornerRadius = corner
@@ -344,7 +313,7 @@ private fun ObsidianGlowProgressBar(progress: Float) {
         val fillW = (size.width * animated).coerceAtLeast(if (animated > 0f) barH else 0f)
         if (fillW > 0f) {
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(GoldDeep, GoldChampagne, MintGlow)),
+                brush = Brush.horizontalGradient(listOf(finish.deep, finish.accent, finish.highlight)),
                 topLeft = Offset(0f, y),
                 size = Size(fillW, barH),
                 cornerRadius = corner
@@ -352,7 +321,7 @@ private fun ObsidianGlowProgressBar(progress: Float) {
             // Glowing tip orb
             val tipCenter = Offset(fillW.coerceAtMost(size.width - 6.dp.toPx()), size.height / 2f)
             drawCircle(
-                brush = Brush.radialGradient(listOf(MintGlow.copy(alpha = 0.65f), Color.Transparent), center = tipCenter, radius = 12.dp.toPx()),
+                brush = Brush.radialGradient(listOf(finish.highlight.copy(alpha = 0.65f), Color.Transparent), center = tipCenter, radius = 12.dp.toPx()),
                 center = tipCenter,
                 radius = 12.dp.toPx()
             )
@@ -367,40 +336,11 @@ private fun GoldPrimaryButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(GoldLight, GoldChampagne, GoldDeep)))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = Color(0xFF1A1304), modifier = Modifier.size(18.dp))
-            Text(text, color = Color(0xFF1A1304), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
+) = ObsidianGoldButton(text, modifier = modifier, icon = icon, onClick = onClick)
 
 @Composable
 private fun GlassSecondaryButton(
     text: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = ObsidianInner,
-        contentColor = WarmWhite,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(text, color = WarmWhite, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
+) = ObsidianGlassButton(text, modifier = modifier, onClick = onClick)

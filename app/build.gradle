@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1700
-        versionName "17.0.0" // Financial pulse, bank center and monthly report
+        versionCode 1701
+        versionName "17.0.1" // Unified premium dialogs
     }
     buildTypes {
         release {

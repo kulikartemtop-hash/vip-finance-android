@@ -740,43 +740,12 @@ private fun SettingsChoiceDropdown(
     var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.MutedBeige, fontWeight = FontWeight.SemiBold)
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable { expanded = true },
-                shape = RoundedCornerShape(15.dp),
-                color = ObsidianTokens.FieldBg,
-                contentColor = ObsidianTokens.WarmWhite,
-                border = BorderStroke(1.dp, ObsidianTokens.Gold.copy(alpha = 0.35f))
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(value, fontWeight = FontWeight.Bold, color = ObsidianTokens.WarmWhite)
-                    Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ObsidianTokens.Gold)
-                }
-            }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier.fillMaxWidth(0.78f).background(ObsidianTokens.SurfaceInner)
-            ) {
-                options.forEach { (key, title) ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                title,
-                                color = if (title == value) ObsidianTokens.Gold else ObsidianTokens.WarmWhite,
-                                fontWeight = if (title == value) FontWeight.ExtraBold else FontWeight.Normal
-                            )
-                        },
-                        onClick = { onSelected(key); expanded = false }
-                    )
-                }
-            }
-        }
+        VipChoiceField(value, onClick = { expanded = true })
     }
+    if (expanded) VipChoiceDialog(
+        title = label, options = options, selected = options.firstOrNull { it.second == value }?.first.orEmpty(),
+        onDismiss = { expanded = false }, onSelected = { onSelected(it); expanded = false }
+    )
 }
 
 @Composable
