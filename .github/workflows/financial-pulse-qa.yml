@@ -27,8 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
-      - name: Build and unit test without release
-        run: gradle testDebugUnitTest assembleDebug --no-daemon
+      - name: Build and test financial pulse without release
+        run: gradle testDebugUnitTest --tests "*FinancialPulseTest" assembleDebug --no-daemon
       - name: Boot emulator
         run: |
           set -euo pipefail
@@ -49,6 +49,8 @@ jobs:
           adb shell settings put global animator_duration_scale 1
       - name: Verify financial pulse screen and capture three themes
         run: python3 -u .github/qa/financial_pulse.py
+      - name: Full regression suite after screenshot capture
+        run: gradle testDebugUnitTest --no-daemon
       - name: Capture diagnostics
         if: always()
         run: |
