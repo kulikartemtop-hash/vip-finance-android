@@ -33,7 +33,16 @@ def top():
 def drag(src,dest):
     x,y=center(src); x2,y2=center(dest)
     print("DRAG",src.get("text"),(x,y),"TO",dest.get("text"),(x2,y2),flush=True)
-    adb("shell","input","draganddrop",x,y,x2,y2,900,timeout=12)
+    # Android's built-in draganddrop command sleeps exactly the platform
+    # threshold, which can race Compose's long-press timer. Inject an
+    # actual DOWN followed by a human-like 900ms hold, moves and UP.
+    steps=12
+    commands=[f"input motionevent DOWN {x} {y}","sleep 0.9"]
+    for i in range(1,steps+1):
+        cx=round(x+(x2-x)*i/steps); cy=round(y+(y2-y)*i/steps)
+        commands.extend([f"input motionevent MOVE {cx} {cy}","sleep 0.05"])
+    commands.append(f"input motionevent UP {x2} {y2}")
+    adb("shell","; ".join(commands),timeout=30)
     time.sleep(.9)
 
 def hold_and_reorder():
