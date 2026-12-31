@@ -996,7 +996,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
                                 "Аналитика" -> Analytics(tx, currency, auto, rates)
                                 "Итоги месяца" -> MonthlyReportScreen(tx, accounts, currency, auto, rates, envelopeConfig.wantsCategories, hideBalances)
-                                "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
+                                "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, subscriptions, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
                                 "Конвертер" -> Converter(currency, rates, loading, rateTime)
                                 "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }
                                 "Цели" -> Goals(goals, currency, auto, rates, roundUpStep, roundUpGoalId, { st, gId -> roundUpStep = st; roundUpGoalId = gId; s.saveRoundUpStep(st); s.saveRoundUpGoalId(gId) }, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
