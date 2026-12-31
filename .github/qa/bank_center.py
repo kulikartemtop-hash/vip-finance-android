@@ -160,7 +160,8 @@ def choose(title,key):
     seek("Добавить операцию?")
     snap("bank_modal_"+key)
     click("Проверить позже")
-    seek("Последняя проверка")
+    # Return to the same scroll position: the pending card is still present.
+    seek("Ожидают подтверждения")
     scroll_center("История проверок")
     snap("bank_history_"+key)
     scroll_center("История решений")

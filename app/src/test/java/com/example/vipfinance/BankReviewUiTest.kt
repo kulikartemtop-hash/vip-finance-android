@@ -44,7 +44,7 @@ class BankReviewUiTest {
             }
         }
         compose.onNodeWithText("Добавить операцию?").assertIsDisplayed()
-        compose.onNodeWithText("VTB-4582").assertIsDisplayed()
+        compose.onNodeWithText("VTB-4582").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertEquals(0,records); assertEquals(0,adjustments) }
         compose.onNodeWithText("Добавить",substring=false).assertIsEnabled().performClick()
         compose.onNodeWithText("Сверить баланс?").assertIsDisplayed()
@@ -65,8 +65,8 @@ class BankReviewUiTest {
         compose.onNodeWithText("Выберите счёт или карту").assertExists()
         compose.onNodeWithText("Добавить",substring=false).assertIsNotEnabled()
         compose.runOnIdle{assertFalse(recorded)}
-        compose.onNodeWithText("Выберите счёт или карту").performClick()
-        compose.onNodeWithText("VTB-4582",substring=false).performClick()
+        compose.onNodeWithText("Выберите счёт или карту").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("VTB-4582",substring=false).performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Добавить",substring=false).assertIsEnabled().performClick()
         compose.runOnIdle{assertTrue(recorded)}
     }
