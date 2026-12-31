@@ -32,7 +32,11 @@ def gestures():
     obs=" | ".join(values(ns))
     assert "Есть связанные" in obs and "Изменить" in obs and "Удалить" in obs,obs
     remove=seek("Удалить")
-    assert remove.get("enabled")=="false",remove.attrib
+    tap(remove)
+    seek("Управление счётом")
+    _,nodes=dump()
+    assert not match(nodes,"Удалить «QACard»?"),values(nodes)
+    a,s=prefs(); assert len(a)==2 and len(s)==2,(a,s)
     click("Закрыть",bottom=True)
     top();seek("ОБЩИЙ БАЛАНС")
     return "Short touch selects/deselects; two-second actual hold opens management without selection; linked account delete blocked"
