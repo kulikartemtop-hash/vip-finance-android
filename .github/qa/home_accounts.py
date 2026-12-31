@@ -8,7 +8,21 @@ def top():
 
 def account_card(name):
     # Card accessible semantic name, not the identically named hero text.
-    return visible("Счёт "+name)
+    label="Счёт "+name
+    for _ in range(15):
+        _,nodes=dump()
+        found=[n for n in match(nodes,label) if n.get("content-desc")==label]
+        if found:
+            n=found[0]; b=bounds(n)
+            print("ACCOUNT_CARD",label,b,flush=True)
+            if 350<center(n)[1]<1450 and b[3]-b[1]>200:
+                return n
+            if center(n)[1]<350: adb("shell","input","swipe",540,700,540,1050,350)
+            else: adb("shell","input","swipe",540,1550,540,980,450)
+        else:
+            adb("shell","input","swipe",540,1550,540,980,450)
+        time.sleep(.6)
+    raise RuntimeError(f"Full unobstructed {label} unavailable: {values(nodes)}")
 
 def hold(name):
     x,y=center(account_card(name))
