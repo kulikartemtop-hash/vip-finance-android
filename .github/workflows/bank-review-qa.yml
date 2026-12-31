@@ -9,6 +9,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -22,10 +26,10 @@ jobs:
         run: |
           set -e
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-${{ matrix.api }};google_apis;x86_64"
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
-          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-${{ matrix.api }};google_apis;x86_64"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
@@ -77,7 +81,7 @@ jobs:
           adb shell settings put global animator_duration_scale 1
       - name: Test fresh install, upgrade, SMS and actual pushes
         env:
-          QA_MODE: push_only
+          QA_MODE: ${{ matrix.api == 35 && 'privacy' || 'push_only' }}
           PREVIOUS_DEBUG_APK: ${{ runner.temp }}/previous-qa.apk
           CURRENT_DEBUG_APK: ${{ runner.temp }}/current-qa.apk
           BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
@@ -94,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bank-review-evidence
+          name: bank-review-evidence-api-${{ matrix.api }}
           path: |
             qa-results/
             app/build/test-results/testDebugUnitTest/

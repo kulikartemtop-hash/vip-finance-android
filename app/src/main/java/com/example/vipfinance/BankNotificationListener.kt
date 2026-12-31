@@ -36,7 +36,8 @@ class BankNotificationListener : NotificationListenerService() {
         if (BuildConfig.DEBUG && sbn.packageName == "ru.vtb24.mobilebanking.android") {
             val titleMatches = title == "Synthetic alert"
             val bodyMatches = body == "Purchase card 4582 250 RUB at Market. Balance 700 RUB"
-            android.util.Log.i("BankQaTrace", "fixture read titleMatches=$titleMatches bodyMatches=$bodyMatches bodyLength=${body.length} parsed=${parsed != null} recent=${sbn.postTime >= System.currentTimeMillis() - 72 * BANK_HOUR}")
+            val redacted = body == "Sensitive notification content hidden"
+            android.util.Log.i("BankQaTrace", "fixture read titleMatches=$titleMatches bodyMatches=$bodyMatches redacted=$redacted bodyLength=${body.length} parsed=${parsed != null} recent=${sbn.postTime >= System.currentTimeMillis() - 72 * BANK_HOUR}")
         }
         return parsed
     }

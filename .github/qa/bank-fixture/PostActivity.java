@@ -17,6 +17,7 @@ public class PostActivity extends Activity {
         String body;
         if ("otp".equals(item)) { id = 2; body = "Код 1234. Покупка 900 ₽. Никому не сообщайте"; }
         else if ("manual".equals(item)) { id = 3; body = "Purchase card 4582 75 RUB at MarketTwo"; }
+        else if ("normal".equals(item)) { id = 5; body = "Покупка 250 ₽. Остаток 700 ₽."; }
         else if ("unknown".equals(item)) { id = 4; body = "Purchase card 9999 20 RUB at Unknown"; }
         else { id = 1; body = "Purchase card 4582 250 RUB at Market. Balance 700 RUB"; }
         nm.notify(id, new Notification.Builder(this, "qa").setSmallIcon(android.R.drawable.ic_dialog_info)

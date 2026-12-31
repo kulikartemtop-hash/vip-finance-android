@@ -102,7 +102,7 @@ def enable_sms():
     click("Оставить как есть")
     assert_amount("sms_confirmed",1400)
     return "Actual emulator historical SMS discovered after opt-in; exact bank/card match, no automatic debit, balance comparison"
-def post(scenario):
+def post(scenario, expect_bank=None):
     # Use the actual exported launcher, not the non-exported MainActivity.
     # Leave VIP Finance in background while the independent bank fixture posts.
     adb("shell","input","keyevent","KEYCODE_HOME")
@@ -114,10 +114,10 @@ def post(scenario):
     print("SYNTHETIC_PUSH_SYSTEM_RECORDS "+repr([line.strip() for line in notification_dump.splitlines() if ("ru.vtb24.mobilebanking.android" in line or "BankNotificationListener" in line)][:40]),flush=True)
     print("SYNTHETIC_ALERT_QUEUE "+adb("shell","run-as",PKG,"cat","no_backup/bank-review-v1.json",check=False),flush=True)
     try:
-        start(expect_bank=scenario in ("purchase","unknown"))
+        start(expect_bank=(scenario in ("purchase","unknown","normal")) if expect_bank is None else expect_bank)
     finally:
         print("SYNTHETIC_LISTENER_TRACE "+adb("logcat","-d","-s","BankQaTrace:I","*:S",check=False),flush=True)
-def push():
+def grant_push_access():
     adb("install","-g",FIXTURE,timeout=90)
     # Grant on the isolated emulator through the actual Android settings screen
     # rather than assuming a silent shell command successfully changed access.
@@ -148,6 +148,9 @@ def push():
     print("SYNTHETIC_LISTENER_STATE "+repr([line.strip() for line in state.splitlines() if "BankNotificationListener" in line][:40]),flush=True)
     assert PKG in listeners or any(PKG in line and "BankNotificationListener" in line for line in state.splitlines()), "Notification access not granted in Android settings"
     start()
+
+def push():
+    grant_push_access()
     post("purchase")
     seek("Добавить операцию?")
     seek("VTB-4582")
@@ -188,9 +191,36 @@ def seed_push_only():
     assert_amount("push_only_seed",1400)
     return "Fresh candidate seeded through UI, same balances as after verified historical SMS scenario"
 
-PUSH_ONLY = os.environ.get("QA_MODE")=="push_only"
+def privacy_push():
+    grant_push_access()
+    post("purchase",expect_bank=False)
+    trace=adb("logcat","-d","-s","BankQaTrace:I","*:S")
+    assert "redacted=true" in trace, "Expected Android protected-content placeholder was not observed"
+    assert_amount("redacted_push_unchanged",1400)
+    post("normal")
+    seek("250,00")
+    click("Выберите счёт или карту")
+    click("VTB-4582")
+    click("Добавить")
+    seek("Сверить баланс?")
+    click("Выберите счёт или карту")
+    click("VTB-4582")
+    seek("750,00")
+    seek("700,00")
+    click("Скорректировать")
+    assert_amount("android15_ordinary_push_balance",1100)
+    restart()
+    assert_amount("android15_no_duplicate",1100)
+    post("otp",expect_bank=False)
+    assert_amount("android15_otp_ignored",1100)
+    return "Android 15 hid sensitive content, ordinary non-card push required explicit account and balance confirmation, OTP ignored"
+
+MODE = os.environ.get("QA_MODE","full")
 try:
-    if PUSH_ONLY:
+    if MODE=="privacy":
+        if test("seed_push_only",seed_push_only):
+            test("android15_privacy_and_ordinary_push",privacy_push)
+    elif MODE=="push_only":
         if test("seed_push_only",seed_push_only) and test("actual_push_balance_and_dedup",push):
             test("otp_unknown_card_dismiss",other)
     elif test("fresh_install",fresh) and test("upgrade_preserves_data",upgrade):
@@ -199,4 +229,4 @@ try:
 finally:
     (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
     print("FINAL_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
-    if len(RESULTS)!=(3 if PUSH_ONLY else 5) or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)
+    if len(RESULTS)!={"privacy":2,"push_only":3,"full":5}[MODE] or any(r["status"]!="PASS" for r in RESULTS): raise SystemExit(1)
