@@ -61,13 +61,13 @@ def report_screen():
     seek("ИТОГИ МЕСЯЦА")
     time.sleep(1)
 
-def frame(label, screenshot=None):
+def frame(label, screenshot=None, max_y=1250):
     for _ in range(18):
         _,ns=dump()
         n=match(ns,label)
         if n:
             y=center(n[0])[1]
-            if 245<y<1250:
+            if 245<y<max_y:
                 time.sleep(.7)
                 return snap(screenshot) if screenshot else ns
             if y<=245:
@@ -108,8 +108,9 @@ def details():
     frame("операций 1")
     snap("monthly_category_selected")
     frame("Где можно сэкономить")
-    frame("Резерв в категории")
-    frame("≈ ₽800,00","monthly_tips")
+    frame("Резерв в категории",max_y=1670)
+    ns=frame("≈ ₽800,00","monthly_tips",max_y=1670)
+    assert "Резерв в категории" in " | ".join(values(ns)) and "≈ ₽800,00" in " | ".join(values(ns)),values(ns)
     return "Comparison, week interaction, category selection and 10% optional savings scenario verified"
 
 def month_navigation_privacy():
