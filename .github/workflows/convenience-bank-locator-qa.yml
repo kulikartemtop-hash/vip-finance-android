@@ -2,6 +2,7 @@ name: VIP Finance convenience bank locator QA
 on:
   push:
     branches: [feature/convenience-qa-bank]
+    paths: ['.github/qa/bank_center.py']
 permissions:
   contents: read
   actions: read

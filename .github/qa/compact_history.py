@@ -22,9 +22,39 @@ def seed_history():
     reopen_home()
     assert_amount("history_seed_balance",9600)
 
+def navigate_dock(label, destination):
+    # Use the actual clickable tab in the floating dock, not a nested text
+    # or icon node's bounds. A busy Compose transition can consume a touch;
+    # after each real tap wait for the real destination, never assume success.
+    for attempt in range(4):
+        _,ns=dump()
+        if match(ns,destination):
+            return
+        height=max(bounds(node)[3] for node in ns)
+        candidates=[]
+        for node in ns:
+            x,y=center(node)
+            if y<height/2 or node.get("clickable")!="true" or node.get("enabled")=="false":
+                continue
+            tags={v for item in node.iter("node") for v in (item.get("text"),item.get("content-desc")) if v}
+            if label in tags and not ({"Главная","Операции","Бюджеты","Меню"}- {label}) & tags:
+                candidates.append(node)
+        assert candidates, f"Clickable dock tab {label} unavailable: {values(ns)}"
+        target=max(candidates,key=lambda node:(bounds(node)[2]-bounds(node)[0])*(bounds(node)[3]-bounds(node)[1]))
+        print(f"DOCK TAP {label} attempt {attempt+1} bounds={bounds(target)}",flush=True)
+        tap(target)
+        for _ in range(3):
+            _,ns=dump()
+            if match(ns,destination):
+                return
+            time.sleep(.8)
+    raise AssertionError(f"Dock did not navigate to {destination}: {values(ns)}")
+
+def home():
+    navigate_dock("Главная","ОБЩИЙ БАЛАНС")
+
 def open_history():
-    click("Операции",bottom=True)
-    seek("ИСТОРИЯ ДВИЖЕНИЯ")
+    navigate_dock("Операции","ИСТОРИЯ ДВИЖЕНИЯ")
     seek("Обычный")
 
 def row_count(ns):
