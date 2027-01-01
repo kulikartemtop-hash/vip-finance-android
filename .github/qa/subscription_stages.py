@@ -29,11 +29,11 @@ def seed():
     assert_amount("before_subscription_forecast",1000)
     return "Stored legacy subscription loaded; synthetic capital 1000"
 
-def visible(label, max_y=1750):
+def visible(label):
     for _ in range(15):
         _,ns=dump()
         found=match(ns,label)
-        if found and 250<center(found[0])[1]<max_y:return found[0]
+        if found and 250<center(found[0])[1]<1750:return found[0]
         if found and center(found[0])[1]<=250: adb("shell","input","swipe",540,800,540,1200,400)
         else: adb("shell","input","swipe",540,1420,540,1050,400)
         time.sleep(.4)

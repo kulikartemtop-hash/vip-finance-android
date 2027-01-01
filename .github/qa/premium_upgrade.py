@@ -6,6 +6,9 @@ def signed_upgrade():
     os.environ["VIP_PACED_INPUT"] = "1"
     adb("install","-g",os.environ["PREVIOUS_APK"],timeout=120)
     start()
+    # Wait out the first configuration change of the emulator before tapping the old APK.
+    time.sleep(8)
+    seek("ОБЩИЙ БАЛАНС")
     assert "versionName=18.0.0" in adb("shell","dumpsys","package",PKG)
     new_account("QA-Upgrade",1000)
     # Both entries deliberately share a past calendar date, so a New Year
