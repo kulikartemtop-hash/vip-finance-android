@@ -826,14 +826,16 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         }
                         val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
                         val missingRates = usedCurrencies.filter { it != currency && it !in rates }
-                        if (auto && missingRates.isNotEmpty()) {
+                        // Chart totals and their operation selections already exclude unavailable currency conversions.
+                        val strictChartPage = page == "Аналитика" || page == "Итоги месяца" || (page == "Операции" && operationDrilldown != null)
+                        if (!strictChartPage && auto && missingRates.isNotEmpty()) {
                             Text(
                                 "Нет актуального курса для ${missingRates.joinToString()}; суммы показаны без пересчёта.",
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall
                             )
-                        } else if (!auto && usedCurrencies.size > 1) {
+                        } else if (!strictChartPage && !auto && usedCurrencies.size > 1) {
                             Text(
                                 "Автоконвертация выключена: итоги объединяют разные валюты.",
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1079,7 +1081,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 Box(modifier = Modifier.align(Alignment.BottomCenter)) {
                     FloatingVipDock(
                         currentPage = page,
-                        onSelectTab = { page = it },
+                        onSelectTab = { if (it == "Операции" && operationDrilldown != null) clearChartOperations(false); page = it },
                         onAddClick = { quickSheetOpen = true }
                     )
                 }

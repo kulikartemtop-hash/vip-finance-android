@@ -50,12 +50,37 @@ def safe_tap(label):
     print(f"CHART TAP {label} {bounds(n)}",flush=True)
     tap(n)
 
+def chart_top(marker):
+    # Source chart scroll is intentionally preserved when returning from operations.
+    # Scroll to the top only when the following test needs period controls.
+    for _ in range(18):
+        _,ns=dump()
+        if match(ns,marker): return
+        adb("shell","input","swipe",540,700,540,1500,350)
+        time.sleep(.4)
+    raise AssertionError(f"Chart header {marker} not found: {values(ns)}")
+
+def active_ops_tab():
+    _,ns=dump()
+    height=max(bounds(node)[3] for node in ns)
+    tabs=[node for node in ns if node.get("clickable")=="true" and center(node)[1]>height/2 and
+          any("Операции"==v for item in node.iter("node") for v in (item.get("text"),item.get("content-desc"))) and
+          not any(v in {"Главная","Бюджеты","Меню"} for item in node.iter("node") for v in (item.get("text"),item.get("content-desc")))]
+    assert tabs,"Operations dock tab not found"
+    target=max(tabs,key=lambda node:(bounds(node)[2]-bounds(node)[0])*(bounds(node)[3]-bounds(node)[1]))
+    for _ in range(3):
+        tap(target)
+        time.sleep(1)
+        _,ns=dump()
+        if not match(ns,"ИЗ ГРАФИКА") and match(ns,"14 записей"): return
+    raise AssertionError("Tapping active Operations tab did not clear selection: "+str(values(ns)))
+
 def go_home(): navigate_dock("Главная","ОБЩИЙ БАЛАНС")
 def open_ops(): navigate_dock("Операции","ИСТОРИЯ ДВИЖЕНИЯ")
 def open_page(label,marker):
     navigate_dock("Меню","Все инструменты управления капиталом")
     safe_tap(label)
-    seek(marker)
+    chart_top(marker)
 def open_analytics(): open_page("Аналитика","ПЕРИОД АНАЛИЗА")
 def open_monthly(): open_page("Итоги месяца","ИТОГИ МЕСЯЦА")
 def assert_selection(name,count,amount,titles,forbidden):
@@ -80,7 +105,8 @@ def tail_selection():
     safe_tap("Операции категории")
     assert_selection("drill_tail_gold",2,50,TAIL,FORBIDDEN)
     click("Назад к графику")
-    seek("ПЕРИОД АНАЛИЗА")
+    seek("ПРОЧЕЕ (2)")
+    seek("Операции категории")
     safe_tap("Категория диаграммы: Прочее")
     safe_tap("Операции категории")
     assert_selection("drill_literal_other",1,900,["QALiteralOther"],["QATail1","QATail2","QAMonthOther","QAHidden","QAFuture","QATransfer","QAUnknownFX","QAOld"])
@@ -97,13 +123,13 @@ def days_and_month():
     safe_tap("Операции графика: Доходы")
     assert_selection("drill_day_income",1,10000,["QAIncome"],FORBIDDEN+TAIL)
     click("Назад к графику")
-    seek("ПЕРИОД АНАЛИЗА")
+    seek("Операции графика: Все")
     go_home();open_monthly()
     safe_tap("Неделя графика: "+WEEK_LABEL)
     safe_tap("Операции графика: Доходы")
     assert_selection("drill_month_week_income",1,10000,["QAIncome"],FORBIDDEN+TAIL)
-    click("Назад к графику")
-    seek("ИТОГИ МЕСЯЦА")
+    adb("shell","input","keyevent","4")
+    seek("Операции графика: Все")
     safe_tap("Категория месяца: Другие категории (2)")
     safe_tap("Операции категории")
     assert_selection("drill_month_tail",2,50,TAIL,FORBIDDEN)
@@ -121,7 +147,7 @@ def themes_and_privacy():
         safe_tap("Категория диаграммы: Прочее (2)")
         safe_tap("Операции категории")
         assert_selection("drill_tail_"+key,2,50,TAIL,FORBIDDEN)
-        click("Очистить выборку")
+        active_ops_tab()
     go_home()
     # Home chart opens the same factual month operations, excluding hidden, future, transfer and unavailable currency.
     safe_tap("Операции месяца")
@@ -134,7 +160,7 @@ def themes_and_privacy():
     click("Скрыть баланс")
     ns=snap("drill_private_analytics")
     assert match(ns,"Суммы скрыты") and not match(ns,"PDF / Wrapped") and not match(ns,"Категория диаграммы: Прочее"),values(ns)
-    click("Скрыть баланс");seek("ПЕРИОД АНАЛИЗА")
+    click("Скрыть баланс");chart_top("ПЕРИОД АНАЛИЗА")
     go_home();assert_amount("drill_final_balance",20000)
     return "All three themes, Home month flow, privacy hides charts/export, ledger unchanged"
 
