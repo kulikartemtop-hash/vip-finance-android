@@ -39,12 +39,48 @@ def visible(label):
         time.sleep(.4)
     raise AssertionError(f"Unobstructed {label} unavailable: {values(ns)}")
 
+def subscription_event_above_dock(title, secondary, amount):
+    """Require each actual field of the same event row fully above floating navigation."""
+    # The title can be exposed while its lower subtitle and debit are clipped.
+    # Keep the original visible() helper intact for unrelated suites.
+    for _ in range(12):
+        _,nodes=dump()
+        screen_height=max(bounds(n)[3] for n in nodes)
+        dock=[]
+        for n in nodes:
+            if bounds(n)[1] < screen_height/2:
+                continue
+            labels={item.get("text") for item in n.iter("node")}
+            if {"Главная","Меню"} <= labels:
+                dock.append(bounds(n)[1])
+        assert dock,"Bottom navigation is missing"
+        title_nodes=[n for n in match(nodes,title) if title in (n.get("text"),n.get("content-desc"))]
+        if title_nodes:
+            anchor=title_nodes[0]
+            y=center(anchor)[1]
+            # The subtitle and debit must be rendered in this very row, not
+            # another amount elsewhere on the screen.
+            secondary_nodes=[n for n in match(nodes,secondary) if abs(center(n)[1]-y)<170]
+            amount_nodes=[n for n in match(nodes,amount) if abs(center(n)[1]-y)<170]
+            row=[anchor]+secondary_nodes[:1]+amount_nodes[:1]
+            if len(row)==3 and all(bounds(n)[1]>250 and bounds(n)[3]<min(dock)-4 for n in row):
+                return row
+            if bounds(anchor)[1]<=250:
+                adb("shell","input","swipe",540,800,540,1100,420)
+            else:
+                adb("shell","input","swipe",540,1420,540,1140,420)
+        else:
+            adb("shell","input","swipe",540,1420,540,1140,420)
+        time.sleep(.5)
+    raise AssertionError(f"Subscription row not fully above dock ({title}, {secondary}, {amount}): {values(nodes)}")
+
 def calendar_forecast():
     click_menu_tile("Календарь")
     seek("Месяц")
     click("Следующий")
     click("5")
     visible("QAPlus")
+    subscription_event_above_dock("QAPlus","Подписка • запланировано","−"+cash_text(125))
     ns=snap("calendar_subscription_date")
     obs=" | ".join(values(ns))
     assert "QAPlus" in obs and "125,00" in obs and "Подписка • запланировано" in obs,obs
@@ -56,9 +92,10 @@ def calendar_forecast():
     obs=" | ".join(values(ns))
     assert "875,00" in obs and "1 000,00" in obs,obs
     visible("QAPlus")
+    due=((datetime.now().replace(day=28)+timedelta(days=4)).replace(day=5)).strftime("%d.%m.%Y")
+    subscription_event_above_dock("QAPlus",due,"−"+cash_text(125))
     ns=snap("forecast_subscription_due")
     obs=" | ".join(values(ns))
-    due=((datetime.now().replace(day=28)+timedelta(days=4)).replace(day=5)).strftime("%d.%m.%Y")
     assert due in obs and "125,00" in obs and "QAPaused" not in obs,obs
     home();assert_amount("after_subscription_forecast",1000)
     return "Exact dated subscription appears in day and forecast; paused excluded; future balance 875; actual balance unchanged"
