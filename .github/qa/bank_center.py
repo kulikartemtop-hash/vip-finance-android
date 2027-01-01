@@ -3,13 +3,28 @@ from financial_pulse import select_theme
 from datetime import datetime
 
 def scroll_center(label):
-    for _ in range(14):
+    # A scrolling card can appear in the accessibility tree even behind the
+    # floating navigation dock. Require the complete target to be above the
+    # measured dock before taking screenshots or tapping real controls.
+    for _ in range(16):
         _,ns=dump()
-        n=match(ns,label)
-        if n: return n[0]
-        adb('shell','input','swipe',540,1470,540,1090,450)
-        time.sleep(.4)
-    raise AssertionError(f'Center label {label} not found: {values(ns)}')
+        screen_height=max(bounds(n)[3] for n in ns)
+        dock=[]
+        for node in ns:
+            if bounds(node)[1]<screen_height/2: continue
+            labels={item.get("text") for item in node.iter("node")}
+            if {"Главная","Меню"} <= labels: dock.append(bounds(node)[1])
+        assert dock, "Bottom navigation is missing"
+        options=match(ns,label)
+        if options and bounds(options[0])[1]>250 and bounds(options[0])[3]<min(dock)-8:
+            print(f"VISIBLE {label} bounds={bounds(options[0])}, dock_top={min(dock)}",flush=True)
+            return options[0]
+        if options and bounds(options[0])[1]<=250:
+            adb("shell","input","swipe",540,800,540,1160,420)
+        else:
+            adb("shell","input","swipe",540,1420,540,1050,420)
+        time.sleep(.5)
+    raise AssertionError(f'Center label {label} not fully visible above dock: {values(ns)}')
 
 APK = "app/build/outputs/apk/debug/app-debug.apk"
 FIXTURE = os.environ.get("BANK_FIXTURE_APK")
@@ -156,12 +171,12 @@ def choose(title,key):
     center_screen()
     seek("Последняя проверка")
     snap("bank_center_"+key)
-    click("К подтверждениям",scroll=True)
+    tap(scroll_center("К подтверждениям"))
     seek("Добавить операцию?")
     snap("bank_modal_"+key)
     click("Проверить позже")
     # Return to the same scroll position: the pending card is still present.
-    seek("Ожидают подтверждения")
+    scroll_center("Ожидают подтверждения")
     scroll_center("История проверок")
     snap("bank_history_"+key)
     scroll_center("История решений")
