@@ -156,7 +156,13 @@ internal fun Home(
     val orderedBlocks = remember(homeBlocks) { homeDisplayBlocks(homeBlocks) }
     val heroVisible = "hero" in orderedBlocks
 
+    // Retain list position and selected-account state while rebuilding one masked subtree.
+    // Avoid incremental child removal in the real-device Compose gap-buffer recomposer.
+    val homeListState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        key(hideBalances) {
     LazyColumn(
+        state = homeListState,
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 128.dp)
     ) {
@@ -470,6 +476,8 @@ internal fun Home(
 
                 "voice" -> item(key = "blk_voice") { VoiceInputCard(accounts, categories, onVoiceTransaction) }
             }
+        }
+    }
         }
     }
 

@@ -1,6 +1,7 @@
 """Actual Android budget-status threshold checks with disposable synthetic data only."""
 from financial_pulse import *
 from premium_dialogs import reopen_home
+from home_accounts import account_card,top
 import struct
 from datetime import datetime
 
@@ -203,9 +204,13 @@ def privacy_invalid():
     bar=frame_card("QANormal","Прогресс бюджета: 74,9%, В норме","В норме","74,9%",cash_text(749),cash_text(251))
     bar_color(bar,COLORS["dark"]["NORMAL"])
     click("Скрыть баланс")
+    _,kept=dump()
+    assert exact_nodes(kept,"QANormal"),("Budget scroll position lost",values(kept))
     bar=frame_card("QANormal","Прогресс бюджета скрыт","Прогресс скрыт","••••••")
     bar_color(bar,(0x1c,0x1b,0x27))
     click("Скрыть баланс")
+    _,kept=dump()
+    assert exact_nodes(kept,"QANormal"),("Budget scroll position lost",values(kept))
     bar=frame_card("QANormal","Прогресс бюджета: 74,9%, В норме","В норме","74,9%",cash_text(749),cash_text(251))
     bar_color(bar,COLORS["dark"]["NORMAL"])
     home();assert_amount("budget_privacy_restored",10000)
@@ -213,6 +218,19 @@ def privacy_invalid():
 
 def home_pulse():
     fixture()
+    # Privacy must preserve the selected account and visible viewport, not reset Home.
+    tap(account_card("QACard")); top()
+    ns=snap("home_budget_selected_before")
+    assert not match(ns,"ОБЩИЙ БАЛАНС") and match(ns,"QACard"),values(ns)
+    click("Скрыть баланс")
+    ns=snap("home_budget_selected_private")
+    obs=visible_text(ns)
+    assert "ОБЩИЙ БАЛАНС" not in obs and "QACard" in obs and "₽10 000,00" not in obs and "••••••" in obs,obs
+    click("Скрыть баланс")
+    ns=snap("home_budget_selected_restored")
+    obs=visible_text(ns)
+    assert "ОБЩИЙ БАЛАНС" not in obs and "QACard" in obs and "₽10 000,00" in obs,obs
+    tap(account_card("QACard")); top();seek("ОБЩИЙ БАЛАНС")
     for name,_,amt,percent,status,level in CASES[:3]:
         bar=frame_card(name,"Прогресс бюджета: "+percent+", "+status,status,percent,
                        "Потрачено "+cash_text(amt),"Остаток "+cash_text(1000-amt),home_card=True)
@@ -225,6 +243,8 @@ def home_pulse():
     assert "Лимит превышен" in obs and "QAExceeded · использовано 125%" in obs,obs
     snap("budget_pulse_exceeded")
     click("Скрыть баланс")
+    _,kept=dump()
+    assert match(kept,"ФИНАНСОВЫЙ ПУЛЬС"),("Pulse scroll position lost",values(kept))
     ns=find_label_frame("Сведения скрыты")
     obs=visible_text(ns)
     assert "125%" not in obs and "QAExceeded" not in obs,obs

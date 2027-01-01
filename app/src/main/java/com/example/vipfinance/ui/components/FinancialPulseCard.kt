@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -218,10 +219,14 @@ private fun PulseMetric(label: String, value: String, text: Color, muted: Color,
 @Composable
 private fun PulseValue(value: String, color: Color, large: Boolean, hidden: Boolean) {
     val style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium
-    // Hiding balances must remove previous amounts immediately rather than fade them out.
-    if (hidden) Text(value, color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold, style = style)
-    else AnimatedContent(targetState = value, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(190)) }, label = "pulseMoney") { amount ->
-        Text(amount, color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
-            style = style, maxLines = 2, overflow = TextOverflow.Clip)
+    // Animate only the new visible string's opacity, never retain an old amount in
+    // AnimatedContent when privacy changes. The Text layout node remains stable.
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(value, hidden) {
+        reveal.snapTo(if (hidden) 1f else .78f)
+        if (!hidden) reveal.animateTo(1f, tween(240))
     }
+    Text(value, modifier = Modifier.graphicsLayer { alpha = if (hidden) 1f else reveal.value },
+        color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        style = style, maxLines = 2, overflow = TextOverflow.Clip)
 }

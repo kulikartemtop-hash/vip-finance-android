@@ -3,6 +3,7 @@ package com.example.vipfinance.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -168,7 +169,11 @@ internal fun Budgets(
     }
     var aiCollapsed by remember { mutableStateOf(false) }
 
+    val budgetListState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        key(hideBalances) {
     LazyColumn(
+        state = budgetListState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 104.dp)
@@ -282,6 +287,8 @@ internal fun Budgets(
         }
         item {
             BudgetAiCard(budgets, transactions, c, auto, rates, edit, aiCollapsed, hideBalances) { aiCollapsed = !aiCollapsed }
+        }
+    }
         }
     }
 }
