@@ -1,5 +1,6 @@
 """Exercise the actual Sankey diagram on a disposable Android emulator."""
 from financial_pulse import *
+from compact_history import navigate_dock
 from datetime import datetime
 
 def install_fixture():
@@ -36,7 +37,8 @@ def install_fixture():
         if match(ns,"Позже"): click("Позже");continue
         if match(ns,"ОБЩИЙ БАЛАНС"):break
     seek("ОБЩИЙ БАЛАНС")
-    click_menu_tile("Аналитика")
+    navigate_dock("Меню","Настроить меню")
+    tap(find_visible("Аналитика",True))
     seek("ПЕРИОД АНАЛИЗА")
     click("7 дней")
     return "Recorded synthetic facts, a hidden account, a transfer and future income seeded"
@@ -104,8 +106,36 @@ def privacy():
     find_visible("Диаграмма Sankey: денежные потоки, выберите также поток в легенде",True)
     return "Privacy removes the chart and category details, restores after toggle"
 
+def integrated_navigation():
+    def open_products():
+        # Return from prior graph at any scroll position; the exact Directions label
+        # scopes the selection to the Sankey, not another Products chart.
+        find_visible("Направления",True)
+        tap(find_visible("Продукты",True))
+        find_visible("Выбрано: Продукты",True)
+        tap(find_visible("Открыть операции",True))
+        find_visible("ИЗ ГРАФИКА",True)
+        find_visible("Sankey • Расходы: Продукты",True)
+        find_visible("2 записей")
+        find_visible("Shop1",True)
+        find_visible("Shop2",True)
+        nodes=snap("sankey_integrated_drilldown")
+        vals=" | ".join(values(nodes))
+        assert not any(name in vals for name in ("Rent","Bus","Hidden","Future","Transfer")),vals
+    open_products()
+    tap(find_visible("Назад к графику",True))
+    find_visible("Денежные потоки",True)
+    open_products()
+    tap(find_visible("Очистить выборку",True))
+    find_visible("ИСТОРИЯ ДВИЖЕНИЯ",True)
+    assert not match(dump()[1],"ИЗ ГРАФИКА"), values(dump()[1])
+    return "Real Sankey drilldown opens exactly Shop1 & Shop2, back to chart and clear work"
+
 if __name__=="__main__":
     if test("fixture",install_fixture):
         test("finishes_and_real_flow_selection",themes)
         test("privacy",privacy)
-    if len(RESULTS)!=3 or any(x["status"]!="PASS" for x in RESULTS):raise SystemExit(1)
+        if os.environ.get("VIP_INTEGRATED_ANALYTICS") == "1":
+            test("integrated_sankey_drilldown", integrated_navigation)
+    expected=4 if os.environ.get("VIP_INTEGRATED_ANALYTICS") == "1" else 3
+    if len(RESULTS)!=expected or any(x["status"]!="PASS" for x in RESULTS):raise SystemExit(1)
