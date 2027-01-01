@@ -68,9 +68,48 @@ def safe(n,ns):
     b=bounds(n)
     return b[1]>220 and b[3]<dock_top(ns)-5 and b[3]>b[1]
 
-def scroll(direction):
-    adb("shell","input","swipe",540,1430 if direction>0 else 700,540,1100 if direction>0 else 1030,420)
-    time.sleep(.45)
+def scroll(direction,margin=False):
+    if not margin:
+        adb("shell","input","swipe",540,1430 if direction>0 else 700,540,1100 if direction>0 else 1030,420)
+        time.sleep(.45)
+        return True
+    # Home has a horizontally interactive wallet and graphs. A central
+    # swipe can be consumed by those children. Use the actual vertical
+    # LazyColumn's padded edge, outside the chart/canvas, and verify movement.
+    _,before=dump()
+    columns=[n for n in before if n.get("scrollable")=="true" and
+             bounds(n)[3]-bounds(n)[1] > .8*(bounds(n)[2]-bounds(n)[0]) and
+             bounds(n)[2]>bounds(n)[0]]
+    assert columns,("Home vertical scroll container missing",values(before))
+    node=max(columns,key=lambda n:(bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1]))
+    x0,y0,x1,y1=bounds(node)
+    limit=min(y1,dock_top(before))
+    inset=min(26,max(12,(x1-x0)//40))
+    ylow=int(y0+.38*(limit-y0))
+    yhigh=int(y0+.68*(limit-y0))
+    def signature(nodes):
+        return sorted(((n.get("text") or n.get("content-desc"),tuple(bounds(n))) for n in nodes
+            if (n.get("text") or n.get("content-desc")) and
+            y0<bounds(n)[1] and bounds(n)[3]<limit and bounds(n)[2]>x0 and bounds(n)[0]<x1))
+    original=signature(before)
+    for x in (x1-inset,x0+inset):
+        adb("shell","input","swipe",x,yhigh if direction>0 else ylow,x,ylow if direction>0 else yhigh,480)
+        time.sleep(.55)
+        _,after=dump()
+        moved=signature(after)!=original
+        print("HOME_SCROLL",direction,"x",x,"viewport_moved",moved,flush=True)
+        if moved:return True
+    # At the actual end/start the view does not move; allow caller to reverse.
+    return False
+
+def home_top_margin():
+    for _ in range(18):
+        _,ns=dump()
+        heading=exact_nodes(ns,"ОБЩИЙ БАЛАНС")
+        if heading and safe(heading[0],ns):return
+        if not scroll(-1,margin=True):break
+    _,ns=dump()
+    assert any(safe(n,ns) for n in exact_nodes(ns,"ОБЩИЙ БАЛАНС")),("Could not return to Home total via list edge",values(ns))
 
 def frame_card(name, desc, status, percent=None, spent=None, remaining=None, home_card=False):
     """Locate title, badge, accessibility progress and amounts in the same fully visible card."""
@@ -96,12 +135,10 @@ def frame_card(name, desc, status, percent=None, spent=None, remaining=None, hom
                     if badges and labels and spend_nodes and remaining_nodes and all(safe(n,ns) for n in row):
                         time.sleep(.8)
                         return bar
-                if bounds(title)[1]<=220:
-                    scroll(-1)
-                else:
-                    scroll(1)
+                moved=scroll(-1 if bounds(title)[1]<=220 else 1,margin=home_card)
             else:
-                scroll(direction)
+                moved=scroll(direction,margin=home_card)
+            if home_card and not moved:break
     raise AssertionError(f"Budget card not fully visible ({name}, {desc}, {status}, {percent}, {spent}, {remaining}): {values(ns)}")
 
 def bar_color(node, rgb):
@@ -163,12 +200,15 @@ def check_styles(mode):
         home();assert_amount("budget_balance_"+mode+"_"+key,10000)
     return "Five exact consumption states and aggregate overlap totals; matching pixel colors in all three "+mode+" finishes"
 
-def find_label_frame(label):
+def find_label_frame(label,margin=False):
     for direction in (1,-1):
         for _ in range(24):
             _,ns=dump(); n=match(ns,label)
             if n and safe(n[0],ns):return ns
-            if n and bounds(n[0])[1]<220:scroll(-1)
+            if margin:
+                step=(-1 if bounds(n[0])[1]<220 else 1) if n else direction
+                if not scroll(step,margin=True):break
+            elif n and bounds(n[0])[1]<220:scroll(-1)
             else:scroll(direction)
     raise AssertionError(f"Missing visible {label}: {values(ns)}")
 
@@ -238,27 +278,27 @@ def home_pulse():
         snap("home_budget_"+level.lower())
     # Risk card selects the strongest actual and predicted risk from the same existing budgets.
     reopen_home()
-    ns=find_label_frame("QAExceeded · использовано 125%")
+    ns=find_label_frame("QAExceeded · использовано 125%",margin=True)
     obs=visible_text(ns)
     assert "Лимит превышен" in obs and "QAExceeded · использовано 125%" in obs,obs
     snap("budget_pulse_exceeded")
     click("Скрыть баланс")
     _,kept=dump()
     assert match(kept,"ФИНАНСОВЫЙ ПУЛЬС"),("Pulse scroll position lost",values(kept))
-    ns=find_label_frame("Сведения скрыты")
+    ns=find_label_frame("Сведения скрыты",margin=True)
     obs=visible_text(ns)
     assert "125%" not in obs and "QAExceeded" not in obs,obs
     snap("budget_pulse_private")
     click("Скрыть баланс")
     _,kept=dump()
     assert match(kept,"ФИНАНСОВЫЙ ПУЛЬС"),("Pulse scroll position lost on reveal",values(kept))
-    ns=find_label_frame("QAExceeded · использовано 125%")
+    ns=find_label_frame("QAExceeded · использовано 125%",margin=True)
     obs=visible_text(ns)
     assert "Лимит превышен" in obs and "QAExceeded · использовано 125%" in obs,obs
     snap("budget_pulse_restored")
     # Already on Home: the same tab deliberately retains scroll position, so
     # perform a real upward navigation to the total instead of assuming a reset.
-    top();seek("ОБЩИЙ БАЛАНС");assert_amount("budget_home_balance",10000)
+    home_top_margin();assert_amount("budget_home_balance",10000)
     return "Home thresholds, selected-account and viewport preserved across live hide/reveal; pulse actual 125% restores; ledger unchanged"
 
 if __name__=="__main__":
