@@ -101,6 +101,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var theme by remember(s) { mutableStateOf(s.loadTheme()) }
     var style by remember(s) { mutableStateOf(s.loadStyle()) }
     var homeChartMode by remember(s) { mutableStateOf(s.loadHomeChartMode()) }
+    var compactHistory by remember(s) { mutableStateOf(s.loadCompactHistory()) }
     var bgStyle by remember(s) { mutableStateOf(s.loadBackgroundStyle()) }
     var hideBalances by remember(s) { mutableStateOf(s.loadHideBalances()) }
     var biometricEnabled by remember(s) { mutableStateOf(s.loadBiometricEnabled()) }
@@ -982,7 +983,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
-                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" })
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances)
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(
                                     items = categories,
@@ -1206,7 +1207,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 save = { c0, a0, t0, st0, bg0, hide0, m0 -> saveSettings(c0, a0, t0, st0, bg0, hide0, m0) },
                 savePin = { s.savePin(it) },
                 backup = { s.exportBackupJson() },
-                importBackup = { json -> s.importBackupJson(json).also { if (it) homeChartMode = s.loadHomeChartMode() } },
+                importBackup = { json -> s.importBackupJson(json).also { if (it) { homeChartMode = s.loadHomeChartMode(); compactHistory = s.loadCompactHistory() } } },
                 resetData = { s.resetAllData(); dialog = ""; activity?.recreate() },
                 close = { dialog = ""; if (!guestMode) { bankAutoPrompt = true; bankCheckTrigger = BankCheckTrigger.SETTINGS; bankRefresh++ } }
             )
