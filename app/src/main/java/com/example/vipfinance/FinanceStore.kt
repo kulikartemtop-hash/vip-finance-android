@@ -363,6 +363,17 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         }
     }
 
+    // Device-local defaults in the same isolated owner/guest store as the ledger.
+    internal fun loadQuickEntryAccount(kind: String): String? =
+        if (kind in setOf("income", "expense")) prefs.getString("quick_entry_account_$kind", null) else null
+    internal fun saveQuickEntryAccount(kind: String, name: String?) {
+        if (kind !in setOf("income", "expense")) return
+        val editor = prefs.edit()
+        if (name.isNullOrBlank()) editor.remove("quick_entry_account_$kind")
+        else editor.putString("quick_entry_account_$kind", name)
+        editor.apply()
+    }
+
     fun loadCurrency(): String = prefs.getString("currency", "RUB") ?: "RUB"
     fun saveCurrency(v: String) = prefs.edit().putString("currency", v).apply()
     fun loadAutoConversion(): Boolean = prefs.getBoolean("auto_conversion", true)
@@ -563,6 +574,10 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", VipStyles.GOLD))
                 HomeChartMode.fromKey(q.optString("homeChartMode"))?.let { saveHomeChartMode(it) }
                 if (q.has("compactHistory")) saveCompactHistory(q.optBoolean("compactHistory", false))
+                for (kind in listOf("expense", "income")) {
+                    // Older backups have no default and must not keep stale names from another ledger.
+                    saveQuickEntryAccount(kind, q.optString(if (kind == "income") "quickEntryIncomeAccount" else "quickEntryExpenseAccount").takeIf { it.isNotBlank() })
+                }
                 saveBackgroundStyle(q.optString("bgStyle", "gold_glow")); saveHideBalances(q.optBoolean("hideBalances", false))
                 saveBiometricEnabled(q.optBoolean("biometricEnabled", false)); saveRoundUpStep(q.optInt("roundUpStep", 0))
                 saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))
@@ -606,6 +621,8 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             put("theme", loadTheme()); put("style", loadStyle()); put("bgStyle", loadBackgroundStyle())
             put("homeChartMode", loadHomeChartMode().key)
             put("compactHistory", loadCompactHistory())
+            loadQuickEntryAccount("expense")?.let { put("quickEntryExpenseAccount", it) }
+            loadQuickEntryAccount("income")?.let { put("quickEntryIncomeAccount", it) }
             put("hideBalances", loadHideBalances()); put("biometricEnabled", loadBiometricEnabled())
             put("roundUpStep", loadRoundUpStep()); put("roundUpGoalId", loadRoundUpGoalId())
             put("notificationsEnabled", loadNotificationsEnabled()); put("shakeToHide", loadShakeToHide())
