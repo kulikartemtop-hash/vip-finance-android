@@ -1,0 +1,143 @@
+"""Drilldown from real chart selectors to exact operation IDs on disposable emulator."""
+from financial_pulse import *
+from premium_dialogs import reopen_home
+from compact_history import navigate_dock
+from calendar_day import action_above_dock
+
+DAY=datetime.now()
+TODAY=DAY.strftime("%d.%m")
+WEEK_START=((DAY.day-1)//7)*7+1
+WEEK_LABEL=str(WEEK_START) if DAY.day==WEEK_START else f"{WEEK_START}–{DAY.day}"
+TAIL=["QATail1","QATail2"]
+FORBIDDEN=["QALiteralOther","QAMonthOther","QAHidden","QAFuture","QATransfer","QAUnknownFX","QAOld"]
+
+def seed():
+    adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
+    now=int(time.time()*1000)
+    today=int(DAY.replace(hour=0,minute=0,second=0,microsecond=0).timestamp()*1000)
+    stamp=max(today+1,now-30000)
+    accounts=[dict(name="QA Card",balance=20000,currency="RUB",type="Карта"),dict(name="QA Reserve",balance=10000,currency="RUB",type="Счёт",hidden=True)]
+    tx=[]
+    def add(id,title,category,amount,income=False,account="QA Card",currency="RUB",timestamp=stamp,applied=True,kind=None):
+        tx.append(dict(id=id,title=title,amount=amount,income=income,accountName=account,category=category,
+            timestamp=timestamp,currency=currency,balanceApplied=applied,operationType=kind or ("income" if income else "expense"),
+            toAccountName="QA Reserve" if kind=="transfer" else ""))
+    add(1,"QALiteralOther","Прочее",900)
+    add(2,"QAMonthOther","Другие категории",800)
+    for i,amt in enumerate([700,600,500,400],3): add(i,f"QATop{i}",f"QA-Cat{i}",amt)
+    add(7,"QATail1","QA-Small1",30);add(8,"QATail2","QA-Small2",20)
+    add(9,"QAIncome","QA-Доход",10000,True)
+    add(10,"QAHidden","Прочее",5000,account="QA Reserve")
+    add(11,"QAFuture","Прочее",7000,timestamp=now+3*86400000,applied=False)
+    add(12,"QATransfer","Прочее",6000,kind="transfer")
+    add(13,"QAUnknownFX","Прочее",8000,currency="USD")
+    add(14,"QAOld","Прочее",123,timestamp=now-20*86400000)
+    root=ET.Element("map")
+    for key,val in dict(accounts=accounts,transactions=tx).items():
+        ET.SubElement(root,"string",name=key).text=json.dumps(val,ensure_ascii=False)
+    for k,v in (("style","graphite_gold"),("theme","dark"),("currency","RUB")):
+        ET.SubElement(root,"string",name=k).text=v
+    for k,v in (("v12_unified_gold_migrated","true"),("compact_history","true"),("auto_conversion","false")):
+        ET.SubElement(root,"boolean",name=k,value=v)
+    adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
+    subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],
+        input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
+    reopen_home()
+    assert_amount("drill_seed_balance",20000)
+
+def safe_tap(label):
+    n=action_above_dock(label)
+    print(f"CHART TAP {label} {bounds(n)}",flush=True)
+    tap(n)
+
+def go_home(): navigate_dock("Главная","ОБЩИЙ БАЛАНС")
+def open_ops(): navigate_dock("Операции","ИСТОРИЯ ДВИЖЕНИЯ")
+def open_page(label,marker):
+    navigate_dock("Меню","Все инструменты управления капиталом")
+    safe_tap(label)
+    seek(marker)
+def open_analytics(): open_page("Аналитика","ПЕРИОД АНАЛИЗА")
+def open_monthly(): open_page("Итоги месяца","ИТОГИ МЕСЯЦА")
+def assert_selection(name,count,amount,titles,forbidden):
+    seek("ИЗ ГРАФИКА");seek(f"{count} записей")
+    ns=snap(name)
+    obs=" | ".join(values(ns)).replace("\u00a0"," ").replace("\u202f"," ")
+    assert cash_text(amount) in obs,obs
+    for title in titles: seek(title,scroll=True)
+    for title in forbidden:
+        assert title not in obs,(title,obs)
+    # Compact preference remains even after navigation.
+    raw=adb("shell","run-as",PKG,"cat","shared_prefs/vip_finance.xml")
+    assert ET.fromstring(raw).find("./boolean[@name='compact_history']").get("value")=="true"
+
+def tail_selection():
+    open_ops()
+    click("Перевод");seek("QATransfer")
+    go_home();open_analytics()
+    click("7 дней")
+    seek("Не учтено операций без курса: 1",scroll=True)
+    safe_tap("Категория диаграммы: Прочее (2)")
+    safe_tap("Операции категории")
+    assert_selection("drill_tail_gold",2,50,TAIL,FORBIDDEN)
+    click("Назад к графику")
+    seek("ПЕРИОД АНАЛИЗА")
+    safe_tap("Категория диаграммы: Прочее")
+    safe_tap("Операции категории")
+    assert_selection("drill_literal_other",1,900,["QALiteralOther"],["QATail1","QATail2","QAMonthOther","QAHidden","QAFuture","QATransfer","QAUnknownFX","QAOld"])
+    click("Очистить выборку")
+    seek("ИСТОРИЯ ДВИЖЕНИЯ")
+    ns=snap("drill_cleared")
+    assert not match(ns,"ИЗ ГРАФИКА"),values(ns)
+    seek("14 записей")
+    return "Grouped tail and literal Other exact IDs; old transfer filter reset, compact mode and clearing preserved"
+
+def days_and_month():
+    go_home();open_analytics()
+    safe_tap("День графика: "+TODAY)
+    safe_tap("Операции графика: Доходы")
+    assert_selection("drill_day_income",1,10000,["QAIncome"],FORBIDDEN+TAIL)
+    click("Назад к графику")
+    seek("ПЕРИОД АНАЛИЗА")
+    go_home();open_monthly()
+    safe_tap("Неделя графика: "+WEEK_LABEL)
+    safe_tap("Операции графика: Доходы")
+    assert_selection("drill_month_week_income",1,10000,["QAIncome"],FORBIDDEN+TAIL)
+    click("Назад к графику")
+    seek("ИТОГИ МЕСЯЦА")
+    safe_tap("Категория месяца: Другие категории (2)")
+    safe_tap("Операции категории")
+    assert_selection("drill_month_tail",2,50,TAIL,FORBIDDEN)
+    go_home()
+    open_ops()
+    ns=snap("drill_normal_navigation")
+    assert not match(ns,"ИЗ ГРАФИКА"),values(ns)
+    seek("14 записей")
+    return "7-day and monthly-week exact income IDs, monthly literal collision tail, normal dock clears selection"
+
+def themes_and_privacy():
+    for style,key in THEMES[1:]:
+        go_home();select_theme(style);reopen_home()
+        open_analytics();click("7 дней")
+        safe_tap("Категория диаграммы: Прочее (2)")
+        safe_tap("Операции категории")
+        assert_selection("drill_tail_"+key,2,50,TAIL,FORBIDDEN)
+        click("Очистить выборку")
+    go_home()
+    # Home chart opens the same factual month operations, excluding hidden, future, transfer and unavailable currency.
+    safe_tap("Операции месяца")
+    # January 1 has all current-day fixture entries; older fixture may still be in the same month on later calendar days.
+    old_in_month=(DAY-timedelta(days=20)).month == DAY.month
+    seek("ИЗ ГРАФИКА");seek(f"{9+int(old_in_month)} записей")
+    ns=snap("drill_home_month")
+    assert "QAUnknownFX" not in values(ns)
+    go_home();open_analytics()
+    click("Скрыть баланс")
+    ns=snap("drill_private_analytics")
+    assert match(ns,"Суммы скрыты") and not match(ns,"PDF / Wrapped") and not match(ns,"Категория диаграммы: Прочее"),values(ns)
+    click("Скрыть баланс");seek("ПЕРИОД АНАЛИЗА")
+    go_home();assert_amount("drill_final_balance",20000)
+    return "All three themes, Home month flow, privacy hides charts/export, ledger unchanged"
+
+if __name__=="__main__":
+    if not(test("drill_seed",seed) and test("drill_categories",tail_selection) and test("drill_days_month",days_and_month) and test("drill_themes_privacy",themes_and_privacy)):
+        raise SystemExit(1)

@@ -6,7 +6,9 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -239,6 +241,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var editingDebt by remember { mutableStateOf<Debt?>(null) }
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
     var page by remember { mutableStateOf("Главная") }
+    var operationDrilldown by remember(s) { mutableStateOf<OperationDrilldown?>(null) }
+    val chartPageStates = rememberSaveableStateHolder()
     var quickSheetOpen by remember { mutableStateOf(false) }
 
     var currency by remember(s) { mutableStateOf(s.loadCurrency()) }
@@ -266,6 +270,28 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var receiptText by remember { mutableStateOf("") }
     var receiptDraft by remember { mutableStateOf<Transaction?>(null) }
     var statementImportDraft by remember { mutableStateOf<List<Transaction>?>(null) }
+
+    fun resetOperationFilters() {
+        filter = null; search = ""; tagSearch = ""; typeFilter = "Все"; categoryFilter = "Все"; fromDate = ""; toDate = ""
+    }
+    fun openChartOperations(caption: String, ids: Set<Long>) {
+        if (hideBalances || ids.isEmpty()) return
+        resetOperationFilters()
+        operationDrilldown = OperationDrilldown(caption, ids.toSet(), page)
+        page = "Операции"
+    }
+    fun clearChartOperations(goBack: Boolean) {
+        val origin = operationDrilldown?.sourcePage
+        operationDrilldown = null
+        resetOperationFilters()
+        if (goBack && origin != null) page = origin
+    }
+    LaunchedEffect(page, hideBalances) {
+        if (operationDrilldown != null && (page != "Операции" || hideBalances)) clearChartOperations(false)
+    }
+    BackHandler(enabled = page == "Операции" && operationDrilldown != null && dialog.isBlank() && !quickSheetOpen) {
+        clearChartOperations(true)
+    }
 
     // Only the unlocked owner may see/scan the private bank queue. Resume refreshes after
     // Settings permissions, switching from the bank, or starting the app.
@@ -655,7 +681,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         }
         val categoryMatch = categoryFilter == "Все" || t.category == categoryFilter
         val dateMatch = (fromMillis == null || t.timestamp >= fromMillis) && (toMillis == null || t.timestamp <= toMillis)
-        textMatch && tagMatch && typeMatch && categoryMatch && dateMatch
+        (operationDrilldown?.ids?.contains(t.id) ?: true) && textMatch && tagMatch && typeMatch && categoryMatch && dateMatch
     }
     val inc = shown.filter { it.timestamp <= System.currentTimeMillis() && it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
     val exp = shown.filter { it.timestamp <= System.currentTimeMillis() && !it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
@@ -837,6 +863,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     chartMode = homeChartMode,
                                     onChartModeChange = { mode -> homeChartMode = mode; s.saveHomeChartMode(mode) },
                                     hideBalances = hideBalances,
+                                    onDrilldown = ::openChartOperations,
                                     onToggleHideBalances = { hideBalances = !hideBalances; s.saveHideBalances(hideBalances); if (!guestMode) BalanceWidget.updateAll(context) },
                                     onQuickExpense = { repeatSource = null; dialog = "expense" },
                                     onQuickIncome = { repeatSource = null; dialog = "income" },
@@ -999,7 +1026,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
-                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances)
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(
                                     items = categories,
@@ -1025,8 +1052,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
-                                "Аналитика" -> Analytics(tx, currency, auto, rates)
-                                "Итоги месяца" -> MonthlyReportScreen(tx, accounts, currency, auto, rates, envelopeConfig.wantsCategories, hideBalances)
+                                "Аналитика" -> chartPageStates.SaveableStateProvider("analytics-$guestMode") { Analytics(tx, currency, auto, rates, accounts, hideBalances, ::openChartOperations) }
+                                "Итоги месяца" -> chartPageStates.SaveableStateProvider("monthly-$guestMode") { MonthlyReportScreen(tx, accounts, currency, auto, rates, envelopeConfig.wantsCategories, hideBalances, ::openChartOperations) }
                                 "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, subscriptions, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
                                 "Конвертер" -> Converter(currency, rates, loading, rateTime)
                                 "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }

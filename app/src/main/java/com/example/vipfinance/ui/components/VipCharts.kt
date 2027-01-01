@@ -6,6 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.atan2
+import kotlin.math.hypot
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +38,21 @@ internal data class DonutSlice(
     val color: Color
 )
 
+/** Angle measured clockwise from 12 o'clock, matching the arc renderer. */
+internal fun donutSliceAt(slices: List<DonutSlice>, angle: Double): DonutSlice? {
+    if (!angle.isFinite()) return null
+    val valid = slices.filter { it.value.isFinite() && it.value > 0.0 }
+    val total = valid.sumOf { it.value }
+    if (total <= 0.0 || !total.isFinite()) return null
+    val fraction = ((angle % 360.0 + 360.0) % 360.0) / 360.0
+    var cumulative = 0.0
+    for (slice in valid) {
+        cumulative += slice.value / total
+        if (fraction < cumulative) return slice
+    }
+    return valid.lastOrNull()
+}
+
 @Composable
 internal fun VipDonutChart(
     slices: List<DonutSlice>,
@@ -41,6 +62,7 @@ internal fun VipDonutChart(
     size: Dp = 196.dp,
     strokeWidth: Dp = 24.dp,
     selectedLabel: String? = null,
+    selectionDescription: String? = null,
     onSelect: ((String?) -> Unit)? = null
 ) {
     val total = remember(slices) { slices.sumOf { it.value }.coerceAtLeast(0.0001) }
@@ -52,6 +74,8 @@ internal fun VipDonutChart(
         label = "donutSweep"
     )
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestSelected by rememberUpdatedState(selectedLabel)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -59,7 +83,20 @@ internal fun VipDonutChart(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize().then(if (onSelect != null) Modifier.pointerInput(slices, strokeWidth) {
+                detectTapGestures { point ->
+                    val x = point.x - this.size.width / 2f
+                    val y = point.y - this.size.height / 2f
+                    val radial = hypot(x.toDouble(), y.toDouble())
+                    val outer = minOf(this.size.width, this.size.height) / 2.0
+                    val stroke = strokeWidth.toPx().toDouble()
+                    if (radial in (outer - stroke * 1.25)..(outer + stroke * .15)) {
+                        val angle = (Math.toDegrees(atan2(y.toDouble(), x.toDouble())) + 450.0) % 360.0
+                        val slice = donutSliceAt(slices, angle)
+                        if (slice != null) latestSelect?.invoke(if (latestSelected == slice.label) null else slice.label)
+                    }
+                }
+            } else Modifier)) {
                 val strokePx = strokeWidth.toPx()
                 val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
                 val topLeft = Offset(strokePx / 2f, strokePx / 2f)
@@ -132,6 +169,7 @@ internal fun VipDonutChart(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
+                                    .then(if (selectionDescription != null) Modifier.semantics { contentDescription = "$selectionDescription: ${slice.label}" } else Modifier)
                                     .clickable(enabled = onSelect != null) {
                                         onSelect?.invoke(if (selected) null else slice.label)
                                     },
