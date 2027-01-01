@@ -72,10 +72,20 @@ internal fun calculateCashFlowGraphs(
         val exp = right.fold(BigDecimal.ZERO) { a, b -> a.add(b.minor) }
         val allIds = transactions.map { it.id }.toSet()
         CashFlowGraph(unit, inc, exp,
-            if (exp > inc) left + CashFlowBand("shortfall", "Дефицит периода", exp.subtract(inc), CashFlowKind.SHORTFALL, allIds) else left,
-            if (inc > exp) right + CashFlowBand("surplus", "Остаток периода", inc.subtract(exp), CashFlowKind.SURPLUS, allIds) else right)
+            if (exp > inc) left + CashFlowBand("shortfall",
+                uniqueSyntheticLabel("Дефицит периода", (left + right).map { it.label }.toSet(), "расчёт"),
+                exp.subtract(inc), CashFlowKind.SHORTFALL, allIds) else left,
+            if (inc > exp) right + CashFlowBand("surplus",
+                uniqueSyntheticLabel("Остаток периода", (left + right).map { it.label }.toSet(), "расчёт"),
+                inc.subtract(exp), CashFlowKind.SURPLUS, allIds) else right)
     }
     return CashFlowGraphs(graphs, nativeMode)
+}
+
+private fun uniqueSyntheticLabel(base: String, used: Set<String>, marker: String): String {
+    var candidate = base
+    while (candidate in used) candidate += " · $marker"
+    return candidate
 }
 
 private fun makeBands(items: List<FlowInput>, kind: CashFlowKind): List<CashFlowBand> {
@@ -89,7 +99,8 @@ private fun makeBands(items: List<FlowInput>, kind: CashFlowKind): List<CashFlow
     // The group key uses a separate namespace and cannot collide with a real category name.
     val shown = if (groups.size <= 5) groups else {
         val rest = groups.drop(4)
-        groups.take(4) + FlowGroup("${kind.name}:grouped", "Другие категории (${rest.size})",
+        groups.take(4) + FlowGroup("${kind.name}:grouped",
+            uniqueSyntheticLabel("Другие категории (${rest.size})", groups.map { it.label }.toSet(), "группа"),
             rest.fold(BigDecimal.ZERO) { a, v -> a.add(v.rawMinor) }, rest.flatMap { it.ids }.toSet(), true)
     }
     if (shown.isEmpty()) return emptyList()
@@ -116,6 +127,6 @@ internal fun cashFlowMoney(minor: BigDecimal, currency: String): String {
 internal fun cashFlowDrilldownCaption(band: CashFlowBand): String = when (band.kind) {
     CashFlowKind.INCOME -> "Sankey • Доходы: ${band.label}"
     CashFlowKind.EXPENSE -> "Sankey • Расходы: ${band.label}"
-    CashFlowKind.SURPLUS -> "Sankey • Операции для расчёта остатка"
-    CashFlowKind.SHORTFALL -> "Sankey • Операции для расчёта дефицита"
+    CashFlowKind.SURPLUS -> "Sankey • Расчёт остатка: доходы и расходы"
+    CashFlowKind.SHORTFALL -> "Sankey • Расчёт дефицита: доходы и расходы"
 }

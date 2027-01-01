@@ -203,14 +203,14 @@ internal fun CashFlowSankeyCard(
                             color = theme.onSurfaceVariant)
                         TextButton(onClick = { onOpenOperations(cashFlowDrilldownCaption(chosen), chosen.operationIds) },
                             enabled = chosen.operationIds.isNotEmpty()) {
-                            Text(if (residual) "Все операции потока" else "Открыть операции")
+                            Text(if (residual) "Все операции расчёта" else "Открыть операции")
                         }
                     }
                 }
             }
             FlowLegend("Источники", graph.left, graph.currency, colors, selectedKey) { selectedKey = it }
             FlowLegend("Направления", graph.right, graph.currency, colors, selectedKey) { selectedKey = it }
-            Text("Переводы между своими счетами и будущие платежи не учитываются.",
+            Text("Переводы между своими счетами и будущие платежи не учитываются. Суммы округлены до сотых с сохранением итогов.",
                 style = MaterialTheme.typography.labelSmall, color = theme.onSurfaceVariant)
         }
     }

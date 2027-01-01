@@ -94,7 +94,7 @@ def themes():
 def privacy():
     # The analytics page has the global toolbar visibility action.
     click("Скрыть баланс")
-    find_visible("Денежные потоки",True)
+    find_visible("Суммы скрыты",True)
     nodes=snap("sankey_private")
     vals=" | ".join(values(nodes))
     assert "Суммы скрыты" in vals and "Диаграмма Sankey" not in vals and "Выбрано:" not in vals,vals

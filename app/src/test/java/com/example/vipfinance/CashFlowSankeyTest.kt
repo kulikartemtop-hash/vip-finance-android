@@ -30,7 +30,7 @@ class CashFlowSankeyTest {
         assertEquals(setOf(3L),g.right.first { it.label=="Продукты" }.operationIds)
         val rest=g.right.single {it.kind==CashFlowKind.SURPLUS}
         assertEquals(setOf(1L,2L,3L,4L),rest.operationIds)
-        assertEquals("Sankey • Операции для расчёта остатка",cashFlowDrilldownCaption(rest))
+        assertEquals("Sankey • Расчёт остатка: доходы и расходы",cashFlowDrilldownCaption(rest))
         checkConservation(g)
     }
 
@@ -49,11 +49,12 @@ class CashFlowSankeyTest {
     }
 
     @Test fun categoryGroupingNeverConfusesNamedCategoryAndGroupedOther() {
-        val expenses=(1L..8L).map { i -> t(i, (100-i).toDouble(),false,if(i==1L) "Другие категории (4)" else "Категория $i") }
+        val expenses=(1L..8L).map { i -> t(i, (100-i).toDouble(),false,if(i==1L) "Другие категории (4)" else if (i==2L) "Другие категории (4) · группа" else "Категория $i") }
         val g=graph(listOf(t(99,1000.0,true,"Доход"))+expenses)
         val real=g.right.single { it.label=="Другие категории (4)" && !it.grouped }
         val grouped=g.right.single { it.grouped }
-        assertEquals("Другие категории (4)",grouped.label)
+        assertEquals("Другие категории (4) · группа · группа",grouped.label)
+        assertEquals(g.right.size,g.right.map { it.label }.distinct().size)
         assertNotEquals(real.key,grouped.key)
         assertEquals(setOf(1L),real.operationIds)
         assertEquals(setOf(5L,6L,7L,8L),grouped.operationIds)
@@ -75,6 +76,18 @@ class CashFlowSankeyTest {
             assertEquals(BigDecimal("1000"),result.graphs[1].incomeMinor)
             result.graphs.forEach(::checkConservation)
         }
+    }
+
+    @Test fun computedResidualLabelDoesNotMasqueradeAsARealCategory() {
+        val g = graph(listOf(t(1,10.0,true,"Дефицит периода"),t(2,20.0,false,"Продукты")))
+        val deficit=g.left.single { it.kind==CashFlowKind.SHORTFALL }
+        assertEquals("Дефицит периода · расчёт",deficit.label)
+        assertEquals(setOf(1L,2L),deficit.operationIds)
+        assertEquals("Sankey • Расчёт дефицита: доходы и расходы",cashFlowDrilldownCaption(deficit))
+        checkConservation(g)
+        val g2=graph(listOf(t(3,100.0,true,"Зарплата"),t(4,25.0,false,"Остаток периода")))
+        assertEquals("Остаток периода · расчёт",g2.right.single {it.kind==CashFlowKind.SURPLUS}.label)
+        checkConservation(g2)
     }
 
     @Test fun roundedCentConservationAndZero() {
