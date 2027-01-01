@@ -5,11 +5,14 @@ from datetime import datetime,timedelta
 
 THEMES=[("Graphite Gold","graphite_gold"),("Royal Sapphire","royal_sapphire"),("Titanium Carbon","titanium_carbon")]
 APK="app/build/outputs/apk/debug/app-debug.apk"
+SEED_DAY=None
 
 def seed():
+    global SEED_DAY
     adb("install","-g",APK,timeout=120)
     adb("shell","pm","clear",PKG)
     now=datetime.now()
+    SEED_DAY=now.day
     first=now.replace(day=1,hour=0,minute=0,second=0,microsecond=0)
     prev=(first-timedelta(days=1)).replace(day=1)
     def d(month,day):
@@ -61,22 +64,29 @@ def report_screen():
     seek("ИТОГИ МЕСЯЦА")
     time.sleep(1)
 
-def frame(label, screenshot=None, max_y=1250):
-    for _ in range(18):
-        _,ns=dump()
-        n=match(ns,label)
-        if n:
-            y=center(n[0])[1]
-            if 245<y<max_y:
-                time.sleep(.7)
-                return snap(screenshot) if screenshot else ns
-            if y<=245:
-                adb("shell","input","swipe",540,700,540,1000,400)
+def frame(label, screenshot=None, max_y=1250, exact=False):
+    # The report uses a scrollable LazyColumn under a floating dock.
+    # Scroll both directions if a prior swipe passed an offscreen section.
+    for direction in (1,-1):
+        for _ in range(18):
+            _,ns=dump()
+            n=match(ns,label)
+            if exact:
+                n=[node for node in n if label in (node.get("text"),node.get("content-desc"))]
+            if n:
+                y=center(n[0])[1]
+                b=bounds(n[0])
+                # Keep the actual target clear of the header and bottom dock.
+                if 245<y<max_y and b[1]>200 and b[3]<1700:
+                    time.sleep(.7)
+                    return snap(screenshot) if screenshot else ns
+                if y<=245 or b[1]<=200:
+                    adb("shell","input","swipe",540,700,540,1000,400)
+                else:
+                    adb("shell","input","swipe",540,1420,540,1040,450)
             else:
-                adb("shell","input","swipe",540,1420,540,1040,450)
-        else:
-            adb("shell","input","swipe",540,1420,540,1020,450)
-        time.sleep(.4)
+                adb("shell","input","swipe",540,1420 if direction==1 else 700,540,1050 if direction==1 else 1070,450)
+            time.sleep(.4)
     raise AssertionError(f"Report section {label} missing: {values(ns)}")
 
 def choose(title,key):
@@ -95,13 +105,21 @@ def details():
     frame("45 000,00","monthly_comparison")
     frame("Изменение чистого потока")
     frame("Денежный поток по неделям")
-    frame("1–7","monthly_weeks")
-    _,ns=dump()
-    candidates=[n for n in ns if n.get("text") in ("1–7","1","8–14")]
-    assert candidates,values(ns)
+    # Current-month bars stop at the current day. On day 1 the actual label is
+    # "1"; on days 2–6 it is "1–N"; from day 7 onward it is "1–7".
+    current_day=int(adb("shell","date","+%d"))
+    last_day=min(7,current_day)
+    first_week="1" if last_day==1 else f"1–{last_day}"
+    ns=frame(first_week,"monthly_weeks",exact=True)
+    candidates=[n for n in match(ns,first_week) if first_week in (n.get("text"),n.get("content-desc"))]
+    assert len(candidates)==1,(first_week,values(ns))
     tap(candidates[0])
-    frame("Дни ")
-    snap("monthly_week_selected")
+    ns=frame("Дни "+first_week+":","monthly_week_selected")
+    selected=[v.replace(chr(160)," ").replace(chr(8239)," ") for v in values(ns) if v.startswith("Дни "+first_week+":")]
+    # Current fixture puts each transaction on min(its day, seed day).
+    # All expenses are in week one through day 7; later only 16,000 is.
+    expected_expense=37000 if SEED_DAY<=7 else 16000
+    assert len(selected)==1 and cash_text(90000) in selected[0] and cash_text(expected_expense) in selected[0],(selected,expected_expense)
     frame("Куда ушли деньги")
     frame("Рестораны и кафе")
     click("Рестораны и кафе")

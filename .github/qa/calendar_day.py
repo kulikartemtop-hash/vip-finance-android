@@ -1,6 +1,6 @@
 """Calendar day card stage 5: real Android checks in three premium themes."""
 from functional import *
-from subscription_stages import seed,visible
+from subscription_stages import seed,visible,subscription_event_above_dock
 
 def theme(title,hero):
     home()
@@ -42,6 +42,7 @@ def card(theme_title,hero):
     click("5")
     visible("ВЫБРАННЫЙ ДЕНЬ")
     visible("QAPlus")
+    subscription_event_above_dock("QAPlus","Подписка • запланировано","−"+cash_text(125))
     ns=snap("calendar_day_"+hero.lower().replace(" ","_"))
     obs=" | ".join(values(ns))
     assert "QAPlus" in obs and "125,00" in obs and "Подписка • запланировано" in obs,obs
