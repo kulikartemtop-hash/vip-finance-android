@@ -50,27 +50,117 @@ def set_field(node,value):
     if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",ime):
         adb("shell","input","keyevent","4");time.sleep(.45)
 
+def form_parents(nodes):
+    return {child:parent for parent in nodes for child in list(parent)}
+
+def form_click_target(node,parents):
+    # Compose exposes label text as a non-clickable child. Tap the actual button,
+    # never its surrounding scroll container or an overlapping footer.
+    cur=node
+    while cur is not None and cur.get("scrollable")!="true":
+        if cur.get("clickable")=="true" and cur.get("enabled")!="false":
+            return cur
+        cur=parents.get(cur)
+    return None
+
+def transaction_viewport(nodes,parents):
+    # Derive the body's usable area from the real vertical scroll semantics and
+    # footer buttons. Old and new forms, display dimensions and fonts differ.
+    footer=[]
+    for n in nodes:
+        if n.get("text") in ("Отмена","Сохранить") or n.get("content-desc") in ("Отмена","Сохранить"):
+            hit=form_click_target(n,parents)
+            b=bounds(hit if hit is not None else n)
+            if b[3]>b[1]: footer.append(b[1])
+    footer_y=min(footer) if footer else max([bounds(n)[3] for n in nodes] or [1900])-50
+    candidates=[]
+    for n in nodes:
+        x1,y1,x2,y2=bounds(n)
+        if n.get("scrollable")=="true" and y2-y1>=240 and y2-y1>(x2-x1)*.25 and y1<footer_y:
+            candidates.append((y2-y1,n))
+    if candidates:
+        _,container=max(candidates,key=lambda x:x[0])
+        x1,y1,x2,y2=bounds(container)
+        return x1,y1,x2,min(y2,footer_y)
+    # A collapsed quick-entry form may fit entirely and have no scrolling range.
+    header=[bounds(n)[3] for n in nodes if n.get("text") in ("Новый доход","Новый расход")]
+    y1=max(header) if header else 230
+    return 40,y1,1040,footer_y
+
+def safely_visible_form_target(node,viewport,min_height):
+    x1,y1,x2,y2=bounds(node)
+    vx1,vy1,vx2,vy2=viewport
+    visible_h=min(y2,vy2)-max(y1,vy1)
+    # Bounds are sometimes already clipped by Compose; require usable height and
+    # keep the center away from the sticky preview/footer and header boundaries.
+    cx,cy=center(node)
+    return x2>x1 and visible_h>=min_height and vx1<cx<vx2 and vy1+15<cy<vy2-15
+
+def scroll_transaction_form(viewport,toward_bottom):
+    x1,y1,x2,y2=viewport
+    x=(x1+x2)//2
+    low=y1+max(20,int((y2-y1)*.16))
+    high=y2-max(20,int((y2-y1)*.16))
+    if high-low<120:
+        low,high=780,1380
+    adb("shell","input","swipe",x,high if toward_bottom else low,x,low if toward_bottom else high,450)
+    time.sleep(.5)
+
 def locate_transaction_date():
     pattern=re.compile(r"\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}")
-    for direction in (1,-1):
-        for _ in range(24):
+    for direction in (True,False):
+        for _ in range(18):
             _,nodes=dump()
+            parents=form_parents(nodes)
+            viewport=transaction_viewport(nodes,parents)
             fields=[n for n in nodes if n.get("class","").endswith("EditText") and
-                    any(pattern.search(n.get(k,"")) for k in ("text","content-desc")) and
+                    any(pattern.fullmatch(n.get(k,"")) for k in ("text","content-desc")) and
                     bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
-            if fields and 230<center(fields[0])[1]<1620:
+            if not fields:
+                # A mistyped date can be incomplete on a retry. Resolve its labeled
+                # field without assuming position among amount/description/tag edits.
+                for label in [n for n in nodes if "Дата и время" in (n.get("text"),n.get("content-desc"))]:
+                    cur=label
+                    while cur is not None and cur.get("scrollable")!="true":
+                        edits=[n for n in cur.iter("node") if n.get("class","").endswith("EditText") and
+                               bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+                        if len(edits)==1:
+                            fields=edits
+                            break
+                        if len(edits)>1: break
+                        cur=parents.get(cur)
+                    if fields: break
+            if fields and safely_visible_form_target(fields[0],viewport,54):
+                print("DATE editable field",bounds(fields[0]),"viewport",viewport,flush=True)
                 return fields[0]
-            button=[n for n in nodes if "Дополнительно" in (n.get("text"),n.get("content-desc")) and
+            labels=[n for n in nodes if "Дополнительно" in (n.get("text"),n.get("content-desc")) and
                     bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
-            if button and 230<center(button[0])[1]<1620:
-                tap(button[0])
+            button=next((target for n in labels if (target:=form_click_target(n,parents)) is not None),None)
+            if button is not None and safely_visible_form_target(button,viewport,54):
+                print("OPEN actual additional-fields button",bounds(button),"viewport",viewport,flush=True)
+                tap(button)
+                _,after=dump()
+                if any("Скрыть дополнительные поля" in (n.get("text"),n.get("content-desc")) for n in after):
+                    print("Additional fields expanded",flush=True)
+                    continue
+                # A partially clipped disclosure can absorb a tap. Scroll clear
+                # before the next attempt; never assert expansion without evidence.
+                print("Disclosure not yet expanded; repositioning",flush=True)
+                scroll_transaction_form(viewport,True)
                 continue
-            if fields and center(fields[0])[1]<=230:
-                adb("shell","input","swipe",540,750,540,1100,450)
+            target=fields[0] if fields else button if button is not None else labels[0] if labels else None
+            if target is not None:
+                print("SCROLL clipped/edge target",bounds(target),"viewport",viewport,flush=True)
+                toward_bottom=center(target)[1] > (viewport[1]+viewport[3])//2
             else:
-                adb("shell","input","swipe",540,1400 if direction==1 else 700,540,930 if direction==1 else 1170,450)
-            time.sleep(.5)
+                toward_bottom=direction
+            scroll_transaction_form(viewport,toward_bottom)
     raise AssertionError(f"Missing visible transaction date field: {values(nodes)}")
+
+def verify_transaction_date(date):
+    _,nodes=dump()
+    assert any(n.get("class","").endswith("EditText") and date in (n.get("text"),n.get("content-desc"))
+               for n in nodes),[(n.get("text"),n.get("content-desc"),bounds(n)) for n in nodes if n.get("class","").endswith("EditText")]
 
 def dated_transaction(kind,amount,title,day):
     sheet(kind)
@@ -80,7 +170,15 @@ def dated_transaction(kind,amount,title,day):
     # (heading is uppercase); on new quick-entry forms reveal it only when needed.
     date_field=locate_transaction_date()
     date=day.strftime("%d.%m.%Y")+" 12:00"
-    set_field(date_field,date)
+    for _ in range(3):
+        set_field(date_field,date)
+        try:
+            verify_transaction_date(date)
+            break
+        except AssertionError:
+            date_field=locate_transaction_date()
+    else:
+        verify_transaction_date(date)
     seek(date)
     snap("signed_fixture_"+title)
     save()

@@ -59,9 +59,27 @@ def seed():
     assert_amount("monthly_before",75000)
     return "Synthetic month pair loaded, hidden account omitted from capital"
 
-def report_screen():
+def report_top():
+    # Chart drilldown navigation retains LazyColumn position deliberately.
+    # Reaching the report is not enough to act on an offscreen month arrow.
+    for _ in range(18):
+        _,ns=dump()
+        heading=match(ns,"ИТОГИ МЕСЯЦА")
+        if heading and bounds(heading[0])[3]>bounds(heading[0])[1] and match(ns,"Следующий месяц") and match(ns,"Чистый денежный поток"):
+            return
+        adb("shell","input","swipe",540,650,540,1460,400)
+        time.sleep(.5)
+    raise AssertionError(f"Report header not reachable by scrolling up: {values(ns)}")
+
+def report_screen(restored_details=False):
     click_menu_tile("Итоги месяца")
-    seek("ИТОГИ МЕСЯЦА")
+    if restored_details:
+        # The prior scenario stopped at the selected category and advice.
+        # Verify the retained interaction/scroll first, then move to month controls.
+        seek("Рестораны и кафе: операций 1")
+        seek("Где можно сэкономить")
+        snap("monthly_restored_details")
+    report_top()
     time.sleep(1)
 
 def frame(label, screenshot=None, max_y=1250, exact=False):
@@ -132,7 +150,7 @@ def details():
     return "Comparison, week interaction, category selection and 10% optional savings scenario verified"
 
 def month_navigation_privacy():
-    home();report_screen()
+    home();report_screen(restored_details=True)
     click("Предыдущий месяц")
     ns=snap("monthly_previous")
     text=" | ".join(values(ns))
@@ -146,7 +164,7 @@ def month_navigation_privacy():
     click("Скрыть баланс")
     seek("53 000,00")
     home(); assert_amount("monthly_after",75000)
-    return "Month navigation/restoration and privacy work; report never mutates balances"
+    return "Selected category and scroll retained on re-entry; month navigation/restoration and privacy work; report never mutates balances"
 
 if __name__=="__main__":
     try:
