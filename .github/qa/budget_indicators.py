@@ -197,6 +197,17 @@ def privacy_invalid():
     assert "₽" not in visible_text(ns) and "Суммы и прогноз скрыты" in visible_text(ns),visible_text(ns)
     snap("budget_private_ai")
     click("Скрыть баланс")
+    # Repeat actual hide/reveal on a live scrolled budget card; no restart can
+    # conceal a composition failure, and both rendered color and semantics must restore.
+    home();go_budgets()
+    bar=frame_card("QANormal","Прогресс бюджета: 74,9%, В норме","В норме","74,9%",cash_text(749),cash_text(251))
+    bar_color(bar,COLORS["dark"]["NORMAL"])
+    click("Скрыть баланс")
+    bar=frame_card("QANormal","Прогресс бюджета скрыт","Прогресс скрыт","••••••")
+    bar_color(bar,(0x1c,0x1b,0x27))
+    click("Скрыть баланс")
+    bar=frame_card("QANormal","Прогресс бюджета: 74,9%, В норме","В норме","74,9%",cash_text(749),cash_text(251))
+    bar_color(bar,COLORS["dark"]["NORMAL"])
     home();assert_amount("budget_privacy_restored",10000)
     return "Zero imported limit explicit, no percentage; private summary/cards/forecast hide amounts, states and progress immediately; balance unchanged"
 

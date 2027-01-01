@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.FinancialPulse
 import com.example.vipfinance.BudgetLevel
+import com.example.vipfinance.BudgetUsage
 import com.example.vipfinance.budgetUsage
 import com.example.vipfinance.money
 import com.example.vipfinance.ui.theme.LocalVipFinish
@@ -172,21 +174,24 @@ internal fun FinancialPulseCard(
             HorizontalDivider(color = accent.copy(alpha = .20f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    if (!hidden && usage != null) {
-                        BudgetStatusBadge(usage, hidden = false, darkSurface = true)
-                        if (risk != null && usage.valid) {
-                            Text("${risk.name} · использовано ${usage.percentLabel}",
-                                color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            // Actual consumption and forecast risk are different signals.
-                            if (usage.level != BudgetLevel.EXCEEDED && usage.level != BudgetLevel.EXHAUSTED && risk.expectedRatio >= 1.0) {
-                                Text("Есть риск превышения", color = budgetStatusColor(BudgetLevel.URGENT, true),
-                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    } else {
-                        Text(riskLabel, color = muted, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                    if (!hidden && pulse.incomplete && available != null) Text("Часть лимитов без курса валют", color = muted, style = MaterialTheme.typography.labelSmall)
+                    // Stable nodes through hiding/unhiding: change the values, never remove the
+                    // badge or the detail nodes during the same recomposition as the money cards.
+                    BudgetStatusBadge(usage ?: BudgetUsage.invalid(riskLabel), hidden,
+                        darkSurface = true, hiddenLabel = "Сведения скрыты")
+                    val detail = if (!hidden && risk != null && usage?.valid == true)
+                        "${risk.name} · использовано ${usage.percentLabel}" else ""
+                    Text(detail, modifier = if (detail.isEmpty()) Modifier.height(0.dp).clearAndSetSemantics { } else Modifier,
+                        color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Actual consumption and forecast risk are different signals.
+                    val warning = !hidden && risk != null && usage?.valid == true &&
+                        usage.level != BudgetLevel.EXCEEDED && usage.level != BudgetLevel.EXHAUSTED && risk.expectedRatio >= 1.0
+                    Text(if (warning) "Есть риск превышения" else "",
+                        modifier = if (warning) Modifier else Modifier.height(0.dp).clearAndSetSemantics { },
+                        color = budgetStatusColor(BudgetLevel.URGENT, true), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    val incompleteNote = !hidden && pulse.incomplete && available != null
+                    Text(if (incompleteNote) "Часть лимитов без курса валют" else "",
+                        modifier = if (incompleteNote) Modifier else Modifier.height(0.dp).clearAndSetSemantics { },
+                        color = muted, style = MaterialTheme.typography.labelSmall)
                 }
                 TextButton(onClick = onBudgets, colors = ButtonDefaults.textButtonColors(contentColor = highlight)) {
                     Text("Бюджеты")

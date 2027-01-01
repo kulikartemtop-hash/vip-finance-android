@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -51,7 +53,8 @@ internal fun BudgetStatusBadge(
     usage: BudgetUsage,
     hidden: Boolean,
     modifier: Modifier = Modifier,
-    darkSurface: Boolean = MaterialTheme.colorScheme.surface.luminance() <= .5f
+    darkSurface: Boolean = MaterialTheme.colorScheme.surface.luminance() <= .5f,
+    hiddenLabel: String = "Прогресс скрыт"
 ) {
     val tint = budgetStatusColor(usage, hidden, darkSurface)
     val symbol = if (hidden) Icons.Rounded.Lock else when (usage.level) {
@@ -63,7 +66,7 @@ internal fun BudgetStatusBadge(
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(symbol, contentDescription = null, modifier = Modifier.size(16.dp), tint = tint)
-        Text(if (hidden) "Прогресс скрыт" else usage.statusLabel, color = tint,
+        Text(if (hidden) hiddenLabel else usage.statusLabel, color = tint,
             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -78,22 +81,26 @@ internal fun BudgetProgressIndicator(
     darkSurface: Boolean = MaterialTheme.colorScheme.surface.luminance() <= .5f
 ) {
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val shape = RoundedCornerShape(height)
-    if (hidden || !usage.valid) {
-        // Do not animate an old value to zero after hiding: that would leak the previous fill.
-        Box(modifier.fillMaxWidth().height(height).clip(shape).background(track)
-            .semantics { contentDescription = if (hidden) "Прогресс бюджета скрыт" else usage.statusLabel })
-        return
-    }
-    val color = budgetStatusColor(usage, false, darkSurface)
-    val animated by animateFloatAsState(usage.progress, tween(650, easing = FastOutSlowInEasing), label = "budgetUsage")
-    Box(modifier.fillMaxWidth().height(height).clip(shape).background(track)
+    val conceal = hidden || !usage.valid
+    val color = budgetStatusColor(usage, hidden, darkSurface)
+    // Keep a single canvas node through privacy toggles: real Compose gap-buffer
+    // recomposition can fail when replacing several child nodes inside a lazy list.
+    // The animation's old value is never drawn in concealed mode.
+    val animated by animateFloatAsState(if (conceal) 0f else usage.progress, tween(650, easing = FastOutSlowInEasing), label = "budgetUsage")
+    Canvas(modifier.fillMaxWidth().height(height)
         .semantics {
-            progressBarRangeInfo = ProgressBarRangeInfo(usage.progress, 0f..1f)
-            contentDescription = "Прогресс бюджета: ${usage.percentLabel}, ${usage.statusLabel}"
+            if (conceal) {
+                contentDescription = if (hidden) "Прогресс бюджета скрыт" else usage.statusLabel
+            } else {
+                progressBarRangeInfo = ProgressBarRangeInfo(usage.progress, 0f..1f)
+                contentDescription = "Прогресс бюджета: ${usage.percentLabel}, ${usage.statusLabel}"
+            }
         }) {
-        Box(Modifier.fillMaxWidth(animated).fillMaxHeight().clip(shape).background(color))
-        Canvas(Modifier.matchParentSize()) {
+        drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2f))
+        if (!conceal) {
+            val width = size.width * animated
+            if (width > 0f) drawRoundRect(color, size = Size(width, size.height),
+                cornerRadius = CornerRadius(minOf(size.height, width) / 2f))
             listOf(.75f, .90f).forEach { position ->
                 val x = size.width * position
                 // Keep ticks distinguishable on both the filled and empty parts of the track.

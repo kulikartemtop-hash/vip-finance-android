@@ -75,37 +75,45 @@ internal fun BudgetAiCard(
                     Text(if (collapsed) "Развернуть ↓" else "Свернуть ↑", style = MaterialTheme.typography.labelMedium)
                 }
             }
-            if (hideBalances) {
-                Text("Суммы и прогноз скрыты. Отключите приватный режим для просмотра.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (collapsed) {
-                Text(
-                    if (budgets.isEmpty()) "Создайте бюджет, чтобы получить прогноз расходов."
-                    else if (insights.isEmpty()) "Для прогноза нужны корректные лимиты."
-                    else "В риске: $over • Внимание: $warning",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (budgets.isEmpty()) {
-                Text("Создайте бюджет — AI сравнит фактические расходы, историю и прогноз.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (insights.isEmpty()) {
-                Text("Для прогноза нужны корректные лимиты.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val dark = MaterialTheme.colorScheme.surface.luminance() <= .5f
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricCard("В риске", over.toString(), budgetStatusColor(BudgetLevel.EXCEEDED, dark), Modifier.weight(1f))
-                    MetricCard("Внимание", warning.toString(), budgetStatusColor(BudgetLevel.CAUTION, dark), Modifier.weight(1f))
-                }
-                insights.take(4).forEach { (budget, message, severity) ->
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(budget.name, fontWeight = FontWeight.Bold)
-                            Text((if (severity >= 3) "Риск • " else if (severity == 2) "Внимание • " else if (severity == 1) "Ориентир • " else "В норме • ") + message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { edit(budget) }, contentPadding = PaddingValues(0.dp)) { Text("Изменить бюджет") }
+            // Keep the surrounding layout stable; only the keyed contents of this single
+            // disclosure column are replaced when masking potentially sensitive insights.
+            Box(Modifier.fillMaxWidth()) {
+                key(hideBalances, collapsed, budgets.isEmpty(), insights.isEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (hideBalances) {
+                            Text("Суммы и прогноз скрыты. Отключите приватный режим для просмотра.", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (collapsed) {
+                            Text(
+                                if (budgets.isEmpty()) "Создайте бюджет, чтобы получить прогноз расходов."
+                                else if (insights.isEmpty()) "Для прогноза нужны корректные лимиты."
+                                else "В риске: $over • Внимание: $warning",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (budgets.isEmpty()) {
+                            Text("Создайте бюджет — AI сравнит фактические расходы, историю и прогноз.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (insights.isEmpty()) {
+                            Text("Для прогноза нужны корректные лимиты.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            val dark = MaterialTheme.colorScheme.surface.luminance() <= .5f
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MetricCard("В риске", over.toString(), budgetStatusColor(BudgetLevel.EXCEEDED, dark), Modifier.weight(1f))
+                                MetricCard("Внимание", warning.toString(), budgetStatusColor(BudgetLevel.CAUTION, dark), Modifier.weight(1f))
+                            }
+                            insights.take(4).forEach { (budget, message, severity) ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(budget.name, fontWeight = FontWeight.Bold)
+                                        Text((if (severity >= 3) "Риск • " else if (severity == 2) "Внимание • " else if (severity == 1) "Ориентир • " else "В норме • ") + message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        TextButton(onClick = { edit(budget) }, contentPadding = PaddingValues(0.dp)) { Text("Изменить бюджет") }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -193,24 +201,25 @@ internal fun Budgets(
                             summary.level == BudgetLevel.EXHAUSTED -> "Остаток: ${display(0.0, c)}"
                             else -> "Остаток: ${display(totalRemaining, c)}"
                         }, fontWeight = FontWeight.Bold, color = if (!hideBalances && summary.level == BudgetLevel.EXCEEDED) statusColor else MaterialTheme.colorScheme.onSurface)
-                        if (!hideBalances) {
-                            if (exceeded + exhausted + urgent + caution + invalid > 0) {
-                                // A healthy aggregate must not hide an exhausted individual limit.
-                                Text("Отдельные бюджеты: " + listOfNotNull(
-                                    "превышено $exceeded".takeIf { exceeded > 0 },
-                                    "исчерпано $exhausted".takeIf { exhausted > 0 },
-                                    "почти исчерпано $urgent".takeIf { urgent > 0 },
-                                    "внимание $caution".takeIf { caution > 0 },
-                                    "нет корректного лимита $invalidLimits".takeIf { invalidLimits > 0 },
-                                    "нет данных ${invalid - invalidLimits}".takeIf { invalid > invalidLimits }
-                                ).joinToString(" • "), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (allMatched.size != uniqueMatched.size) {
-                                Text("Бюджеты пересекаются. Расходы без повторов: ${display(uniqueSpent, c)}.", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        // Do not remove sibling Text nodes when privacy changes; mask the
+                        // values in place. Separate limits can be exhausted even with a healthy total.
+                        Text(when {
+                            hideBalances -> "Статус отдельных бюджетов скрыт"
+                            exceeded + exhausted + urgent + caution + invalid == 0 -> "Все отдельные бюджеты в норме."
+                            else -> "Отдельные бюджеты: " + listOfNotNull(
+                                "превышено $exceeded".takeIf { exceeded > 0 },
+                                "исчерпано $exhausted".takeIf { exhausted > 0 },
+                                "почти исчерпано $urgent".takeIf { urgent > 0 },
+                                "внимание $caution".takeIf { caution > 0 },
+                                "нет корректного лимита $invalidLimits".takeIf { invalidLimits > 0 },
+                                "нет данных ${invalid - invalidLimits}".takeIf { invalid > invalidLimits }
+                            ).joinToString(" • ")
+                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(when {
+                            hideBalances -> "Подробности расходов скрыты."
+                            allMatched.size != uniqueMatched.size -> "Бюджеты пересекаются. Расходы без повторов: ${display(uniqueSpent, c)}."
+                            else -> "Бюджеты не пересекаются."
+                        }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -236,7 +245,7 @@ internal fun Budgets(
                         Column(Modifier.weight(1f)) {
                             Text(x.name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(listOf(x.period, if (x.matchingMode == BUDGET_MATCH_SMART) "По названию" else x.category.ifBlank { "Все категории" }, x.accountName.ifBlank { "Все счета" }).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (!hideBalances) Text("Учтено операций: ${matched[x.id].orEmpty().size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (hideBalances) "Количество операций скрыто" else "Учтено операций: ${matched[x.id].orEmpty().size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(if (hideBalances) "••••••" else usage.percentLabel, modifier = Modifier.widthIn(max = 144.dp), fontWeight = FontWeight.ExtraBold, color = statusColor,
                             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
