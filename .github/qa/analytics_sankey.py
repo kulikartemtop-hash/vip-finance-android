@@ -106,6 +106,33 @@ def privacy():
     find_visible("Диаграмма Sankey: денежные потоки, выберите также поток в легенде",True)
     return "Privacy removes the chart and category details, restores after toggle"
 
+def fixed_banner_button(label):
+    # The selection banner is fixed above the history list, not in scrollable
+    # content. Its labels can start above the y=260 scrolling-screen cutoff.
+    for _ in range(6):
+        _,nodes=dump()
+        height=max(bounds(n)[3] for n in nodes)
+        dock=[]
+        for n in nodes:
+            if bounds(n)[1] < height/2: continue
+            tags={v for item in n.iter("node") for v in (item.get("text"),item.get("content-desc")) if v}
+            if {"Главная","Меню"} <= tags: dock.append(bounds(n)[1])
+        assert dock,"Bottom navigation missing"
+        options=[]
+        for n in nodes:
+            if n.get("clickable")!="true" or n.get("enabled")=="false":continue
+            x1,y1,x2,y2=bounds(n)
+            if not (x2>x1 and 0<=y1<y2<min(dock)):continue
+            tags={v for item in n.iter("node") for v in (item.get("text"),item.get("content-desc")) if v}
+            if label in tags and not ({"Назад к графику","Очистить выборку"}-{label}) & tags:
+                options.append(n)
+        if options:
+            target=min(options,key=lambda n:(bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1]))
+            print(f"FIXED BANNER TAP {label} {bounds(target)}",flush=True)
+            return target
+        time.sleep(.5)
+    raise AssertionError(f"Clickable fixed banner action {label} unavailable: {values(nodes)}")
+
 def integrated_navigation():
     def open_products():
         # Return from prior graph at any scroll position; the exact Directions label
@@ -114,28 +141,40 @@ def integrated_navigation():
         tap(find_visible("Продукты",True))
         find_visible("Выбрано: Продукты",True)
         tap(find_visible("Открыть операции",True))
-        find_visible("ИЗ ГРАФИКА",True)
-        find_visible("Sankey • Расходы: Продукты",True)
-        find_visible("2 записей")
-        find_visible("Shop1",True)
-        find_visible("Shop2",True)
+        # Fixed header stays visible while rows scroll; require actual exact
+        # category caption, result count and two factual transactions.
+        seek("ИЗ ГРАФИКА")
+        seek("Sankey • Расходы: Продукты")
+        seek("2 записей")
         nodes=snap("sankey_integrated_drilldown")
-        vals=" | ".join(values(nodes))
-        assert not any(name in vals for name in ("Rent","Bus","Hidden","Future","Transfer")),vals
+        vals=" | ".join(values(nodes)).replace(chr(160)," ").replace(chr(8239)," ")
+        assert "ИЗ ГРАФИКА" in values(nodes) and "Sankey • Расходы: Продукты" in values(nodes),vals
+        assert "2 записей" in vals and "400,00" in vals,vals
+        for title in ("Shop1","Shop2"):
+            seek(title,scroll=True)
+        for screen in (nodes,dump()[1]):
+            actual=" | ".join(values(screen))
+            assert not any(name in actual for name in ("Salary","Freelance","Rent","Bus","Hidden","Future","Transfer")),actual
     open_products()
-    tap(find_visible("Назад к графику",True))
+    tap(fixed_banner_button("Назад к графику"))
     find_visible("Денежные потоки",True)
     open_products()
-    tap(find_visible("Очистить выборку",True))
-    find_visible("ИСТОРИЯ ДВИЖЕНИЯ",True)
-    assert not match(dump()[1],"ИЗ ГРАФИКА"), values(dump()[1])
-    return "Real Sankey drilldown opens exactly Shop1 & Shop2, back to chart and clear work"
+    tap(fixed_banner_button("Очистить выборку"))
+    seek("ИСТОРИЯ ДВИЖЕНИЯ")
+    nodes=snap("sankey_integrated_cleared")
+    assert not match(nodes,"ИЗ ГРАФИКА"), values(nodes)
+    seek("9 записей")
+    return "Real Sankey drilldown opens exactly Shop1 & Shop2 and 400 ₽, actual fixed back and clear restore the 9-record history"
 
 if __name__=="__main__":
+    navigation_only=os.environ.get("VIP_SANKEY_NAV_ONLY")=="1"
+    integrated=os.environ.get("VIP_INTEGRATED_ANALYTICS")=="1"
+    assert not navigation_only or integrated, "Navigation-only requires connected app"
     if test("fixture",install_fixture):
-        test("finishes_and_real_flow_selection",themes)
-        test("privacy",privacy)
-        if os.environ.get("VIP_INTEGRATED_ANALYTICS") == "1":
+        if not navigation_only:
+            test("finishes_and_real_flow_selection",themes)
+            test("privacy",privacy)
+        if integrated:
             test("integrated_sankey_drilldown", integrated_navigation)
-    expected=4 if os.environ.get("VIP_INTEGRATED_ANALYTICS") == "1" else 3
+    expected=2 if navigation_only else 4 if integrated else 3
     if len(RESULTS)!=expected or any(x["status"]!="PASS" for x in RESULTS):raise SystemExit(1)
