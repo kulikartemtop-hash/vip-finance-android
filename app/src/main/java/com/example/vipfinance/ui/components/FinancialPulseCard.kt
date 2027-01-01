@@ -122,7 +122,7 @@ internal fun FinancialPulseCard(
                             available == null && pulse.incomplete -> "Нужны курсы валют"
                             available == null -> "Добавьте счёт для расчёта"
                             available == 0.0 -> "Сначала обязательные платежи"
-                            else -> "Доля дневного ориентира уже израсходована"
+                            else -> "Использовано от дневного ориентира"
                         }, color = muted, style = MaterialTheme.typography.bodySmall)
                     } else {
                         Text("Доступно сегодня", color = text, style = MaterialTheme.typography.bodyMedium)

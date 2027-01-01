@@ -38,7 +38,8 @@ class BankReviewMainActivityTest {
         val store=FinanceStore(c)
         compose.waitUntil(timeoutMillis=20000){compose.onAllNodesWithText("Добавить операцию?").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Добавить операцию?").assertIsDisplayed()
-        compose.onNodeWithText("VTB-4582",substring=false).assertExists()
+        // The account card may now also be visible behind the modal.
+        compose.onNode(hasText("VTB-4582",substring=false) and hasAnyAncestor(isDialog())).assertExists()
         compose.runOnIdle{
             assertTrue(store.loadTransactions().isEmpty())
             assertEquals(1000.0,store.loadAccounts().single{it.name=="VTB-4582"}.balance,0.001)

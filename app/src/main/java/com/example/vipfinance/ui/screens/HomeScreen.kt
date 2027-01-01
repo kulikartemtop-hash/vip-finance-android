@@ -447,7 +447,12 @@ internal fun Home(
                                             Text(budget.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
                                             Text(if (hideBalances) "••••••" else "${(ratio * 100).toInt()}%", color = statusColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                         }
-                                        VipAnimatedProgressBar(progress = if (hideBalances) 0f else ratio.toFloat(), color = statusColor, height = 7.dp)
+                                        if (hideBalances) {
+                                            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant))
+                                        } else {
+                                            VipAnimatedProgressBar(progress = ratio.toFloat(), color = statusColor, height = 7.dp)
+                                        }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text("Потрачено ${masked(spentInDisplay, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text(when {
