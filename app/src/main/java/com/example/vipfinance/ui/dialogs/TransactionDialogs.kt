@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import java.io.File
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,6 +51,7 @@ internal fun TransactionDialog(
     rememberedIncomeAccount: String? = null,
     history: List<Transaction> = emptyList(),
     previewExpense: ((Transaction) -> DailyExpensePreview)? = null,
+    previewRevision: Any? = null,
     hideBalances: Boolean = false,
     save: (Transaction) -> Unit
 ) {
@@ -136,7 +139,7 @@ internal fun TransactionDialog(
             )
         } else null
     }
-    val dailyPreview = remember(draft, previewExpense) { draft?.let { previewExpense?.invoke(it) } }
+    val dailyPreview = remember(draft, previewExpense, previewRevision) { draft?.let { previewExpense?.invoke(it) } }
 
     val badge = when (type) {
         "income" -> "VIP INCOME"
@@ -316,6 +319,7 @@ internal fun TransactionDialog(
                                     ObsidianChip(
                                         label = x.name,
                                         selected = acc == x.name,
+                                        modifier = Modifier.semantics { selected = acc == x.name },
                                         icon = vipIconVector(x.icon),
                                         accent = ObsidianTokens.Gold,
                                         onClick = {
@@ -366,6 +370,7 @@ internal fun TransactionDialog(
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         items(frequent) { item ->
                                             ObsidianChip(label = item.name, selected = cat == item.name,
+                                                modifier = Modifier.semantics { selected = cat == item.name },
                                                 icon = vipIconVector(item.icon), accent = ObsidianTokens.Gold,
                                                 onClick = { selectCategory(item.name) })
                                         }
@@ -420,7 +425,7 @@ internal fun TransactionDialog(
                         }
                     }
                     if (advanced) item {
-                        DialogGroup("Детали операции") {
+                        DialogGroup(if (simple) "Детали операции" else "Дополнительно") {
                             ObsidianTextField(value = note, onValueChange = { note = it }, label = "Комментарий", placeholder = "Необязательно", minLines = 2)
                             ObsidianTextField(value = tags, onValueChange = { tags = it }, label = "Теги", placeholder = "Авто, Дом, Работа")
                             ObsidianTextField(value = dateText, onValueChange = { dateText = it }, label = "Дата и время", supporting = "Формат: дд.мм.гггг чч:мм")
@@ -458,6 +463,11 @@ internal fun TransactionDialog(
                     } else if (dailyPreview != null) {
                         EntryBudgetPreview(dailyPreview)
                     }
+                }
+                if (!advanced && parsedDate == null) {
+                    Text("Исправьте дату в дополнительных полях", color = ObsidianTokens.Coral,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),

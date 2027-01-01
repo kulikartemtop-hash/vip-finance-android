@@ -1156,6 +1156,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 rememberedIncomeAccount = s.loadQuickEntryAccount("income"),
                 history = tx,
                 previewExpense = ::dailyEntryPreview,
+                // A local function reference alone is not a cache key for changing rates/ledger.
+                previewRevision = listOf(accounts, tx, budgets, reminders, debts, subscriptions,
+                    currency, auto, rates, roundUpStep, roundUpGoalId, goals, autoRules),
                 hideBalances = hideBalances
             ) { addFromEntry(it); dialog = ""; repeatSource = null }
             "editTransaction" -> editingTransaction?.let { original ->
@@ -1208,6 +1211,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 rememberedIncomeAccount = s.loadQuickEntryAccount("income"),
                 history = tx,
                 previewExpense = ::dailyEntryPreview,
+                // A local function reference alone is not a cache key for changing rates/ledger.
+                previewRevision = listOf(accounts, tx, budgets, reminders, debts, subscriptions,
+                    currency, auto, rates, roundUpStep, roundUpGoalId, goals, autoRules),
                 hideBalances = hideBalances
             ) { addFromEntry(it); dialog = ""; receiptDraft = null }
             "settings" -> SettingsDialog(
