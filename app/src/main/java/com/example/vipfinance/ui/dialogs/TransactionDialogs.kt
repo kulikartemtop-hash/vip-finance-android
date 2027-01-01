@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import java.io.File
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -43,19 +45,37 @@ internal fun TransactionDialog(
     defaultIncome: Boolean,
     source: Transaction?,
     close: () -> Unit,
+    rememberedExpenseAccount: String? = null,
+    rememberedIncomeAccount: String? = null,
+    history: List<Transaction> = emptyList(),
+    previewExpense: ((Transaction) -> DailyExpensePreview)? = null,
+    hideBalances: Boolean = false,
     save: (Transaction) -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val simple = source == null
+    val expenseFrequent = remember(categories, history) { frequentQuickCategories(categories, history, "expense") }
+    val incomeFrequent = remember(categories, history) { frequentQuickCategories(categories, history, "income") }
+    fun defaultCategory(kind: String): String =
+        (if (kind == "income") incomeFrequent else expenseFrequent).firstOrNull()?.name
+            ?: categories.firstOrNull { it.kind == kind }?.name.orEmpty()
+    fun defaultAccount(kind: String): String = preferredQuickAccount(accounts,
+        if (kind == "income") rememberedIncomeAccount else rememberedExpenseAccount)
+    var expenseAccount by remember { mutableStateOf(defaultAccount("expense")) }
+    var incomeAccount by remember { mutableStateOf(defaultAccount("income")) }
+    var expenseCategory by remember { mutableStateOf(defaultCategory("expense")) }
+    var incomeCategory by remember { mutableStateOf(defaultCategory("income")) }
     var n by remember { mutableStateOf(source?.title ?: "") }
     var a by remember { mutableStateOf(source?.amount?.takeIf { it > 0.0 }?.toString() ?: "") }
     var type by remember { mutableStateOf(source?.operationType ?: if (defaultIncome) "income" else "expense") }
-    var cat by remember { mutableStateOf(source?.category?.takeIf { it.isNotBlank() } ?: categories.firstOrNull { it.kind == if (defaultIncome) "income" else "expense" }?.name.orEmpty()) }
-    var acc by remember { mutableStateOf(source?.accountName?.takeIf { it.isNotBlank() } ?: accounts.firstOrNull()?.name.orEmpty()) }
+    var cat by remember { mutableStateOf(source?.category?.takeIf { it.isNotBlank() } ?: defaultCategory(if (defaultIncome) "income" else "expense")) }
+    var acc by remember { mutableStateOf(source?.accountName?.takeIf { it.isNotBlank() } ?: defaultAccount(if (defaultIncome) "income" else "expense")) }
     var toAcc by remember { mutableStateOf(source?.toAccountName?.takeIf { it.isNotBlank() } ?: accounts.firstOrNull { it.name != acc }?.name.orEmpty()) }
     var note by remember { mutableStateOf(source?.note ?: "") }
     var rep by remember { mutableStateOf(source?.repeat ?: "Не повторять") }
     var tags by remember { mutableStateOf(source?.tags ?: "") }
+    var advanced by remember { mutableStateOf(!simple) }
     var categoryPickerOpen by remember { mutableStateOf(false) }
     var receiptPath by remember { mutableStateOf(source?.receiptUri ?: "") }
     var showReceiptPreview by remember { mutableStateOf(false) }
@@ -91,6 +111,32 @@ internal fun TransactionDialog(
         if (type == "transfer" && (toAcc == acc || other.none { it.name == toAcc })) toAcc = ""
     }
     val availableCategories = categories.filter { it.kind == if (type == "income") "income" else "expense" }
+    val frequent = if (type == "income") incomeFrequent else expenseFrequent
+    val accountOrder = remember(accounts, type, rememberedExpenseAccount, rememberedIncomeAccount, simple) {
+        if (!simple || type == "transfer") accounts else accounts.sortedWith(
+            compareBy<Account> { it.hidden }.thenByDescending { it.name == defaultAccount(type) })
+    }
+    fun selectCategory(name: String) {
+        cat = name
+        if (type == "income") incomeCategory = name else if (type == "expense") expenseCategory = name
+    }
+    fun selectAccount(name: String) {
+        acc = name
+        if (type == "income") incomeAccount = name else if (type == "expense") expenseAccount = name
+    }
+    val draftTitle = if (simple && type != "transfer") quickEntryTitle(n, cat, type) else n.trim()
+    // Preview only a new expense, never changes an existing ledger row or a hidden balance.
+    val draft = remember(type, hideBalances, parsedDate, v, sourceAccount, draftTitle, acc, cat, cc, note, rep, tags, previewExpense) {
+        if (type == "expense" && previewExpense != null && !hideBalances &&
+            parsedDate != null && v != null && v.isFinite() && v > 0.0 && sourceAccount != null) {
+            Transaction(
+                title = draftTitle, amount = v, income = false, accountName = acc,
+                category = cat.ifBlank { "Без категории" }, timestamp = parsed, currency = cc,
+                note = note.trim(), repeat = rep, tags = tags
+            )
+        } else null
+    }
+    val dailyPreview = remember(draft, previewExpense) { draft?.let { previewExpense?.invoke(it) } }
 
     val badge = when (type) {
         "income" -> "VIP INCOME"
@@ -136,11 +182,12 @@ internal fun TransactionDialog(
                 ObsidianDialogHeader(
                     badge = badge,
                     title = title,
-                    subtitle = subtitle,
+                    subtitle = if (simple && type != "transfer") null else subtitle,
                     icon = headerIcon,
                     accent = typeAccent,
                     onClose = close
                 ) {
+                    if (!simple || type == "transfer") {
                     Spacer(Modifier.height(4.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,14 +220,15 @@ internal fun TransactionDialog(
                             }
                         }
                     }
+                    }
                 }
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(vertical = if (simple) 8.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (simple) 8.dp else 12.dp)
                 ) {
                     // Segmented Type Switcher
                     item {
@@ -207,10 +255,13 @@ internal fun TransactionDialog(
                                                 .border(1.dp, if (active) col.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(12.dp))
                                                 .clickable {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    type = vType
-                                                    if (vType != "transfer" && categories.none { it.name == cat && it.kind == vType }) {
-                                                        cat = categories.firstOrNull { it.kind == vType }?.name.orEmpty()
+                                                    if (simple && vType != type && vType != "transfer") {
+                                                        acc = if (vType == "income") incomeAccount else expenseAccount
+                                                        cat = if (vType == "income") incomeCategory else expenseCategory
+                                                    } else if (vType != "transfer" && categories.none { it.name == cat && it.kind == vType }) {
+                                                        cat = defaultCategory(vType)
                                                     }
+                                                    type = vType
                                                 }
                                                 .padding(vertical = 9.dp),
                                             contentAlignment = Alignment.Center
@@ -231,12 +282,7 @@ internal fun TransactionDialog(
                     // Amount & Description
                     item {
                         DialogGroup("Сумма и описание") {
-                            ObsidianTextField(
-                                value = a,
-                                onValueChange = { a = it },
-                                label = "Сумма ($cc)",
-                                placeholder = "0,00"
-                            )
+                            EntryAmountField(value = a, onValueChange = { a = it }, currency = cc)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(100, 500, 1000, 5000).forEach { delta ->
                                     ObsidianChip(
@@ -257,7 +303,7 @@ internal fun TransactionDialog(
                                 value = n,
                                 onValueChange = { n = it },
                                 label = "Описание",
-                                placeholder = "Кофе, Бензин, Зарплата"
+                                placeholder = if (simple && type != "transfer") "Необязательно, можно оставить категорию" else "Кофе, Бензин, Зарплата"
                             )
                         }
                     }
@@ -266,7 +312,7 @@ internal fun TransactionDialog(
                     item {
                         DialogGroup("Счёт / карта") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(accounts) { x ->
+                                items(accountOrder) { x ->
                                     ObsidianChip(
                                         label = x.name,
                                         selected = acc == x.name,
@@ -274,12 +320,18 @@ internal fun TransactionDialog(
                                         accent = ObsidianTokens.Gold,
                                         onClick = {
                                             if (acc != x.name) {
-                                                acc = x.name
+                                                selectAccount(x.name)
                                                 if (type == "transfer") toAcc = ""
                                             }
                                         }
                                     )
                                 }
+                            }
+                            if (sourceAccount?.hidden == true) {
+                                Text("Скрытый счёт (не входит в общий прогноз)",
+                                    color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
+                            } else if (sourceAccount == null) {
+                                Text("Выберите счёт", color = ObsidianTokens.Coral, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -309,6 +361,16 @@ internal fun TransactionDialog(
                         item {
                             DialogGroup("Категория") {
                                 val selectedCategory = availableCategories.firstOrNull { it.name == cat }
+                                if (simple && frequent.isNotEmpty()) {
+                                    Text("Частые категории", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(frequent) { item ->
+                                            ObsidianChip(label = item.name, selected = cat == item.name,
+                                                icon = vipIconVector(item.icon), accent = ObsidianTokens.Gold,
+                                                onClick = { selectCategory(item.name) })
+                                        }
+                                    }
+                                }
                                 if (selectedCategory != null) {
                                     val softCol = softLuxuryColor(selectedCategory.color)
                                     Surface(
@@ -328,6 +390,9 @@ internal fun TransactionDialog(
                                         }
                                     }
                                 } else {
+                                    if (cat.isNotBlank()) {
+                                        Text("Своя категория: $cat", color = ObsidianTokens.WarmWhite, style = MaterialTheme.typography.bodyMedium)
+                                    }
                                     ObsidianGlassButton(
                                         text = "Выбрать категорию (${availableCategories.size})",
                                         icon = Icons.Rounded.Category,
@@ -336,13 +401,26 @@ internal fun TransactionDialog(
                                         onClick = { categoryPickerOpen = true }
                                     )
                                 }
-                                ObsidianTextField(value = cat, onValueChange = { cat = it }, label = "Или введите свою категорию")
+                                if (advanced || !simple) {
+                                    ObsidianTextField(value = cat, onValueChange = ::selectCategory, label = "Или введите свою категорию")
+                                }
                             }
                         }
                     }
 
-                    item {
-                        DialogGroup("Дополнительно") {
+                    if (simple) {
+                        item {
+                            ObsidianGlassButton(
+                                text = if (advanced) "Скрыть дополнительные поля" else "Дополнительно",
+                                icon = if (advanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                accent = ObsidianTokens.Gold,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                                onClick = { advanced = !advanced }
+                            )
+                        }
+                    }
+                    if (advanced) item {
+                        DialogGroup("Детали операции") {
                             ObsidianTextField(value = note, onValueChange = { note = it }, label = "Комментарий", placeholder = "Необязательно", minLines = 2)
                             ObsidianTextField(value = tags, onValueChange = { tags = it }, label = "Теги", placeholder = "Авто, Дом, Работа")
                             ObsidianTextField(value = dateText, onValueChange = { dateText = it }, label = "Дата и время", supporting = "Формат: дд.мм.гггг чч:мм")
@@ -373,6 +451,14 @@ internal fun TransactionDialog(
                 }
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                if (type == "expense" && previewExpense != null && v != null && v.isFinite() && v > 0.0) {
+                    if (hideBalances) {
+                        Text("Дневной остаток • суммы скрыты", color = ObsidianTokens.MutedBeige,
+                            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+                    } else if (dailyPreview != null) {
+                        EntryBudgetPreview(dailyPreview)
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -382,14 +468,14 @@ internal fun TransactionDialog(
                     ObsidianGoldButton(
                         text = "Сохранить",
                         icon = Icons.Rounded.Check,
-                        enabled = n.isNotBlank() && v != null && v.isFinite() && v > 0 && sourceAccount != null && parsedDate != null && (type != "transfer" || transferValid),
+                        enabled = draftTitle.isNotBlank() && v != null && v.isFinite() && v > 0 && sourceAccount != null && parsedDate != null && (type != "transfer" || transferValid),
                         modifier = Modifier.weight(1.4f),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             save(
                                 Transaction(
                                     id = source?.id ?: System.currentTimeMillis(),
-                                    title = n.trim(),
+                                    title = draftTitle,
                                     amount = v ?: 0.0,
                                     income = type == "income",
                                     accountName = acc,
@@ -421,8 +507,59 @@ internal fun TransactionDialog(
             categories = availableCategories,
             selectedName = cat,
             onClose = { categoryPickerOpen = false },
-            onSelect = { selected -> cat = selected.name; categoryPickerOpen = false }
+            onSelect = { selected -> selectCategory(selected.name); categoryPickerOpen = false }
         )
+    }
+}
+
+@Composable
+private fun EntryAmountField(value: String, onValueChange: (String) -> Unit, currency: String) {
+    OutlinedTextField(
+        value = value, onValueChange = onValueChange, label = { Text("Сумма ($currency)") },
+        placeholder = { Text("0,00") }, modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = ObsidianTokens.FieldBg,
+            unfocusedContainerColor = ObsidianTokens.FieldBg,
+            focusedBorderColor = ObsidianTokens.Gold,
+            focusedLabelColor = ObsidianTokens.Gold,
+            unfocusedLabelColor = ObsidianTokens.MutedBeige,
+            focusedTextColor = ObsidianTokens.WarmWhite,
+            unfocusedTextColor = ObsidianTokens.WarmWhite,
+            cursorColor = ObsidianTokens.Gold
+        )
+    )
+}
+
+@Composable
+private fun EntryBudgetPreview(preview: DailyExpensePreview) {
+    if (preview.status != ExpensePreviewStatus.READY) {
+        val message = when (preview.status) {
+            ExpensePreviewStatus.HIDDEN_ACCOUNT -> "Скрытый счёт не входит в дневной прогноз"
+            ExpensePreviewStatus.OTHER_DATE -> "Дневной остаток показан только для списания сегодня"
+            else -> "Дневной остаток недоступен. Проверьте счета или курсы валют."
+        }
+        Text(message, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelMedium)
+        return
+    }
+    val after = preview.after ?: return
+    val before = preview.before ?: return
+    val accent = if (after > 0.0) ObsidianTokens.Mint else ObsidianTokens.Coral
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.09f)
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Text("Доступно сегодня после расхода", color = ObsidianTokens.MutedBeige,
+                style = MaterialTheme.typography.labelSmall)
+            Text(money(after, preview.currency), color = accent, fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.titleMedium)
+            Text("До: " + money(before, preview.currency) + if (after == 0.0 && after < before) " • Лимит исчерпан" else "",
+                color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 

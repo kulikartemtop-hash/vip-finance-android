@@ -451,6 +451,22 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
 
     fun add(rawT: Transaction) = record(rawT, false)
 
+    // Remember the account only after a new operation is actually recorded.
+    // Preview/cancel and edits never write these preferences.
+    fun addFromEntry(rawT: Transaction) {
+        val count = tx.size
+        add(rawT)
+        if (tx.size > count && rawT.operationType in setOf("income", "expense")) {
+            s.saveQuickEntryAccount(rawT.operationType, rawT.accountName)
+        }
+    }
+
+    fun dailyEntryPreview(draft: Transaction): DailyExpensePreview {
+        val normalized = if (draft.category in setOf("Без категории", "Другое", "Покупки", "Продукты")) applyRulesToTx(draft) else draft
+        return previewDailyExpense(normalized, accounts, tx, budgets, reminders, debts, subscriptions, currency,
+            auto, rates, roundUpStep, goals.firstOrNull { it.id == roundUpGoalId } ?: goals.firstOrNull())
+    }
+
     fun remove(t: Transaction) {
         // Use the canonical persisted transaction, including any automatic savings metadata.
         val stored = tx.firstOrNull { it.id == t.id } ?: return
@@ -1122,6 +1138,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         s.saveTransactions(tx); s.saveBudgets(budgets); s.saveTemplates(templates)
                         s.saveSubscriptions(subscriptions); s.saveCashbackRules(cashbackRules)
                         if (selected == original.name) selected = updatedAccount.name
+                        for (kind in listOf("expense", "income")) {
+                            if (s.loadQuickEntryAccount(kind) == original.name) s.saveQuickEntryAccount(kind, updatedAccount.name)
+                        }
                     }
                 }
                 s.saveAccounts(accounts); if (!guestMode) BalanceWidget.updateAll(context); dialog = ""; editingAccount = null
@@ -1130,8 +1149,15 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 categories = if (categories.any { it.id == category.id }) categories.map { if (it.id == category.id) category else it } else categories + category
                 s.saveCategories(categories); dialog = ""; editingCategory = null
             }
-            "expense" -> TransactionDialog(accounts, categories, rates, false, repeatSource, { dialog = ""; repeatSource = null }) { add(it); dialog = ""; repeatSource = null }
-            "income" -> TransactionDialog(accounts, categories, rates, true, repeatSource, { dialog = ""; repeatSource = null }) { add(it); dialog = ""; repeatSource = null }
+            "expense", "income" -> TransactionDialog(
+                accounts, categories, rates, dialog == "income", repeatSource,
+                { dialog = ""; repeatSource = null },
+                rememberedExpenseAccount = s.loadQuickEntryAccount("expense"),
+                rememberedIncomeAccount = s.loadQuickEntryAccount("income"),
+                history = tx,
+                previewExpense = ::dailyEntryPreview,
+                hideBalances = hideBalances
+            ) { addFromEntry(it); dialog = ""; repeatSource = null }
             "editTransaction" -> editingTransaction?.let { original ->
                 TransactionDialog(accounts, categories, rates, original.income, original, { dialog = ""; editingTransaction = null }) { updated ->
                     replaceTransaction(original, updated)
@@ -1176,7 +1202,14 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             }
             "reminder" -> ReminderDialog({ dialog = "" }) { reminders = reminders + it; s.saveReminders(reminders); if (!guestMode) NotificationHelper.scheduleReminder(context, it); dialog = "" }
             "budget" -> BudgetDialog(accounts, categories, tx, currency, auto, rates, editingBudget, { dialog = ""; editingBudget = null }) { value -> budgets = if (editingBudget == null) budgets + value else budgets.map { if (it.id == value.id) value else it }; s.saveBudgets(budgets); dialog = ""; editingBudget = null }
-            "receiptExpense" -> TransactionDialog(accounts, categories, rates, false, receiptDraft, { dialog = ""; receiptDraft = null }) { add(it); dialog = ""; receiptDraft = null }
+            "receiptExpense" -> TransactionDialog(
+                accounts, categories, rates, false, receiptDraft, { dialog = ""; receiptDraft = null },
+                rememberedExpenseAccount = s.loadQuickEntryAccount("expense"),
+                rememberedIncomeAccount = s.loadQuickEntryAccount("income"),
+                history = tx,
+                previewExpense = ::dailyEntryPreview,
+                hideBalances = hideBalances
+            ) { addFromEntry(it); dialog = ""; receiptDraft = null }
             "settings" -> SettingsDialog(
                 guestMode = guestMode,
                 c = currency,

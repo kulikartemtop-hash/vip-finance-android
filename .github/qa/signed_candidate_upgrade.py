@@ -54,6 +54,9 @@ def dated_transaction(kind,amount,title,day):
     sheet(kind)
     seek({"Доход":"Новый доход","Расход":"Новый расход"}[kind])
     edt("Сумма",0,str(amount));edt("Описание",1,title)
+    # The fresh quick-entry form groups optional fields under a disclosure in newer builds.
+    # Older releases already show this section and tapping its label has no side effect.
+    tap(slow_find("Дополнительно", exact=True))
     slow_find("Дата и время")
     _,nodes=dump()
     fields=[n for n in nodes if n.get("class","").endswith("EditText") and any(re.search(r"\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}",n.get(k,"")) for k in ("text","content-desc"))]
