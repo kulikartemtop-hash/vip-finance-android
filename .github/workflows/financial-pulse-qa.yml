@@ -1,7 +1,7 @@
 name: VIP Finance 18.2.0 convenience cumulative QA
 on:
   push:
-    branches: [feature/vip-18-1-premium-design]
+    branches: [feature/v18-2-convenience]
   workflow_dispatch:
 permissions:
   contents: read

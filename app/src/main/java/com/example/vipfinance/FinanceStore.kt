@@ -27,26 +27,26 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     }
 
     companion object {
-        val DEFAULT_HOME_BLOCKS = listOf(
-            "hero",
-            "quick_actions",
-            "smart_input",
-            "push_inbox",
-            "safe_to_spend",
-            "templates",
-            "accounts",
-            "pulse",
-            "recent",
-            "budgets",
-            "voice"
+        private val LEGACY_HOME_DEFAULT = listOf(
+            "hero", "quick_actions", "smart_input", "push_inbox", "safe_to_spend",
+            "templates", "accounts", "pulse", "recent", "budgets", "voice"
         )
+        val DEFAULT_HOME_BLOCKS = listOf(
+            "hero", "quick_actions", "accounts", "push_inbox", "pulse", "recent",
+            "budgets", "smart_input", "templates", "voice", "safe_to_spend"
+        )
+
+        // Keep custom positions and visibility, but synchronize the unchanged legacy
+        // default with the new Home rendering and its customization settings.
+        internal fun normalizeHomeBlocks(blocks: List<String>): List<String> =
+            if (blocks == LEGACY_HOME_DEFAULT) DEFAULT_HOME_BLOCKS else blocks
 
         fun homeBlockLabel(key: String): String = when (key) {
             "hero" -> "Карточка капитала"
             "quick_actions" -> "Быстрые кнопки"
             "smart_input" -> "Умная строка ввода"
             "push_inbox" -> "Входящие пуши банков"
-            "safe_to_spend" -> "Лимит на сегодня (без пульса)"
+            "safe_to_spend" -> "Лимит на сегодня (резерв без капитала и пульса)"
             "templates" -> "Быстрые шаблоны"
             "accounts" -> "3D-карусель счетов"
             "pulse" -> "Финансовый пульс"
@@ -428,7 +428,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     fun loadHomeBlocks(): List<String> = runCatching {
         val raw = prefs.getString("home_blocks_v13", null) ?: return DEFAULT_HOME_BLOCKS
         val a = JSONArray(raw)
-        buildList { for (i in 0 until a.length()) add(a.getString(i)) }.filter { it in DEFAULT_HOME_BLOCKS }.distinct().ifEmpty { DEFAULT_HOME_BLOCKS }
+        normalizeHomeBlocks(buildList { for (i in 0 until a.length()) add(a.getString(i)) }.filter { it in DEFAULT_HOME_BLOCKS }.distinct().ifEmpty { DEFAULT_HOME_BLOCKS })
     }.getOrDefault(DEFAULT_HOME_BLOCKS)
 
     fun saveHomeBlocks(blocks: List<String>) {
