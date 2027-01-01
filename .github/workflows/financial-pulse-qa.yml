@@ -1,7 +1,7 @@
 name: VIP Finance 18.3.0 analytics cumulative QA
 on:
   push:
-    branches: [feature/v18-2-convenience]
+    branches: [feature/v18-3-analytics]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        suite: [design, monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout, roadmap-home, quick-entry, compact-history, analytics-sankey, analytics-drilldown, budget-indicators]
+        suite: [design, monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout, roadmap-home, quick-entry, compact-history, analytics-sankey, analytics-drilldown, budget-dark, budget-light, budget-privacy, budget-home]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -87,7 +87,7 @@ jobs:
             compact-history) python3 -u .github/qa/compact_history.py ;;
             analytics-sankey) VIP_INTEGRATED_ANALYTICS=1 python3 -u .github/qa/analytics_sankey.py ;;
             analytics-drilldown) python3 -u .github/qa/analytics_drilldown.py ;;
-            budget-indicators) python3 -u .github/qa/budget_indicators.py ;;
+            budget-dark|budget-light|budget-privacy|budget-home) VIP_BUDGET_QA="${SUITE#budget-}" python3 -u .github/qa/budget_indicators.py ;;
             *) exit 2 ;;
           esac
       - name: Capture diagnostics

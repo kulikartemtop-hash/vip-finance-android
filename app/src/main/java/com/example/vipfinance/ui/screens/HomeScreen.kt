@@ -160,7 +160,13 @@ internal fun Home(
     val orderedBlocks = remember(homeBlocks) { homeDisplayBlocks(homeBlocks) }
     val heroVisible = "hero" in orderedBlocks
 
+    // Retain list position and selected-account state while rebuilding one masked subtree.
+    // Avoid incremental child removal in the real-device Compose gap-buffer recomposer.
+    val homeListState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        key(hideBalances) {
     LazyColumn(
+        state = homeListState,
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 128.dp)
     ) {
@@ -439,31 +445,31 @@ internal fun Home(
                                     val spent = budgetSpent(budget, transactions, auto, r)
                                     val spentInDisplay = conv(spent, budget.currency, c, auto, r)
                                     val remaining = budget.limit - spent
-                                    val ratio = if (budget.limit > 0.0) (spent / budget.limit).coerceAtLeast(0.0) else 0.0
-                                    val statusColor = when {
-                                        hideBalances -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        ratio >= 1.0 -> MaterialTheme.colorScheme.error
-                                        ratio >= 0.8 -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.tertiary
-                                    }
+                                    val usage = budgetUsage(spent, budget.limit)
+                                    val statusColor = budgetStatusColor(usage, hideBalances)
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(budget.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                            Text(if (hideBalances) "••••••" else "${(ratio * 100).toInt()}%", color = statusColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Text(if (hideBalances) "••••••" else usage.percentLabel, color = statusColor, style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 144.dp))
                                         }
-                                        if (hideBalances) {
-                                            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant))
-                                        } else {
-                                            VipAnimatedProgressBar(progress = ratio.toFloat(), color = statusColor, height = 7.dp)
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Потрачено ${masked(spentInDisplay, c)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        BudgetStatusBadge(usage, hideBalances)
+                                        BudgetProgressIndicator(usage, hideBalances, height = 7.dp)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("Потрачено ${if (!hideBalances && !spentInDisplay.isFinite()) "—" else masked(spentInDisplay, c)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            val remainder = when {
+                                                !usage.valid -> null
+                                                usage.level == BudgetLevel.EXHAUSTED -> 0.0
+                                                usage.level == BudgetLevel.EXCEEDED -> conv(-remaining, budget.currency, c, auto, r)
+                                                else -> conv(remaining, budget.currency, c, auto, r)
+                                            }
                                             Text(when {
                                                 hideBalances -> "Остаток ••••••"
-                                                remaining >= 0.0 -> "Остаток ${masked(conv(remaining, budget.currency, c, auto, r), c)}"
-                                                else -> "Превышение ${masked(conv(-remaining, budget.currency, c, auto, r), c)}"
-                                            }, style = MaterialTheme.typography.labelSmall, color = if (!hideBalances && remaining < 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                remainder == null || !remainder.isFinite() -> "Остаток —"
+                                                usage.level == BudgetLevel.EXCEEDED -> "Превышение ${masked(remainder, c)}"
+                                                else -> "Остаток ${masked(remainder, c)}"
+                                            }, modifier = Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall,
+                                                color = if (!hideBalances && usage.level == BudgetLevel.EXCEEDED) statusColor else MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
@@ -474,6 +480,8 @@ internal fun Home(
 
                 "voice" -> item(key = "blk_voice") { VoiceInputCard(accounts, categories, onVoiceTransaction) }
             }
+        }
+    }
         }
     }
 

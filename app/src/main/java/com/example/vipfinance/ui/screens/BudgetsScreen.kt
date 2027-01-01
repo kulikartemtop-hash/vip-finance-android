@@ -3,11 +3,15 @@ package com.example.vipfinance.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.vipfinance.*
@@ -23,15 +27,19 @@ internal fun BudgetAiCard(
     rates: Map<String, Double>,
     edit: (Budget) -> Unit,
     collapsed: Boolean,
+    hideBalances: Boolean = false,
     toggle: () -> Unit
 ) {
     val now = System.currentTimeMillis()
-    val insights = budgets.mapNotNull { budget ->
+    val insights = if (hideBalances) emptyList() else budgets.mapNotNull { budget ->
+        if (!budget.limit.isFinite() || budget.limit <= 0.0) return@mapNotNull null
         val bounds = budgetPeriodBounds(budget.period, now)
         val spent = budgetSpent(budget, transactions, auto, rates, now)
         val avg = budgetHistoricalAverage(budget, transactions, auto, rates, now)
+        if (!spent.isFinite() || !avg.isFinite()) return@mapNotNull null
         val elapsed = ((now - bounds.start).toDouble() / (bounds.end - bounds.start).toDouble()).coerceIn(0.05, 1.0)
         val forecast = spent / elapsed
+        if (!forecast.isFinite()) return@mapNotNull null
         val limit = budget.limit
         val forecastRatio = if (limit > 0) forecast / limit else 0.0
         val text = when {
@@ -68,30 +76,45 @@ internal fun BudgetAiCard(
                     Text(if (collapsed) "Развернуть ↓" else "Свернуть ↑", style = MaterialTheme.typography.labelMedium)
                 }
             }
-            if (collapsed) {
-                Text(
-                    if (budgets.isEmpty()) "Создайте бюджет, чтобы получить прогноз расходов."
-                    else "В риске: $over • Внимание: $warning",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (budgets.isEmpty()) {
-                Text("Создайте бюджет — AI сравнит фактические расходы, историю и прогноз.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricCard("В риске", over.toString(), MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                    MetricCard("Внимание", warning.toString(), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                }
-                insights.take(4).forEach { (budget, message, severity) ->
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(budget.name, fontWeight = FontWeight.Bold)
-                            Text((if (severity >= 3) "🔴 " else if (severity == 2) "🟠 " else if (severity == 1) "🔵 " else "🟢 ") + message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { edit(budget) }, contentPadding = PaddingValues(0.dp)) { Text("Изменить бюджет") }
+            // Keep the surrounding layout stable; only the keyed contents of this single
+            // disclosure column are replaced when masking potentially sensitive insights.
+            Box(Modifier.fillMaxWidth()) {
+                key(hideBalances, collapsed, budgets.isEmpty(), insights.isEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (hideBalances) {
+                            Text("Суммы и прогноз скрыты. Отключите приватный режим для просмотра.", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (collapsed) {
+                            Text(
+                                if (budgets.isEmpty()) "Создайте бюджет, чтобы получить прогноз расходов."
+                                else if (insights.isEmpty()) "Для прогноза нужны корректные лимиты."
+                                else "В риске: $over • Внимание: $warning",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (budgets.isEmpty()) {
+                            Text("Создайте бюджет — AI сравнит фактические расходы, историю и прогноз.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (insights.isEmpty()) {
+                            Text("Для прогноза нужны корректные лимиты.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            val dark = MaterialTheme.colorScheme.surface.luminance() <= .5f
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MetricCard("В риске", over.toString(), budgetStatusColor(BudgetLevel.EXCEEDED, dark), Modifier.weight(1f))
+                                MetricCard("Внимание", warning.toString(), budgetStatusColor(BudgetLevel.CAUTION, dark), Modifier.weight(1f))
+                            }
+                            insights.take(4).forEach { (budget, message, severity) ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(budget.name, fontWeight = FontWeight.Bold)
+                                        Text((if (severity >= 3) "Риск • " else if (severity == 2) "Внимание • " else if (severity == 1) "Ориентир • " else "В норме • ") + message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        TextButton(onClick = { edit(budget) }, contentPadding = PaddingValues(0.dp)) { Text("Изменить бюджет") }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -111,6 +134,7 @@ internal fun Budgets(
     categories: List<Category>,
     add: () -> Unit,
     edit: (Budget) -> Unit,
+    hideBalances: Boolean = false,
     remove: (Budget) -> Unit
 ) {
     val now = System.currentTimeMillis()
@@ -126,11 +150,30 @@ internal fun Budgets(
     val uniqueMatched = allMatched.distinctBy { it.id }
     val uniqueSpent = uniqueMatched.sumOf { conv(it.amount, it.currency, c, auto, rates) }
     val totalRemaining = totalLimit - totalSpent
-    val totalPercent = if (totalLimit > 0) (totalSpent / totalLimit * 100).coerceAtLeast(0.0) else 0.0
-    val exceeded = current.count { it.first.limit > 0 && it.second > it.first.limit + 0.000001 }
+    val usages = current.associate { (budget, spent) -> budget.id to budgetUsage(spent, budget.limit) }
+    val invalid = usages.values.count { !it.valid }
+    val invalidLimits = current.count { (budget, _) -> !budget.limit.isFinite() || budget.limit <= 0.0 }
+    val summary = when {
+        invalidLimits > 0 -> BudgetUsage.invalid("Есть некорректные лимиты")
+        invalid > 0 -> BudgetUsage.invalid("Есть бюджеты без данных")
+        else -> budgetUsage(totalSpent, totalLimit)
+    }
+    val exceeded = usages.values.count { it.level == BudgetLevel.EXCEEDED }
+    val exhausted = usages.values.count { it.level == BudgetLevel.EXHAUSTED }
+    val urgent = usages.values.count { it.level == BudgetLevel.URGENT }
+    val caution = usages.values.count { it.level == BudgetLevel.CAUTION }
+    fun display(amount: Double, currency: String): String = when {
+        hideBalances -> "••••••"
+        !amount.isFinite() -> "—"
+        else -> money(amount, currency)
+    }
     var aiCollapsed by remember { mutableStateOf(false) }
 
+    val budgetListState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        key(hideBalances) {
     LazyColumn(
+        state = budgetListState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 104.dp)
@@ -141,26 +184,47 @@ internal fun Budgets(
                     VipSectionHeader(
                         eyebrow = "Контроль лимитов",
                         title = "Бюджеты",
-                        subtitle = "${budgets.size} лимитов • превышено: $exceeded",
+                        subtitle = if (hideBalances) "${budgets.size} лимитов" else "${budgets.size} лимитов • превышено: $exceeded",
                         action = { Button(onClick = add, shape = RoundedCornerShape(14.dp)) { Text("+ Бюджет", fontWeight = FontWeight.Bold) } }
                     )
                     if (budgets.isNotEmpty()) {
+                        val statusColor = budgetStatusColor(summary, hideBalances)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricCard("Лимит", money(totalLimit, c), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                            MetricCard("Учтено", money(totalSpent, c), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                            MetricCard("Лимит", display(totalLimit, c), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                            MetricCard("Учтено", display(totalSpent, c), if (hideBalances) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, Modifier.weight(1f))
                         }
-                        VipAnimatedProgressBar(
-                            progress = (totalPercent / 100.0).toFloat(),
-                            color = if (exceeded > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                            height = 9.dp
-                        )
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Text("${totalPercent.toInt()}% использовано", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Остаток: ${money(totalRemaining, c)}", fontWeight = FontWeight.Bold, color = if (totalRemaining >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            BudgetStatusBadge(summary, hideBalances, Modifier.weight(1f))
+                            Text(if (hideBalances) "••••••" else if (summary.valid) "${summary.percentLabel} использовано" else "—",
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = statusColor, textAlign = TextAlign.End)
                         }
-                        if (allMatched.size != uniqueMatched.size) {
-                            Text("Бюджеты пересекаются. Расходы без повторов: ${money(uniqueSpent, c)}.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        BudgetProgressIndicator(summary, hideBalances)
+                        Text(when {
+                            hideBalances -> "Остаток: ••••••"
+                            !summary.valid -> "Общий процент и остаток недоступны"
+                            summary.level == BudgetLevel.EXCEEDED -> "Превышение: ${display(-totalRemaining, c)}"
+                            summary.level == BudgetLevel.EXHAUSTED -> "Остаток: ${display(0.0, c)}"
+                            else -> "Остаток: ${display(totalRemaining, c)}"
+                        }, fontWeight = FontWeight.Bold, color = if (!hideBalances && summary.level == BudgetLevel.EXCEEDED) statusColor else MaterialTheme.colorScheme.onSurface)
+                        // Do not remove sibling Text nodes when privacy changes; mask the
+                        // values in place. Separate limits can be exhausted even with a healthy total.
+                        Text(when {
+                            hideBalances -> "Статус отдельных бюджетов скрыт"
+                            exceeded + exhausted + urgent + caution + invalid == 0 -> "Все отдельные бюджеты в норме."
+                            else -> "Отдельные бюджеты: " + listOfNotNull(
+                                "превышено $exceeded".takeIf { exceeded > 0 },
+                                "исчерпано $exhausted".takeIf { exhausted > 0 },
+                                "почти исчерпано $urgent".takeIf { urgent > 0 },
+                                "внимание $caution".takeIf { caution > 0 },
+                                "нет корректного лимита $invalidLimits".takeIf { invalidLimits > 0 },
+                                "нет данных ${invalid - invalidLimits}".takeIf { invalid > invalidLimits }
+                            ).joinToString(" • ")
+                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(when {
+                            hideBalances -> "Подробности расходов скрыты."
+                            allMatched.size != uniqueMatched.size -> "Бюджеты пересекаются. Расходы без повторов: ${display(uniqueSpent, c)}."
+                            else -> "Бюджеты не пересекаются."
+                        }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -177,47 +241,54 @@ internal fun Budgets(
             }
         }
         items(current, key = { it.first.id }) { (x, spent) ->
-            val ratio = if (x.limit > 0) spent / x.limit else 0.0
+            val usage = usages.getValue(x.id)
             val remaining = x.limit - spent
-            val status = when {
-                spent > x.limit + 0.000001 -> "Лимит превышен"
-                spent >= x.limit - 0.000001 -> "Лимит исчерпан"
-                spent >= x.limit * .9 -> "Осталось меньше 10%"
-                spent >= x.limit * .75 -> "Использовано >75%"
-                else -> "В норме"
-            }
-            val statusColor = when {
-                spent >= x.limit -> MaterialTheme.colorScheme.error
-                spent >= x.limit * .75 -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.primary
-            }
+            val statusColor = budgetStatusColor(usage, hideBalances)
             VipCard(modifier = Modifier.fillMaxWidth(), borderColor = statusColor.copy(alpha = 0.28f)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Text(x.name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(listOf(x.period, if (x.matchingMode == BUDGET_MATCH_SMART) "По названию" else x.category.ifBlank { "Все категории" }, x.accountName.ifBlank { "Все счета" }).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Учтено операций: ${matched[x.id].orEmpty().size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (hideBalances) "Количество операций скрыто" else "Учтено операций: ${matched[x.id].orEmpty().size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("${(ratio * 100).toInt()}%", fontWeight = FontWeight.ExtraBold, color = statusColor, style = MaterialTheme.typography.titleMedium)
+                        Text(if (hideBalances) "••••••" else usage.percentLabel, modifier = Modifier.widthIn(max = 144.dp), fontWeight = FontWeight.ExtraBold, color = statusColor,
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    VipAnimatedProgressBar(progress = ratio.toFloat(), color = statusColor, height = 8.dp)
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        Column { Text("Потрачено", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(money(spent, x.currency), fontWeight = FontWeight.Bold) }
-                        Column(horizontalAlignment = Alignment.End) { Text("Осталось", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(money(remaining, x.currency), fontWeight = FontWeight.Bold, color = if (remaining >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
-                    }
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text(status, style = MaterialTheme.typography.labelMedium, color = statusColor, fontWeight = FontWeight.SemiBold)
-                        Row {
-                            TextButton(onClick = { edit(x) }) { Text("Изменить") }
-                            TextButton(onClick = { remove(x) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                    BudgetStatusBadge(usage, hideBalances)
+                    BudgetProgressIndicator(usage, hideBalances)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Потрачено", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(display(spent, x.currency), fontWeight = FontWeight.Bold)
                         }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                            val label = when {
+                                hideBalances || !usage.valid -> "Остаток"
+                                usage.level == BudgetLevel.EXCEEDED -> "Превышение"
+                                else -> "Осталось"
+                            }
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(when {
+                                hideBalances -> "••••••"
+                                !usage.valid -> "—"
+                                usage.level == BudgetLevel.EXHAUSTED -> display(0.0, x.currency)
+                                usage.level == BudgetLevel.EXCEEDED -> display(-remaining, x.currency)
+                                else -> display(remaining, x.currency)
+                            }, fontWeight = FontWeight.Bold, color = if (!hideBalances && usage.level == BudgetLevel.EXCEEDED) statusColor else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
+                        TextButton(onClick = { edit(x) }) { Text("Изменить") }
+                        TextButton(onClick = { remove(x) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
         }
         item {
-            BudgetAiCard(budgets, transactions, c, auto, rates, edit, aiCollapsed) { aiCollapsed = !aiCollapsed }
+            BudgetAiCard(budgets, transactions, c, auto, rates, edit, aiCollapsed, hideBalances) { aiCollapsed = !aiCollapsed }
+        }
+    }
         }
     }
 }

@@ -19,16 +19,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.FinancialPulse
+import com.example.vipfinance.BudgetLevel
+import com.example.vipfinance.BudgetUsage
+import com.example.vipfinance.budgetUsage
 import com.example.vipfinance.money
 import com.example.vipfinance.ui.theme.LocalVipFinish
 import java.text.SimpleDateFormat
@@ -74,19 +79,13 @@ internal fun FinancialPulseCard(
     } ?: "До конца месяца"
     val horizon = SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date(pulse.horizon))
     val risk = pulse.budgetRisk
+    val usage = risk?.takeIf { it.limitKnown }?.let { budgetUsage(it.usedRatio, 1.0) }
     val riskLabel = when {
         hidden -> "Сведения скрыты"
         pulse.budgetCount == 0 -> "Добавьте бюджет для контроля"
-        risk == null || !risk.limitKnown -> "Нет данных для оценки"
-        risk.usedRatio >= 1 -> "Лимит исчерпан"
-        risk.expectedRatio >= 1 -> "Есть риск превышения"
-        else -> "Лимиты под контролем"
-    }
-    val riskColor = when {
-        hidden || risk == null || !risk.limitKnown -> muted
-        risk.usedRatio >= 1 -> negative
-        risk.expectedRatio >= 1 -> highlight
-        else -> positive
+        risk == null -> "Нет корректного лимита для оценки"
+        !risk.limitKnown -> "Нет данных для оценки"
+        else -> usage?.statusLabel ?: "Нет данных для оценки"
     }
     Box(modifier.fillMaxWidth().clip(shape)
         .background(Brush.linearGradient(listOf(top, middle, bottom)))
@@ -176,12 +175,24 @@ internal fun FinancialPulseCard(
             HorizontalDivider(color = accent.copy(alpha = .20f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(riskLabel, color = riskColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    if (!hidden && risk?.limitKnown == true) {
-                        Text("${risk.name} · использовано ${(risk.usedRatio * 100).coerceAtMost(9999.0).toInt()}%",
-                            color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (!hidden && pulse.incomplete && available != null) Text("Часть лимитов без курса валют", color = muted, style = MaterialTheme.typography.labelSmall)
+                    // Stable nodes through hiding/unhiding: change the values, never remove the
+                    // badge or the detail nodes during the same recomposition as the money cards.
+                    BudgetStatusBadge(usage ?: BudgetUsage.invalid(riskLabel), hidden,
+                        darkSurface = true, hiddenLabel = "Сведения скрыты")
+                    val detail = if (!hidden && risk != null && usage?.valid == true)
+                        "${risk.name} · использовано ${usage.percentLabel}" else ""
+                    Text(detail, modifier = if (detail.isEmpty()) Modifier.height(0.dp).clearAndSetSemantics { } else Modifier,
+                        color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Actual consumption and forecast risk are different signals.
+                    val warning = !hidden && risk != null && usage?.valid == true &&
+                        usage.level != BudgetLevel.EXCEEDED && usage.level != BudgetLevel.EXHAUSTED && risk.expectedRatio >= 1.0
+                    Text(if (warning) "Есть риск превышения" else "",
+                        modifier = if (warning) Modifier else Modifier.height(0.dp).clearAndSetSemantics { },
+                        color = budgetStatusColor(BudgetLevel.URGENT, true), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    val incompleteNote = !hidden && pulse.incomplete && available != null
+                    Text(if (incompleteNote) "Часть лимитов без курса валют" else "",
+                        modifier = if (incompleteNote) Modifier else Modifier.height(0.dp).clearAndSetSemantics { },
+                        color = muted, style = MaterialTheme.typography.labelSmall)
                 }
                 TextButton(onClick = onBudgets, colors = ButtonDefaults.textButtonColors(contentColor = highlight)) {
                     Text("Бюджеты")
@@ -208,10 +219,14 @@ private fun PulseMetric(label: String, value: String, text: Color, muted: Color,
 @Composable
 private fun PulseValue(value: String, color: Color, large: Boolean, hidden: Boolean) {
     val style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium
-    // Hiding balances must remove previous amounts immediately rather than fade them out.
-    if (hidden) Text(value, color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold, style = style)
-    else AnimatedContent(targetState = value, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(190)) }, label = "pulseMoney") { amount ->
-        Text(amount, color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
-            style = style, maxLines = 2, overflow = TextOverflow.Clip)
+    // Animate only the new visible string's opacity, never retain an old amount in
+    // AnimatedContent when privacy changes. The Text layout node remains stable.
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(value, hidden) {
+        reveal.snapTo(if (hidden) 1f else .78f)
+        if (!hidden) reveal.animateTo(1f, tween(240))
     }
+    Text(value, modifier = Modifier.graphicsLayer { alpha = if (hidden) 1f else reveal.value },
+        color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        style = style, maxLines = 2, overflow = TextOverflow.Clip)
 }
