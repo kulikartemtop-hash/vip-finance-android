@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vipfinance.FinancialPulse
+import com.example.vipfinance.BudgetLevel
+import com.example.vipfinance.budgetUsage
 import com.example.vipfinance.money
 import com.example.vipfinance.ui.theme.LocalVipFinish
 import java.text.SimpleDateFormat
@@ -74,19 +76,13 @@ internal fun FinancialPulseCard(
     } ?: "До конца месяца"
     val horizon = SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date(pulse.horizon))
     val risk = pulse.budgetRisk
+    val usage = risk?.takeIf { it.limitKnown }?.let { budgetUsage(it.usedRatio, 1.0) }
     val riskLabel = when {
         hidden -> "Сведения скрыты"
         pulse.budgetCount == 0 -> "Добавьте бюджет для контроля"
-        risk == null || !risk.limitKnown -> "Нет данных для оценки"
-        risk.usedRatio >= 1 -> "Лимит исчерпан"
-        risk.expectedRatio >= 1 -> "Есть риск превышения"
-        else -> "Лимиты под контролем"
-    }
-    val riskColor = when {
-        hidden || risk == null || !risk.limitKnown -> muted
-        risk.usedRatio >= 1 -> negative
-        risk.expectedRatio >= 1 -> highlight
-        else -> positive
+        risk == null -> "Нет корректного лимита для оценки"
+        !risk.limitKnown -> "Нет данных для оценки"
+        else -> usage?.statusLabel ?: "Нет данных для оценки"
     }
     Box(modifier.fillMaxWidth().clip(shape)
         .background(Brush.linearGradient(listOf(top, middle, bottom)))
@@ -176,10 +172,19 @@ internal fun FinancialPulseCard(
             HorizontalDivider(color = accent.copy(alpha = .20f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(riskLabel, color = riskColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    if (!hidden && risk?.limitKnown == true) {
-                        Text("${risk.name} · использовано ${(risk.usedRatio * 100).coerceAtMost(9999.0).toInt()}%",
-                            color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (!hidden && usage != null) {
+                        BudgetStatusBadge(usage, hidden = false, darkSurface = true)
+                        if (risk != null && usage.valid) {
+                            Text("${risk.name} · использовано ${usage.percentLabel}",
+                                color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            // Actual consumption and forecast risk are different signals.
+                            if (usage.level != BudgetLevel.EXCEEDED && usage.level != BudgetLevel.EXHAUSTED && risk.expectedRatio >= 1.0) {
+                                Text("Есть риск превышения", color = budgetStatusColor(BudgetLevel.URGENT, true),
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else {
+                        Text(riskLabel, color = muted, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
                     if (!hidden && pulse.incomplete && available != null) Text("Часть лимитов без курса валют", color = muted, style = MaterialTheme.typography.labelSmall)
                 }
