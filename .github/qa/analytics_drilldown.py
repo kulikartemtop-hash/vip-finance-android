@@ -2,7 +2,6 @@
 from financial_pulse import *
 from premium_dialogs import reopen_home
 from compact_history import navigate_dock
-from calendar_day import action_above_dock
 
 DAY=datetime.now()
 TODAY=DAY.strftime("%d.%m")
@@ -45,20 +44,87 @@ def seed():
     reopen_home()
     assert_amount("drill_seed_balance",20000)
 
+def dock_top(ns):
+    height=max(bounds(n)[3] for n in ns)
+    candidates=[]
+    for node in ns:
+        if bounds(node)[1]<height/2: continue
+        labels={item.get("text") for item in node.iter("node")}
+        if {"Главная","Меню"} <= labels: candidates.append(bounds(node)[1])
+    assert candidates,"Floating dock not found"
+    return min(candidates)
+
+def above_dock(node,ns):
+    b=bounds(node)
+    return 250<b[1]<b[3]<dock_top(ns)-8
+
+def scroll_chart_margin(direction,before,target=None):
+    # Sankey and donut selectors can consume a central swipe. Locate the real
+    # vertical scroll container and gesture on its padded edge, not its chart.
+    columns=[n for n in before if n.get("scrollable")=="true" and
+             bounds(n)[3]-bounds(n)[1]>.8*(bounds(n)[2]-bounds(n)[0]) and
+             bounds(n)[2]>bounds(n)[0]]
+    assert columns,("Chart viewport missing",values(before))
+    node=max(columns,key=lambda n:(bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1]))
+    x0,y0,x1,y1=bounds(node)
+    limit=min(y1,dock_top(before))
+    span=limit-y0
+    assert span>250,(bounds(node),limit)
+    inset=min(26,max(12,(x1-x0)//40))
+    midpoint=int(y0+.52*span)
+    distance=int(.30*span)
+    if target is not None:
+        b=bounds(target)
+        needed=b[3]-(limit-40) if direction>0 else 280-b[1]
+        distance=max(140,min(distance,max(0,needed)+130))
+    ylow=max(y0+60,midpoint-distance//2)
+    yhigh=min(limit-60,ylow+distance)
+    def signature(nodes):
+        return sorted(((n.get("text") or n.get("content-desc"),tuple(bounds(n))) for n in nodes
+            if (n.get("text") or n.get("content-desc")) and
+            y0<bounds(n)[1] and bounds(n)[3]<limit and bounds(n)[2]>x0 and bounds(n)[0]<x1))
+    original=signature(before)
+    for x in (x1-inset,x0+inset):
+        adb("shell","input","swipe",x,yhigh if direction>0 else ylow,x,ylow if direction>0 else yhigh,480)
+        time.sleep(.55)
+        _,after=dump()
+        moved=signature(after)!=original
+        print("CHART_SCROLL",direction,"x",x,"viewport_moved",moved,flush=True)
+        if moved:return True
+    return False
+
 def safe_tap(label):
-    n=action_above_dock(label)
-    print(f"CHART TAP {label} {bounds(n)}",flush=True)
-    tap(n)
+    # Search in both directions. A label exposed in the tree behind the dock
+    # is not an actionable target; remeasure after each verified scroll.
+    for direction in (1,-1):
+        for _ in range(28):
+            _,ns=dump()
+            options=match(ns,label)
+            if options:
+                visible=[n for n in options if above_dock(n,ns)]
+                if visible:
+                    target=max(visible,key=lambda n:(n.get("clickable")=="true",(bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1])))
+                    print(f"CHART TAP {label} {bounds(target)} dock_top={dock_top(ns)}",flush=True)
+                    tap(target)
+                    return
+                target=options[0]
+                step=-1 if bounds(target)[1]<=250 else 1
+                print(f"CHART CLIPPED {label} {bounds(target)} dock_top={dock_top(ns)}",flush=True)
+                moved=scroll_chart_margin(step,ns,target)
+            else:
+                moved=scroll_chart_margin(direction,ns)
+            if not moved:break
+    raise AssertionError(f"Chart target {label} not fully visible above dock: {values(ns)}")
 
 def chart_top(marker):
     # Source chart scroll is intentionally preserved when returning from operations.
     # Scroll to the top only when the following test needs period controls.
-    for _ in range(18):
+    for _ in range(24):
         _,ns=dump()
-        if match(ns,marker): return
-        adb("shell","input","swipe",540,700,540,1500,350)
-        time.sleep(.4)
-    raise AssertionError(f"Chart header {marker} not found: {values(ns)}")
+        if any(bounds(n)[3]>bounds(n)[1] and bounds(n)[3]<dock_top(ns) for n in match(ns,marker)): return
+        if not scroll_chart_margin(-1,ns):break
+    _,ns=dump()
+    assert any(bounds(n)[3]>bounds(n)[1] and bounds(n)[3]<dock_top(ns) for n in match(ns,marker)),f"Chart header {marker} not reachable: {values(ns)}"
 
 def active_ops_tab():
     _,ns=dump()
