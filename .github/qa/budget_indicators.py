@@ -250,8 +250,16 @@ def home_pulse():
     assert "125%" not in obs and "QAExceeded" not in obs,obs
     snap("budget_pulse_private")
     click("Скрыть баланс")
-    home();assert_amount("budget_home_balance",10000)
-    return "Home and financial pulse use actual same status scale; exceeded risk and privacy correctly displayed"
+    _,kept=dump()
+    assert match(kept,"ФИНАНСОВЫЙ ПУЛЬС"),("Pulse scroll position lost on reveal",values(kept))
+    ns=find_label_frame("QAExceeded · использовано 125%")
+    obs=visible_text(ns)
+    assert "Лимит превышен" in obs and "QAExceeded · использовано 125%" in obs,obs
+    snap("budget_pulse_restored")
+    # Already on Home: the same tab deliberately retains scroll position, so
+    # perform a real upward navigation to the total instead of assuming a reset.
+    top();seek("ОБЩИЙ БАЛАНС");assert_amount("budget_home_balance",10000)
+    return "Home thresholds, selected-account and viewport preserved across live hide/reveal; pulse actual 125% restores; ledger unchanged"
 
 if __name__=="__main__":
     suite=os.environ.get("VIP_BUDGET_QA","dark")
