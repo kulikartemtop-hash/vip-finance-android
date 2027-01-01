@@ -51,7 +51,7 @@ def frame_pulse(name):
         _,ns=dump()
         top=match(ns,"ФИНАНСОВЫЙ ПУЛЬС")
         bottom=match(ns,"Детали прогноза") or match(ns,"Календарь")
-        if top and bottom and match(ns,"Доступно сегодня") and match(ns,"Платежи впереди"):
+        if top and bottom and match(ns,"Дневной ориентир") and match(ns,"Платежи впереди"):
             time.sleep(1.5)
             return snap(name)
         if top and center(top[0])[1] < 230:
@@ -82,7 +82,7 @@ def choose(title,key):
     select_theme(title)
     ns=frame_pulse("pulse_"+key)
     observed=" | ".join(values(ns))
-    for label in ("ФИНАНСОВЫЙ ПУЛЬС","До зарплаты","Доступно сегодня","Прогноз остатка","Платежи впереди","13 990,00","Траты сегодня","Ориентир/день"):
+    for label in ("ФИНАНСОВЫЙ ПУЛЬС","До зарплаты","Дневной ориентир","Прогноз остатка","Платежи впереди","13 990,00","Траты сегодня","Ориентир/день"):
         assert label in observed, (label,observed)
     return "Real dashboard screenshot with selected theme and live forecast"
 

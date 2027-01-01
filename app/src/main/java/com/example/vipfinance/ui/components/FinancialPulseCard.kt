@@ -40,7 +40,7 @@ import kotlin.math.sin
 @Composable
 internal fun FinancialPulseCard(
     pulse: FinancialPulse, hidden: Boolean, onCalendar: () -> Unit, onBudgets: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier, dailyShownInHero: Boolean = false
 ) {
     val finish = LocalVipFinish.current
     val accent by animateColorAsState(finish.accent, tween(480), label = "pulseAccent")
@@ -90,7 +90,7 @@ internal fun FinancialPulseCard(
     }
     Box(modifier.fillMaxWidth().clip(shape)
         .background(Brush.linearGradient(listOf(top, middle, bottom)))
-        .border(1.dp, Brush.linearGradient(listOf(highlight.copy(alpha = .75f), accent.copy(alpha = .16f), highlight.copy(alpha = .30f))), shape)) {
+        .border(.8.dp, Brush.linearGradient(listOf(highlight.copy(alpha = .38f), accent.copy(alpha = .10f), highlight.copy(alpha = .20f))), shape)) {
         Canvas(Modifier.matchParentSize()) {
             val phase = shimmer.value
             val glowCenter = Offset(size.width * .86f, size.height * .13f)
@@ -100,35 +100,43 @@ internal fun FinancialPulseCard(
             drawRect(Brush.linearGradient(listOf(Color.Transparent, highlight.copy(alpha = .075f), Color.Transparent),
                 start = Offset(shineX - size.width * .22f, 0f), end = Offset(shineX + size.width * .22f, size.height)))
         }
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Box(Modifier.size(35.dp).clip(RoundedCornerShape(11.dp))
-                    .background(Brush.linearGradient(listOf(highlight.copy(alpha = .20f), accent.copy(alpha = .05f))))
-                    .border(1.dp, accent.copy(alpha = .38f), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                    .background(Brush.linearGradient(listOf(highlight.copy(alpha = .20f), accent.copy(alpha = .05f)))), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.ShowChart, null, tint = highlight, modifier = Modifier.size(21.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text("ФИНАНСОВЫЙ ПУЛЬС", color = highlight, fontWeight = FontWeight.ExtraBold,
                         style = MaterialTheme.typography.labelLarge, letterSpacing = 1.1.sp)
                     Text(if (hidden) "Приватный режим" else "$incomeLabel • $horizon", color = muted,
-                        style = MaterialTheme.typography.labelSmall)
+                        style = MaterialTheme.typography.bodySmall)
                 }
-                Text("VIP", color = highlight, fontWeight = FontWeight.Black,
-                    style = MaterialTheme.typography.labelSmall, letterSpacing = 1.6.sp)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Доступно сегодня", color = muted, style = MaterialTheme.typography.bodySmall)
-                    PulseValue(display(available), if (ready && available == 0.0) negative else text, large = true, hidden = hidden)
-                    Text(when {
-                        hidden -> "Суммы скрыты"
-                        available == null && pulse.incomplete -> "Нужны курсы валют"
-                        available == null -> "Добавьте счёт для расчёта"
-                        available == 0.0 -> "Сначала обязательные платежи"
-                        else -> "Ориентир, не банковский лимит"
-                    }, color = muted, style = MaterialTheme.typography.labelSmall)
+                    if (dailyShownInHero) {
+                        Text("Дневной ориентир", color = text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(when {
+                            hidden -> "Суммы скрыты"
+                            available == null && pulse.incomplete -> "Нужны курсы валют"
+                            available == null -> "Добавьте счёт для расчёта"
+                            available == 0.0 -> "Сначала обязательные платежи"
+                            else -> "Доля дневного ориентира уже израсходована"
+                        }, color = muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Доступно сегодня", color = text, style = MaterialTheme.typography.bodyMedium)
+                        PulseValue(display(available), if (ready && available == 0.0) negative else text, large = true, hidden = hidden)
+                        Text(when {
+                            hidden -> "Суммы скрыты"
+                            available == null && pulse.incomplete -> "Нужны курсы валют"
+                            available == null -> "Добавьте счёт для расчёта"
+                            available == 0.0 -> "Сначала обязательные платежи"
+                            else -> "Ориентир, не банковский лимит"
+                        }, color = muted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Box(Modifier.size(89.dp).semantics {
+                Box(Modifier.size(if (dailyShownInHero) 75.dp else 89.dp).semantics {
                     contentDescription = if (ready) "Использовано дневного ориентира ${(ratio * 100).toInt()} процентов" else "Дневной ориентир"
                 }, contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
@@ -158,12 +166,12 @@ internal fun FinancialPulseCard(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PulseMetric(if (pulse.averageDailyExpense != null && !hidden) "Прогноз остатка" else "После платежей",
-                    display(pulse.projectedBalance), if (!hidden && (pulse.projectedBalance ?: 0.0) < 0) negative else text, muted, accent, Modifier.weight(1f), hidden)
-                PulseMetric("Платежи впереди", display(pulse.reserved), text, muted, accent, Modifier.weight(1f), hidden)
+                    display(pulse.projectedBalance), if (!hidden && (pulse.projectedBalance ?: 0.0) < 0) negative else text, muted, Modifier.weight(1f), hidden)
+                PulseMetric("Платежи впереди", display(pulse.reserved), text, muted, Modifier.weight(1f), hidden)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PulseMetric("Траты сегодня", display(pulse.spentToday), text, muted, accent, Modifier.weight(1f), hidden)
-                PulseMetric("Ориентир/день", display(pulse.todayAllowance), text, muted, accent, Modifier.weight(1f), hidden)
+                PulseMetric("Траты сегодня", display(pulse.spentToday), text, muted, Modifier.weight(1f), hidden)
+                PulseMetric("Ориентир/день", display(pulse.todayAllowance), text, muted, Modifier.weight(1f), hidden)
             }
             HorizontalDivider(color = accent.copy(alpha = .20f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -190,11 +198,9 @@ internal fun FinancialPulseCard(
 }
 
 @Composable
-private fun PulseMetric(label: String, value: String, text: Color, muted: Color, accent: Color, modifier: Modifier, hidden: Boolean) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = .16f))
-        .border(1.dp, accent.copy(alpha = .13f), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+private fun PulseMetric(label: String, value: String, text: Color, muted: Color, modifier: Modifier, hidden: Boolean) {
+    Column(modifier.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
         PulseValue(value, text, large = false, hidden = hidden)
     }
 }
