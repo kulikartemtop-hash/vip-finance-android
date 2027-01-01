@@ -1,0 +1,77 @@
+name: VIP Finance exact cumulative quick-entry QA retry
+on:
+  push:
+    branches: [feature/convenience-qa-signed]
+    paths:
+      - '.github/qa/quick_entry.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    name: Real quick entry Android UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
+      - name: Verify cumulative APK artifact source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18422184681" --jq .workflow_run.head_sha)" = 569f9fc899a7c253fb92a368cb0a8282e25ce85e
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18422184681" --jq .workflow_run.id)" = 53194718737
+      - uses: actions/download-artifact@v4
+        with:
+          name: vip-18-20-debug
+          run-id: 53194718737
+          github-token: ${{ github.token }}
+          path: app/build/outputs/apk/debug
+      - name: Boot emulator
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swangle -feature -Vulkan -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          adb shell settings put global animator_duration_scale 1
+      - name: Quick entry scenarios
+        run: python3 -u .github/qa/quick_entry.py
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          timeout 15 adb logcat -d -v brief > qa-results/logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: convenience-quick-entry-diagnostic
+          path: qa-results/
+          retention-days: 14

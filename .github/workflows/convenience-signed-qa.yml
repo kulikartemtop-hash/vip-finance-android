@@ -2,6 +2,9 @@ name: VIP Finance 18.2.0 convenience signed upgrade QA
 on:
   push:
     branches: [feature/convenience-qa-signed]
+    paths:
+      - '.github/qa/signed_candidate_upgrade.py'
+      - '.github/qa/convenience_upgrade.py'
   workflow_dispatch:
 permissions:
   contents: read

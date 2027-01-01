@@ -1,6 +1,6 @@
 """Quick entry and daily budget, real Android UI on synthetic data only."""
 from functional import *
-from signed_candidate_upgrade import start, slow_find, device_day
+from signed_candidate_upgrade import start, slow_find, device_day, set_field
 from datetime import datetime, timedelta
 
 def prefs():
@@ -38,6 +38,35 @@ def seed():
     assert_amount("quick_initial_total",13000)
     assert prefs().get("quick_entry_account_expense") is None
     return "Fresh synthetic balances; a future salary sets a five-day horizon"
+
+def verified_description(text):
+    # Emulator software rendering can coalesce the last input events while its IME
+    # is opening. Verify the actual editable value before ever pressing Save.
+    edt("Описание",1,text)
+    def edit_nodes():
+        _,nodes=dump()
+        fields=[n for n in nodes if n.get("class","").endswith("EditText") and
+                bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+        fields.sort(key=lambda n:center(n)[1])
+        return fields
+    for attempt in range(3):
+        fields=edit_nodes()
+        if any(n.get("text")==text for n in fields):
+            print("VERIFIED description:",text,flush=True)
+            return
+        assert len(fields)>=2,[(n.get("text"),bounds(n)) for n in fields]
+        target=(match(fields,"Описание") or [fields[1]])[0]
+        print("Retry description; actual:",target.get("text"),flush=True)
+        before=os.environ.get("VIP_PACED_INPUT")
+        os.environ["VIP_PACED_INPUT"]="1"
+        try:
+            # set_field clears up to 24 characters and paces every new character.
+            set_field(target,text)
+        finally:
+            if before is None: os.environ.pop("VIP_PACED_INPUT",None)
+            else: os.environ["VIP_PACED_INPUT"]=before
+    fields=edit_nodes()
+    assert any(n.get("text")==text for n in fields),[(n.get("text"),bounds(n)) for n in fields]
 
 def open_expense():
     sheet("Расход")
@@ -83,7 +112,7 @@ def repeat_and_independent_income():
     adb("shell","am","force-stop",PKG);start()
     open_expense()
     edt("Сумма",0,"100")
-    edt("Описание",1,"QARepeat")
+    verified_description("QARepeat")
     # No account selection. Choose the other frequent category directly.
     slow_find("Частые категории")
     tap(slow_find("Транспорт",exact=True))
@@ -115,7 +144,7 @@ def privacy_and_hidden_fallback():
     file=OUT/"quick_hidden_fixture.xml";ET.ElementTree(root).write(file,encoding="utf-8",xml_declaration=True)
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],input=file.read_bytes(),check=True)
     start()
-    open_expense();edt("Сумма",0,"50");edt("Описание",1,"QAHiddenDefault")
+    open_expense();edt("Сумма",0,"50");verified_description("QAHiddenDefault")
     labels=" | ".join(values(snap("quick_hidden_preview")))
     assert "Дневной остаток • суммы скрыты" in labels and "Доступно сегодня после расхода" not in labels,labels
     save()
