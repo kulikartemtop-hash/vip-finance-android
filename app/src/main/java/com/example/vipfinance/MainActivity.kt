@@ -1025,7 +1025,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
-                                "Аналитика" -> Analytics(tx, currency, auto, rates)
+                                "Аналитика" -> Analytics(tx, currency, auto, rates, accounts, hideBalances)
                                 "Итоги месяца" -> MonthlyReportScreen(tx, accounts, currency, auto, rates, envelopeConfig.wantsCategories, hideBalances)
                                 "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, subscriptions, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
                                 "Конвертер" -> Converter(currency, rates, loading, rateTime)

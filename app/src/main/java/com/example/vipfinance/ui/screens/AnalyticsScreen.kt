@@ -38,7 +38,7 @@ private val donutPalette = listOf(
 )
 
 @Composable
-internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<String, Double>) {
+internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<String, Double>, accounts: List<Account> = emptyList(), hideBalances: Boolean = false) {
     var preset by remember { mutableStateOf("Месяц") }
     var fromText by remember { mutableStateOf("") }
     var toText by remember { mutableStateOf("") }
@@ -71,7 +71,7 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
             parsedCustomFrom == null || parsedCustomTo == null ||
             parsedCustomFrom > parsedCustomTo
         )
-    val periodTx = if (invalidCustomRange || from > minOf(to, System.currentTimeMillis())) emptyList() else tx.filter { it.timestamp in from..minOf(to, System.currentTimeMillis()) && it.operationType != "transfer" }
+    val periodTx = if (invalidCustomRange || from > minOf(to, System.currentTimeMillis())) emptyList() else tx.filter { it.timestamp in from..minOf(to, System.currentTimeMillis()) && it.operationType != "transfer" && it.balanceApplied && (accounts.isEmpty() || accounts.any { account -> !account.hidden && account.name == it.accountName }) }
     val income = periodTx.filter { it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
     val expense = periodTx.filter { !it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
     val cats = periodTx.filter { !it.income }.groupBy { it.category }
@@ -163,6 +163,8 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
                 MetricCard("Расходы", money(expense, c), MaterialTheme.colorScheme.error, Modifier.weight(1f))
             }
         }
+
+        item { CashFlowSankeyCard(periodTx, c, auto, r, hideBalances) { _, _ -> } }
 
         // Interactive Donut Chart Card
         if (donutSlices.isNotEmpty()) {
