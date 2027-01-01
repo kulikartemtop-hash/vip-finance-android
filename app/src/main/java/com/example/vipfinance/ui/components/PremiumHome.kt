@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -64,18 +65,17 @@ import kotlin.math.sin
 internal fun PremiumHomeHero(
     balance: Double, currency: String, selected: String?, hidden: Boolean,
     transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>,
-    chartMode: HomeChartMode, onChartModeChange: (HomeChartMode) -> Unit, toggle: () -> Unit
+    chartMode: HomeChartMode, onChartModeChange: (HomeChartMode) -> Unit, toggle: () -> Unit,
+    pulse: FinancialPulse? = null, includeFlow: Boolean = true
 ) {
     val f = LocalVipFinish.current
-    val monthly = remember(transactions, selected, currency, auto, rates) { monthMoney(transactions, selected, currency, auto, rates) }
-    fun masked(v: Double) = if (hidden) "••••••" else money(v, currency)
     val shape = RoundedCornerShape(if (f.key == VipStyles.CARBON) 20.dp else 24.dp)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(
             modifier = Modifier.fillMaxWidth(), shape = shape,
             colors = CardDefaults.cardColors(containerColor = f.shellMid, contentColor = f.text),
-            elevation = CardDefaults.cardElevation(defaultElevation = 7.dp),
-            border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(f.highlight, f.accent.copy(alpha = .42f), f.deep)))
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+            border = BorderStroke(.8.dp, Brush.linearGradient(listOf(f.highlight.copy(.8f), f.accent.copy(alpha = .28f), f.deep)))
         ) {
             Box(Modifier.fillMaxWidth().background(Brush.linearGradient(f.heroStops))) {
                 PremiumMaterial(Modifier.matchParentSize())
@@ -83,35 +83,98 @@ internal fun PremiumHomeHero(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AccountBalanceWallet, null, tint = f.highlight, modifier = Modifier.size(21.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (selected == null) "ОБЩИЙ БАЛАНС" else selected, color = f.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (selected == null) "ОБЩИЙ БАЛАНС" else selected, color = f.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = toggle, modifier = Modifier.size(44.dp)) {
                             Icon(if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Скрыть или показать баланс", tint = f.highlight)
                         }
                     }
                     HeroAmount(balance, currency, hidden, f)
-                    Text(when (f.key) { VipStyles.SAPPHIRE -> "ROYAL SAPPHIRE"; VipStyles.CARBON -> "TITANIUM CARBON"; else -> "GRAPHITE GOLD" }, color = f.highlight, fontSize = 10.sp, letterSpacing = 1.9.sp, fontWeight = FontWeight.SemiBold)
+                    Text(when (f.key) { VipStyles.SAPPHIRE -> "ROYAL SAPPHIRE"; VipStyles.CARBON -> "TITANIUM CARBON"; else -> "GRAPHITE GOLD" }, color = f.highlight, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold)
+                    if (pulse != null) {
+                        HorizontalDivider(color = f.highlight.copy(.30f))
+                        HeroDailyAvailable(pulse, selected, hidden, f)
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PremiumKpi("Доходы за месяц", if (hidden) "••••••" else "+ " + money(monthly.income, currency), Color(0xFF77E7D6), true, Modifier.weight(1f))
-            PremiumKpi("Расходы за месяц", if (hidden) "••••••" else "− " + money(monthly.expense, currency), Color(0xFFFF9DA9), false, Modifier.weight(1f))
+        if (includeFlow) PremiumHomeMoneyFlow(currency, selected, hidden, transactions, auto, rates, chartMode, onChartModeChange)
+    }
+}
+
+/** The estimate is for all visible accounts, not the currently selected card. */
+@Composable
+private fun HeroDailyAvailable(pulse: FinancialPulse, selected: String?, hidden: Boolean, f: VipFinish) {
+    val value = when {
+        hidden -> "••••••"
+        pulse.availableToday == null -> "—"
+        else -> money(pulse.availableToday, pulse.currency)
+    }
+    val note = when {
+        hidden -> "Суммы скрыты"
+        pulse.availableToday == null && pulse.incomplete -> "Нужны курсы валют"
+        pulse.availableToday == null -> "Добавьте счёт для расчёта"
+        selected != null -> "Ориентир по всем видимым счетам"
+        pulse.availableToday == 0.0 -> "Сначала обязательные платежи"
+        else -> "Ориентир, не банковский лимит"
+    }
+    val tint = if (!hidden && pulse.availableToday == 0.0) Color(0xFFFF9DA9) else f.highlight
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth.value / LocalDensity.current.fontScale < 250f
+        val label: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Доступно сегодня", color = f.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text(note, color = f.muted, style = MaterialTheme.typography.bodySmall)
+            }
         }
-        VipCard(Modifier.fillMaxWidth(), shape = shape, borderColor = MaterialTheme.colorScheme.outline.copy(alpha = .62f)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Движение денег", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Текущий месяц", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                HomeChartSelector(chartMode, onChartModeChange, f)
-                when {
-                    hidden -> Text("Суммы скрыты", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    monthly.income == 0.0 && monthly.expense == 0.0 -> Text("Пока нет операций за этот месяц", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    else -> Crossfade(targetState = chartMode, animationSpec = tween(180), label = "homeChartMode") { mode ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            when (mode) {
-                                HomeChartMode.LINE -> LineFlow(monthly, currency, f)
-                                HomeChartMode.BARS -> BarsFlow(monthly, currency, f)
-                                HomeChartMode.RING -> RingFlow(monthly, currency, f)
-                            }
+        val amount: @Composable () -> Unit = {
+            BasicText(value, modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold, color = tint,
+                    fontFeatureSettings = "tnum", shadow = Shadow(Color.Black.copy(.7f), Offset(0f, 1f), 2f), textAlign = if (compact) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.End),
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 22.sp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (compact) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { label(); amount() }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1.15f)) { label() }
+                Box(Modifier.weight(1f)) { amount() }
+            }
+        }
+    }
+}
+
+/** A single quiet surface replaces two KPI cards and a separately framed chart. */
+@Composable
+internal fun PremiumHomeMoneyFlow(
+    currency: String, selected: String?, hidden: Boolean,
+    transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>,
+    chartMode: HomeChartMode, onChartModeChange: (HomeChartMode) -> Unit
+) {
+    val f = LocalVipFinish.current
+    val monthly = remember(transactions, selected, currency, auto, rates) { monthMoney(transactions, selected, currency, auto, rates) }
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    // Keep the text in the actual light/dark palette, rather than pastel text on a dark extra frame.
+    Surface(Modifier.fillMaxWidth(), shape = shape, color = colors.surface) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Движение денег", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Текущий месяц", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PremiumKpi("Доходы за месяц", if (hidden) "••••••" else "+ " + money(monthly.income, currency), colors.tertiary, true, Modifier.weight(1f))
+                PremiumKpi("Расходы за месяц", if (hidden) "••••••" else "− " + money(monthly.expense, currency), colors.error, false, Modifier.weight(1f))
+            }
+            HomeChartSelector(chartMode, onChartModeChange, f)
+            when {
+                hidden -> Text("Суммы скрыты", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                monthly.income == 0.0 && monthly.expense == 0.0 -> Text("Пока нет операций за этот месяц", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                else -> Crossfade(targetState = chartMode, animationSpec = tween(180), label = "homeChartMode") { mode ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (mode) {
+                            HomeChartMode.LINE -> LineFlow(monthly, currency, f)
+                            HomeChartMode.BARS -> BarsFlow(monthly, currency, f)
+                            HomeChartMode.RING -> RingFlow(monthly, currency, f)
                         }
                     }
                 }
@@ -130,7 +193,6 @@ private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMod
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (light) colors.surfaceVariant else f.deep.copy(alpha = .26f))
-            .border(1.dp, f.accent.copy(alpha = .22f), shape)
             .padding(3.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -149,7 +211,6 @@ private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMod
             Row(
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(segment)
                     .background(fill)
-                    .border(1.dp, if (active) f.accent.copy(alpha = .65f) else Color.Transparent, segment)
                     .selectable(selected = active, onClick = {
                         if (!active) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -180,17 +241,15 @@ private fun HomeChartSelector(selected: HomeChartMode, onSelected: (HomeChartMod
 
 @Composable
 private fun PremiumKpi(title: String, amount: String, tint: Color, income: Boolean, modifier: Modifier) {
-    val f = LocalVipFinish.current
-    val shape = RoundedCornerShape(15.dp)
-    Box(modifier.clip(shape).background(Brush.linearGradient(f.cardStops)).border(1.dp, f.accent.copy(alpha = .26f), shape)) {
-        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (income) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, null, tint = tint, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(title, color = f.muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
-            }
-            Text(amount, color = tint, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(modifier.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (income) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, null, tint = tint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
         }
+        BasicText(amount, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge.copy(color = tint, fontWeight = FontWeight.Bold),
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 18.sp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
