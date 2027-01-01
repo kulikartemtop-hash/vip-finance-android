@@ -50,19 +50,37 @@ def set_field(node,value):
     if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",ime):
         adb("shell","input","keyevent","4");time.sleep(.45)
 
+def locate_transaction_date():
+    pattern=re.compile(r"\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}")
+    for direction in (1,-1):
+        for _ in range(24):
+            _,nodes=dump()
+            fields=[n for n in nodes if n.get("class","").endswith("EditText") and
+                    any(pattern.search(n.get(k,"")) for k in ("text","content-desc")) and
+                    bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+            if fields and 230<center(fields[0])[1]<1620:
+                return fields[0]
+            button=[n for n in nodes if "Дополнительно" in (n.get("text"),n.get("content-desc")) and
+                    bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]]
+            if button and 230<center(button[0])[1]<1620:
+                tap(button[0])
+                continue
+            if fields and center(fields[0])[1]<=230:
+                adb("shell","input","swipe",540,750,540,1100,450)
+            else:
+                adb("shell","input","swipe",540,1400 if direction==1 else 700,540,930 if direction==1 else 1170,450)
+            time.sleep(.5)
+    raise AssertionError(f"Missing visible transaction date field: {values(nodes)}")
+
 def dated_transaction(kind,amount,title,day):
     sheet(kind)
     seek({"Доход":"Новый доход","Расход":"Новый расход"}[kind])
     edt("Сумма",0,str(amount));edt("Описание",1,title)
-    # The fresh quick-entry form groups optional fields under a disclosure in newer builds.
-    # Older releases already show this section and tapping its label has no side effect.
-    tap(slow_find("Дополнительно", exact=True))
-    slow_find("Дата и время")
-    _,nodes=dump()
-    fields=[n for n in nodes if n.get("class","").endswith("EditText") and any(re.search(r"\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}",n.get(k,"")) for k in ("text","content-desc"))]
-    assert fields,values(nodes)
+    # Find the date field itself. On the older signed APK its section is already open
+    # (heading is uppercase); on new quick-entry forms reveal it only when needed.
+    date_field=locate_transaction_date()
     date=day.strftime("%d.%m.%Y")+" 12:00"
-    set_field(fields[0],date)
+    set_field(date_field,date)
     seek(date)
     snap("signed_fixture_"+title)
     save()
