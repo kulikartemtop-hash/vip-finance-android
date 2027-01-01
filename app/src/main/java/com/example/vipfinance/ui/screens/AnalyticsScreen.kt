@@ -1,6 +1,11 @@
 package com.example.vipfinance.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,15 +44,29 @@ private val donutPalette = listOf(
 )
 
 @Composable
-internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<String, Double>) {
-    var preset by remember { mutableStateOf("Месяц") }
-    var fromText by remember { mutableStateOf("") }
-    var toText by remember { mutableStateOf("") }
-    var selectedSlice by remember { mutableStateOf<String?>(null) }
+internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<String, Double>,
+    accounts: List<Account>, hideBalances: Boolean, onDrilldown: (String, Set<Long>) -> Unit
+) {
+    var preset by rememberSaveable { mutableStateOf("Месяц") }
+    var fromText by rememberSaveable { mutableStateOf("") }
+    var toText by rememberSaveable { mutableStateOf("") }
+    var selectedSlice by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // Privacy mode must not mount charts, export data, ratios or category titles.
+    if (hideBalances) {
+        LaunchedEffect(Unit) { showExportDialog = false }
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            PremiumEmptyState(title = "Суммы скрыты", description = "Отключите приватный режим, чтобы увидеть аналитику и операции графиков.", iconVector = Icons.Rounded.VisibilityOff)
+        }
+        return
+    }
 
     val now = Calendar.getInstance()
+    val nowMs = now.timeInMillis
+    val factual = factualAnalyticsTransactions(tx, accounts, nowMs)
+    val actual = factual.filter { analyticsAmount(it, c, auto, r) != null }
     val from = when (preset) {
         "Сегодня" -> startOfDay(now).timeInMillis
         "7 дней" -> daysAgoStart(6).timeInMillis
@@ -71,35 +91,37 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
             parsedCustomFrom == null || parsedCustomTo == null ||
             parsedCustomFrom > parsedCustomTo
         )
-    val periodTx = if (invalidCustomRange || from > minOf(to, System.currentTimeMillis())) emptyList() else tx.filter { it.timestamp in from..minOf(to, System.currentTimeMillis()) && it.operationType != "transfer" }
-    val income = periodTx.filter { it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
-    val expense = periodTx.filter { !it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
-    val cats = periodTx.filter { !it.income }.groupBy { it.category }
-        .mapValues { (_, values) -> values.sumOf { conv(it.amount, it.currency, c, auto, r) } }
-        .toList().sortedByDescending { it.second }
+    val periodBase = if (invalidCustomRange || from > minOf(to, nowMs)) emptyList()
+        else factual.filter { it.timestamp in from..minOf(to, nowMs) }
+    val periodTx = periodBase.filter { analyticsAmount(it, c, auto, r) != null }
+    val omitted = periodBase.size - periodTx.size
+    val periodCaption = if (preset == "Свои даты") "$fromText – $toText" else preset
+    val incomeRows = periodTx.filter { it.income }
+    val expenseRows = periodTx.filterNot { it.income }
+    val income = incomeRows.sumOf { analyticsAmount(it, c, auto, r) ?: 0.0 }
+    val expense = expenseRows.sumOf { analyticsAmount(it, c, auto, r) ?: 0.0 }
+    val categoryGroups = chartCategories(periodTx, c, auto, r)
+    val cats = categoryGroups.map { it.label to it.amount }
     val maxCat = cats.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
-
-    val donutSlices = remember(cats) {
-        val top = cats.take(6)
-        val otherSum = cats.drop(6).sumOf { it.second }
-        buildList {
-            top.forEachIndexed { idx, (name, value) ->
-                add(DonutSlice(name, value, donutPalette[idx % donutPalette.size]))
-            }
-            if (otherSum > 0.0) add(DonutSlice("Прочее", otherSum, donutPalette.last()))
-        }
+    val donutGroups = groupChartTail(categoryGroups)
+    val donutSlices = donutGroups.mapIndexed { idx, group ->
+        DonutSlice(group.label, group.amount, donutPalette[idx % donutPalette.size])
     }
 
+    // This chart intentionally covers the last seven calendar days, regardless
+    // of the selected period. Today's rows stop at now, not at midnight tonight.
     val days = (0..6).map { offset ->
-        val day = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
-        val key = SimpleDateFormat("dd.MM", Locale.getDefault()).format(day.time)
-        val dayTx = tx.filter { it.timestamp in startOfDay(day).timeInMillis..endOfDay(day).timeInMillis && it.operationType != "transfer" }
-        Triple(key, dayTx.filter { it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }, dayTx.filter { !it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) })
+        val day = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
+        val label = SimpleDateFormat("dd.MM", Locale.getDefault()).format(day.time)
+        val rows = actual.filter { it.timestamp in startOfDay(day).timeInMillis..minOf(endOfDay(day).timeInMillis, nowMs) }
+        chartDay(label, rows, c, auto, r)
     }.reversed()
-    val maxDay = days.maxOfOrNull { maxOf(it.second, it.third) }?.coerceAtLeast(1.0) ?: 1.0
+    val weekStart = startOfDay((now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -6) }).timeInMillis
+    val omittedWeek = factual.count { it.timestamp >= weekStart && analyticsAmount(it, c, auto, r) == null }
+    val maxDay = days.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1.0) ?: 1.0
 
     val periodDays = maxOf(1, ((to - from) / 86400000L + 1).toInt())
-    val previousTx = tx.filter { it.timestamp in (from - periodDays * 86400000L)..(from - 1L) && it.operationType != "transfer" }
+    val previousTx = actual.filter { it.timestamp in (from - periodDays * 86400000L)..(from - 1L) }
     val previousIncome = previousTx.filter { it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
     val previousExpense = previousTx.filter { !it.income }.sumOf { conv(it.amount, it.currency, c, auto, r) }
     val savingsRate = if (income > 0) ((income - expense) / income * 100.0).coerceIn(-100.0, 100.0) else 0.0
@@ -159,10 +181,16 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
         // KPI Row
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricCard("Доходы", money(income, c), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                MetricCard("Расходы", money(expense, c), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                MetricCard("Доходы", money(income, c), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f).clickable(enabled = incomeRows.isNotEmpty()) { onDrilldown("Аналитика · $periodCaption · Доходы", incomeRows.mapTo(linkedSetOf()) { it.id }) })
+                MetricCard("Расходы", money(expense, c), MaterialTheme.colorScheme.error, Modifier.weight(1f).clickable(enabled = expenseRows.isNotEmpty()) { onDrilldown("Аналитика · $periodCaption · Расходы", expenseRows.mapTo(linkedSetOf()) { it.id }) })
             }
         }
+
+        if (omitted > 0) {
+            item { Text("Не учтено операций без курса: $omitted. Обновите курсы или включите автоконвертацию.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+        // Sankey uses the same strictly comparable period transactions and exact membership as KPIs.
+        item { CashFlowSankeyCard(periodTx, c, auto, r, hideBalances, onDrilldown) }
 
         // Interactive Donut Chart Card
         if (donutSlices.isNotEmpty()) {
@@ -173,15 +201,21 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
                         VipSectionHeader(
                             eyebrow = "Структура трат",
                             title = "Куда уходят деньги",
-                            subtitle = "Нажмите на категорию для детализации"
+                            subtitle = "Выберите категорию, затем откройте её операции"
                         )
                         VipDonutChart(
                             slices = donutSlices,
                             centerTitle = activeSlice?.label ?: "Всего трат",
                             centerValue = money(activeSlice?.value ?: expense, c),
                             selectedLabel = selectedSlice,
-                            onSelect = { selectedSlice = it }
+                            onSelect = { selectedSlice = it }, selectionDescription = "Категория диаграммы"
                         )
+                        val group = donutGroups.firstOrNull { it.label == selectedSlice }
+                        if (group != null) {
+                            TextButton(onClick = { onDrilldown("Аналитика · $periodCaption · ${group.label}", group.ids) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Операции категории")
+                            }
+                        }
                     }
                 }
             }
@@ -218,10 +252,15 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    VipSectionHeader(eyebrow = "Динамика", title = "Поток за 7 дней")
+                    VipSectionHeader(eyebrow = "Динамика", title = "Поток за 7 дней", subtitle = "Выберите день, чтобы открыть его операции")
                     Row(Modifier.fillMaxWidth().height(145.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
-                        days.forEach { (label, inc, exp) ->
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        days.forEach { day ->
+                            val (label, inc, exp) = day
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(if (selectedDay == label) MaterialTheme.colorScheme.primary.copy(alpha = .14f) else Color.Transparent)
+                                .semantics { contentDescription = "День графика: $label" }
+                                .selectable(selected = selectedDay == label, onClick = { selectedDay = if (selectedDay == label) null else label }, role = Role.Tab),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.height(106.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
                                     Box(Modifier.width(8.dp).height((6f + 92f * (inc / maxDay).toFloat()).dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.tertiary))
                                     Box(Modifier.width(8.dp).height((6f + 92f * (exp / maxDay).toFloat()).dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.error))
@@ -234,6 +273,12 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
                         Text("● Доходы", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
                         Text("● Расходы", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
+                    if (omittedWeek > 0) Text("За 7 дней не учтено операций без курса: $omittedWeek", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    days.firstOrNull { it.label == selectedDay }?.let { active ->
+                        Text("${active.label}: доходы ${money(active.income, c)} · расходы ${money(active.expense, c)}", style = MaterialTheme.typography.bodySmall)
+                        if (active.operationIds.isEmpty()) Text("Нет фактических операций за день", style = MaterialTheme.typography.bodySmall)
+                        else ChartOperationButtons(active.label, active.incomeIds, active.expenseIds, onDrilldown)
+                    }
                 }
             }
         }
@@ -241,15 +286,16 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
         // Top Categories List
         if (cats.isNotEmpty()) {
             item { Text("ТОП КАТЕГОРИЙ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 4.dp)) }
-            items(cats.take(8)) { (category, value) ->
-                VipCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+            items(categoryGroups.take(8)) { group ->
+                val (category, value) = group
+                VipCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), onClick = { onDrilldown("Аналитика · $periodCaption · $category", group.ids) }) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                             Text(category, fontWeight = FontWeight.Bold)
                             Text(money(value, c), fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                         }
                         VipAnimatedProgressBar(progress = (value / maxCat).toFloat(), color = MaterialTheme.colorScheme.primary, height = 7.dp)
-                        Text("${((value / expense.coerceAtLeast(1.0)) * 100).toInt()}% расходов периода", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${((value / expense.coerceAtLeast(1.0)) * 100).toInt()}% расходов периода · открыть операции", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -265,7 +311,7 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
                         title = "Тепловая карта трат",
                         subtitle = "Нажмите на день, чтобы увидеть сумму"
                     )
-                    VipSpendingHeatmap(transactions = tx, currency = c, auto = auto, rates = r)
+                    VipSpendingHeatmap(transactions = actual, currency = c, auto = auto, rates = r)
                 }
             }
         }
@@ -314,8 +360,8 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
             val nowMs = System.currentTimeMillis()
             val d30 = nowMs - 30L * 86_400_000L
             val d120 = nowMs - 120L * 86_400_000L
-            val recentExp = tx.filter { !it.income && it.operationType != "transfer" && it.timestamp in d30..nowMs }
-            val olderExp = tx.filter { !it.income && it.operationType != "transfer" && it.timestamp in d120 until d30 }
+            val recentExp = actual.filter { !it.income && it.operationType != "transfer" && it.timestamp in d30..nowMs }
+            val olderExp = actual.filter { !it.income && it.operationType != "transfer" && it.timestamp in d120 until d30 }
             val inflationRows = recentExp.groupBy { it.category }.mapNotNull { (catName, rList) ->
                 val oList = olderExp.filter { it.category == catName }
                 if (oList.isEmpty()) null else {
@@ -444,5 +490,17 @@ internal fun Analytics(tx: List<Transaction>, c: String, auto: Boolean, r: Map<S
                 }
             }
         }
+    }
+}
+
+
+@Composable
+internal fun ChartOperationButtons(caption: String, incomeIds: Set<Long>, expenseIds: Set<Long>, onDrilldown: (String, Set<Long>) -> Unit) {
+    val all = incomeIds + expenseIds
+    if (all.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        TextButton(onClick = { onDrilldown("$caption · Все операции", all) }, modifier = Modifier.semantics { contentDescription = "Операции графика: Все" }) { Text("Все операции") }
+        if (incomeIds.isNotEmpty()) TextButton(onClick = { onDrilldown("$caption · Доходы", incomeIds) }, modifier = Modifier.semantics { contentDescription = "Операции графика: Доходы" }) { Text("Доходы") }
+        if (expenseIds.isNotEmpty()) TextButton(onClick = { onDrilldown("$caption · Расходы", expenseIds) }, modifier = Modifier.semantics { contentDescription = "Операции графика: Расходы" }) { Text("Расходы") }
     }
 }

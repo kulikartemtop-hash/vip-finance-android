@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,11 +70,11 @@ private fun MiniValue(title: String, value: String, tint: Color, modifier: Modif
 @Composable
 internal fun MonthlyReportScreen(
     tx: List<Transaction>, accounts: List<Account>, currency: String, auto: Boolean, rates: Map<String, Double>,
-    wantsCategories: Set<String>, hidden: Boolean
+    wantsCategories: Set<String>, hidden: Boolean, onDrilldown: (String, Set<Long>) -> Unit = { _, _ -> }
 ) {
     var offset by rememberSaveable { mutableIntStateOf(0) }
-    var selectedWeek by remember(offset) { mutableIntStateOf(-1) }
-    var selectedCategory by remember(offset) { mutableStateOf<String?>(null) }
+    var selectedWeek by rememberSaveable(offset) { mutableIntStateOf(-1) }
+    var selectedCategory by rememberSaveable(offset) { mutableStateOf<String?>(null) }
     val now = System.currentTimeMillis()
     val report = remember(tx, accounts, currency, auto, rates, wantsCategories, offset, now / 60_000) {
         calculateMonthlyReport(tx, accounts, currency, auto, rates, wantsCategories, offset, now)
@@ -114,8 +116,8 @@ internal fun MonthlyReportScreen(
                     Text(fmt(totals.net), color = if (totals.net >= 0) incColor else expColor,
                         style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MiniValue("Доходы", fmt(totals.income), incColor, Modifier.weight(1f))
-                        MiniValue("Расходы", fmt(totals.expense), expColor, Modifier.weight(1f))
+                        MiniValue("Доходы", fmt(totals.income), incColor, Modifier.weight(1f).clickable(enabled = report.incomeIds.isNotEmpty()) { onDrilldown("Итоги месяца · ${report.window.label} · Доходы", report.incomeIds) })
+                        MiniValue("Расходы", fmt(totals.expense), expColor, Modifier.weight(1f).clickable(enabled = report.expenseIds.isNotEmpty()) { onDrilldown("Итоги месяца · ${report.window.label} · Расходы", report.expenseIds) })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val pct = totals.savingsRate?.let { String.format(Locale.US, "%.1f%%", it).replace('.', ',') } ?: "—"
@@ -143,13 +145,14 @@ internal fun MonthlyReportScreen(
             }
             item {
                 ReportCard {
-                    ReportHeading("ДИНАМИКА", "Денежный поток по неделям", "Нажмите на группу дней, чтобы посмотреть суммы.")
+                    ReportHeading("ДИНАМИКА", "Денежный поток по неделям", "Выберите группу дней, чтобы открыть соответствующие операции.")
                     if (totals.count == 0) Text("Пока нет операций", color = f.muted)
                     else {
                         WeeklyChart(report.weeks, selectedWeek, { selectedWeek = if (selectedWeek == it) -1 else it })
                         val active = report.weeks.getOrNull(selectedWeek)
                         Text(if (active != null) "Дни ${active.label}: доходы ${fmt(active.income)} · расходы ${fmt(active.expense)}"
                             else "● Доходы   ● Расходы · выберите период", color = f.text, style = MaterialTheme.typography.bodySmall)
+                        if (active != null && active.operationIds.isNotEmpty()) ChartOperationButtons("Итоги месяца · ${report.window.label} · Дни ${active.label}", active.incomeIds, active.expenseIds, onDrilldown)
                     }
                 }
             }
@@ -161,15 +164,16 @@ internal fun MonthlyReportScreen(
                         val palette = listOf(f.highlight, incColor, f.deep, expColor, Color(0xFF98A8CA), Color(0xFFBFA08B), f.accent)
                         val top = report.categories.take(6)
                         val tail = report.categories.drop(6)
-                        val otherName = if (report.categories.any { it.name == "Другие категории" }) "Остальные категории" else "Другие категории"
-                        val groups = if (tail.isEmpty()) top else top + MonthCategory(otherName, tail.sumOf { it.amount }, tail.sumOf { it.previous }, tail.sumOf { it.count })
+                        val otherName = groupedChartLabel(report.categories.map { it.name }, "Другие категории")
+                        val groups = if (tail.isEmpty()) top else top + MonthCategory(otherName, tail.sumOf { it.amount }, tail.sumOf { it.previous }, tail.sumOf { it.count }, tail.flatMapTo(linkedSetOf()) { it.ids })
                         val active = groups.firstOrNull { it.name == selectedCategory }
                         val slices = groups.mapIndexed { index, g -> DonutSlice(g.name, g.amount, palette[index % palette.size]) }
                         VipDonutChart(slices, active?.name ?: "Всего расходов", fmt(active?.amount ?: totals.expense), size = 172.dp,
-                            strokeWidth = 22.dp, selectedLabel = active?.name, onSelect = { selectedCategory = it })
+                            strokeWidth = 22.dp, selectedLabel = active?.name, onSelect = { selectedCategory = it }, selectionDescription = "Категория месяца")
                         if (active != null) {
                             Text("${active.name}: операций ${active.count} · ${fmt(active.amount)}", color = f.text, fontWeight = FontWeight.Bold)
                             if (report.comparable) Text("Предыдущий период: ${fmt(active.previous)} · разница ${fmt(active.amount-active.previous)}", color = f.muted, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { onDrilldown("Итоги месяца · ${report.window.label} · ${active.name}", active.ids) }, modifier = Modifier.fillMaxWidth()) { Text("Операции категории", color = f.highlight) }
                         }
                     }
                 }
@@ -228,7 +232,7 @@ private fun WeeklyChart(weeks: List<MonthWeek>, selected: Int, onSelect: (Int) -
             val shape = RoundedCornerShape(12.dp)
             Column(Modifier.weight(1f).clip(shape).background(if (selected == i) f.accent.copy(alpha = .18f) else Color.Transparent)
                 .border(1.dp, if (selected == i) f.accent.copy(alpha = .7f) else Color.Transparent, shape)
-                .clickable { onSelect(i) }.padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                .semantics { contentDescription = "Неделя графика: ${w.label}" }.clickable { onSelect(i) }.padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.height(108.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.width(10.dp).height((108*inc).dp).clip(RoundedCornerShape(7.dp)).background(incColor))

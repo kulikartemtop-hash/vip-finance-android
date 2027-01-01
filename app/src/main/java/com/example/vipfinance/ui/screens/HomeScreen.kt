@@ -93,6 +93,7 @@ internal fun Home(
     chartMode: HomeChartMode,
     onChartModeChange: (HomeChartMode) -> Unit,
     hideBalances: Boolean,
+    onDrilldown: (String, Set<Long>) -> Unit = { _, _ -> },
     onToggleHideBalances: () -> Unit,
     onQuickExpense: () -> Unit,
     onQuickIncome: () -> Unit,
@@ -126,6 +127,9 @@ internal fun Home(
     val financialPulse = remember(accounts, transactions, budgets, reminders, debts, subscriptions, c, auto, r, pulseNow) {
         calculateFinancialPulse(accounts, transactions, budgets, reminders, debts, subscriptions, c, auto, r, pulseNow)
     }
+
+    val chartNow = System.currentTimeMillis()
+    val chartTransactions = remember(transactions, accounts, pulseNow) { factualAnalyticsTransactions(transactions, accounts, chartNow) }
 
     val displayedTemplates = remember(templates, transactions, accounts, c) {
         if (templates.isNotEmpty()) templates
@@ -173,7 +177,7 @@ internal fun Home(
                 }
 
                 "money_flow" -> item(key = "blk_money_flow") {
-                    PremiumHomeMoneyFlow(c, selected, hideBalances, transactions, auto, r, chartMode, onChartModeChange)
+                    PremiumHomeMoneyFlow(c, selected, hideBalances, chartTransactions, auto, r, chartMode, onChartModeChange, onDrilldown, chartNow)
                 }
 
                 "quick_actions" -> item(key = "blk_quick") {

@@ -11,13 +11,16 @@ internal data class MonthTotals(val income: Double, val expense: Double, val cou
     val net get() = income - expense
     val savingsRate: Double? get() = if (income > 0.0) net / income * 100.0 else null
 }
-internal data class MonthCategory(val name: String, val amount: Double, val previous: Double, val count: Int)
-internal data class MonthWeek(val label: String, val income: Double, val expense: Double)
+internal data class MonthCategory(val name: String, val amount: Double, val previous: Double, val count: Int, val ids: Set<Long> = emptySet())
+internal data class MonthWeek(val label: String, val income: Double, val expense: Double, val incomeIds: Set<Long> = emptySet(), val expenseIds: Set<Long> = emptySet()) {
+    val operationIds: Set<Long> get() = incomeIds + expenseIds
+}
 internal data class MonthTip(val title: String, val detail: String, val scenario: Double? = null)
 internal data class MonthlyReport(
     val window: MonthWindow, val previousWindow: MonthWindow, val totals: MonthTotals,
     val previous: MonthTotals, val categories: List<MonthCategory>, val weeks: List<MonthWeek>,
-    val tips: List<MonthTip>, val partial: Boolean, val comparable: Boolean
+    val tips: List<MonthTip>, val partial: Boolean, val comparable: Boolean,
+    val incomeIds: Set<Long> = emptySet(), val expenseIds: Set<Long> = emptySet()
 )
 
 private val monthLocale = Locale("ru", "RU")
@@ -33,14 +36,6 @@ private fun monthRange(first: Calendar, end: Long): MonthWindow {
     val format = SimpleDateFormat("dd.MM", monthLocale)
     return MonthWindow(first.timeInMillis, end, last.get(Calendar.DAY_OF_MONTH),
         monthName(first.timeInMillis), "${format.format(first.time)} – ${format.format(last.time)}")
-}
-private fun monthConvert(t: Transaction, currency: String, auto: Boolean, rates: Map<String, Double>): Double? {
-    if (!t.amount.isFinite() || t.amount <= 0) return null
-    if (t.currency == currency) return t.amount
-    if (!auto) return null
-    val from = rates[t.currency]?.takeIf { it.isFinite() && it > 0 } ?: return null
-    val to = rates[currency]?.takeIf { it.isFinite() && it > 0 } ?: return null
-    return (t.amount / from * to).takeIf { it.isFinite() && it > 0 }
 }
 internal fun monthPercentChange(current: Double, previous: Double): Double? =
     if (previous > 0 && current.isFinite() && previous.isFinite()) ((current - previous) / previous * 100).takeIf { it.isFinite() } else null
@@ -72,12 +67,10 @@ internal fun calculateMonthlyReport(
     } else previousMonthEnd
     val currentWindow = monthRange(first, end)
     val prevWindow = monthRange(prevFirst, minOf(prevEnd, previousMonthEnd))
-    val hidden = accounts.filter { it.hidden }.mapTo(hashSetOf()) { it.name }
-    val relevant = transactions.filter { it.balanceApplied && it.operationType != "transfer" &&
-        it.accountName !in hidden && it.timestamp <= now && it.amount.isFinite() && it.amount > 0 }.distinctBy { it.id }
+    val relevant = factualAnalyticsTransactions(transactions, accounts, now)
     fun collect(w: MonthWindow): Pair<MonthTotals, List<Pair<Transaction, Double>>> {
         val ts = relevant.filter { it.timestamp >= w.start && it.timestamp < w.endExclusive }
-        val valid = ts.mapNotNull { t -> monthConvert(t, currency, auto, rates)?.let { t to it } }
+        val valid = ts.mapNotNull { t -> analyticsAmount(t, currency, auto, rates)?.let { t to it } }
         val inc = valid.filter { it.first.income }.sumOf { it.second }
         val exp = valid.filterNot { it.first.income }.sumOf { it.second }
         return MonthTotals(inc, exp, valid.size, ts.size - valid.size) to valid
@@ -85,12 +78,15 @@ internal fun calculateMonthlyReport(
     val (totals, current) = collect(currentWindow)
     val (previous, old) = collect(prevWindow)
     val categories = current.filterNot { it.first.income }.groupBy { it.first.category.ifBlank { "Без категории" } }
-        .map { (name, v) -> MonthCategory(name, v.sumOf { it.second }, old.filter { !it.first.income && it.first.category.ifBlank { "Без категории" } == name }.sumOf { it.second }, v.size) }
+        .map { (name, v) -> MonthCategory(name, v.sumOf { it.second }, old.filter { !it.first.income && it.first.category.ifBlank { "Без категории" } == name }.sumOf { it.second }, v.size, v.mapTo(linkedSetOf()) { it.first.id }) }
         .sortedByDescending { it.amount }
     val weeks = (1..currentWindow.days step 7).map { d ->
         val last = minOf(d + 6, currentWindow.days)
         val v = current.filter { monthCalendar(it.first.timestamp).get(Calendar.DAY_OF_MONTH) in d..last }
-        MonthWeek(if (d == last) "$d" else "$d–$last", v.filter { it.first.income }.sumOf { it.second }, v.filterNot { it.first.income }.sumOf { it.second })
+        val inc = v.filter { it.first.income }
+        val exp = v.filterNot { it.first.income }
+        MonthWeek(if (d == last) "$d" else "$d–$last", inc.sumOf { it.second }, exp.sumOf { it.second },
+            inc.mapTo(linkedSetOf()) { it.first.id }, exp.mapTo(linkedSetOf()) { it.first.id })
     }
     val partial = totals.excluded > 0 || previous.excluded > 0
     val comparable = !partial && previous.count > 0 && totals.count > 0
@@ -120,5 +116,6 @@ internal fun calculateMonthlyReport(
             if (isEmpty()) add(MonthTip("Проверьте структуру трат", "Посмотрите крупные категории и выберите одну, для которой удобно установить лимит."))
         }
     }.take(3)
-    return MonthlyReport(currentWindow, prevWindow, totals, previous, categories, weeks, tips, partial, comparable)
+    return MonthlyReport(currentWindow, prevWindow, totals, previous, categories, weeks, tips, partial, comparable,
+        current.filter { it.first.income }.mapTo(linkedSetOf()) { it.first.id }, current.filterNot { it.first.income }.mapTo(linkedSetOf()) { it.first.id })
 }

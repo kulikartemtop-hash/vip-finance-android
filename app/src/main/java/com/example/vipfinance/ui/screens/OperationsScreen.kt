@@ -66,7 +66,10 @@ internal fun Operations(
     repeat: (Transaction) -> Unit,
     compact: Boolean,
     setCompact: (Boolean) -> Unit,
-    hideBalances: Boolean
+    hideBalances: Boolean,
+    drilldownCaption: String? = null,
+    onClearDrilldown: () -> Unit = {},
+    onBackToChart: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     var filtersOpen by remember { mutableStateOf(false) }
@@ -77,6 +80,20 @@ internal fun Operations(
     val expenseText = historyAmount(expenseTotal, c, "", hideBalances)
 
     Column(Modifier.fillMaxSize().animateContentSize(), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
+        if (drilldownCaption != null) {
+            VipCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("ИЗ ГРАФИКА", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.labelSmall)
+                    Text(if (hideBalances) "Выборка скрыта" else drilldownCaption, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onBackToChart, modifier = Modifier.weight(1f)) { Text("Назад к графику") }
+                        TextButton(onClick = onClearDrilldown, modifier = Modifier.weight(1f)) { Text("Очистить выборку") }
+                    }
+                }
+            }
+        }
         VipCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(if (compact) 10.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp)) {
                 VipSectionHeader(
@@ -163,10 +180,10 @@ internal fun Operations(
                 item {
                     val filteredOut = search.isNotBlank() || tagSearch.isNotBlank() || typeFilter != "Все" || categoryFilter != "Все" || filter != null || fromDate.isNotBlank() || toDate.isNotBlank()
                     PremiumEmptyState(
-                        title = if (filteredOut) "Ничего не найдено" else "Операций пока нет",
-                        description = if (filteredOut) "Измените параметры фильтра или сбросьте их." else "Добавьте первую операцию — доход или расход.",
-                        actionLabel = if (filteredOut) "Сбросить фильтры" else "Добавить операцию",
-                        onAction = if (filteredOut) ({
+                        title = if (drilldownCaption != null) "Нет операций выборки" else if (filteredOut) "Ничего не найдено" else "Операций пока нет",
+                        description = if (drilldownCaption != null) "Операции могли измениться или быть исключены дополнительным фильтром." else if (filteredOut) "Измените параметры фильтра или сбросьте их." else "Добавьте первую операцию — доход или расход.",
+                        actionLabel = if (drilldownCaption != null) "Очистить выборку" else if (filteredOut) "Сбросить фильтры" else "Добавить операцию",
+                        onAction = if (drilldownCaption != null) onClearDrilldown else if (filteredOut) ({
                             setSearch(""); setTagSearch(""); setTypeFilter("Все"); setCategoryFilter("Все"); setFilter(null); setFromDate(""); setToDate("")
                         }) else add,
                         iconVector = Icons.Rounded.ReceiptLong

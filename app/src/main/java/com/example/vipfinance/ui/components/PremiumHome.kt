@@ -150,11 +150,14 @@ private fun HeroDailyAvailable(pulse: FinancialPulse, selected: String?, hidden:
 internal fun PremiumHomeMoneyFlow(
     currency: String, selected: String?, hidden: Boolean,
     transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>,
-    chartMode: HomeChartMode, onChartModeChange: (HomeChartMode) -> Unit
+    chartMode: HomeChartMode, onChartModeChange: (HomeChartMode) -> Unit,
+    onDrilldown: ((String, Set<Long>) -> Unit)? = null,
+    now: Long = System.currentTimeMillis()
 ) {
     val f = LocalVipFinish.current
-    val monthly = remember(transactions, selected, currency, auto, rates) { monthMoney(transactions, selected, currency, auto, rates) }
+    val monthly = remember(transactions, selected, currency, auto, rates, now / 60_000L) { monthMoney(transactions, selected, currency, auto, rates, now) }
     val colors = MaterialTheme.colorScheme
+    val scope = if (selected == null) "Главная · Текущий месяц" else "Главная · Текущий месяц · $selected"
     val shape = RoundedCornerShape(22.dp)
     // Keep the text in the actual light/dark palette, rather than pastel text on a dark extra frame.
     Surface(Modifier.fillMaxWidth(), shape = shape, color = colors.surface) {
@@ -162,9 +165,10 @@ internal fun PremiumHomeMoneyFlow(
             Text("Движение денег", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Текущий месяц", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PremiumKpi("Доходы за месяц", if (hidden) "••••••" else "+ " + money(monthly.income, currency), colors.tertiary, true, Modifier.weight(1f))
-                PremiumKpi("Расходы за месяц", if (hidden) "••••••" else "− " + money(monthly.expense, currency), colors.error, false, Modifier.weight(1f))
+                PremiumKpi("Доходы за месяц", if (hidden) "••••••" else "+ " + money(monthly.income, currency), colors.tertiary, true, Modifier.weight(1f).then(if (!hidden && onDrilldown != null) Modifier.clickable(enabled = monthly.incomeIds.isNotEmpty()) { onDrilldown("$scope · Доходы", monthly.incomeIds) } else Modifier))
+                PremiumKpi("Расходы за месяц", if (hidden) "••••••" else "− " + money(monthly.expense, currency), colors.error, false, Modifier.weight(1f).then(if (!hidden && onDrilldown != null) Modifier.clickable(enabled = monthly.expenseIds.isNotEmpty()) { onDrilldown("$scope · Расходы", monthly.expenseIds) } else Modifier))
             }
+            if (!hidden && monthly.omitted > 0) Text("Не учтено операций без курса: ${monthly.omitted}", style = MaterialTheme.typography.labelSmall, color = colors.error)
             HomeChartSelector(chartMode, onChartModeChange, f)
             when {
                 hidden -> Text("Суммы скрыты", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -172,12 +176,15 @@ internal fun PremiumHomeMoneyFlow(
                 else -> Crossfade(targetState = chartMode, animationSpec = tween(180), label = "homeChartMode") { mode ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (mode) {
-                            HomeChartMode.LINE -> LineFlow(monthly, currency, f)
-                            HomeChartMode.BARS -> BarsFlow(monthly, currency, f)
-                            HomeChartMode.RING -> RingFlow(monthly, currency, f)
+                            HomeChartMode.LINE -> LineFlow(monthly, currency, f, onDrilldown?.let { { it("$scope · Все операции", monthly.operationIds) } })
+                            HomeChartMode.BARS -> BarsFlow(monthly, currency, f, scope, onDrilldown)
+                            HomeChartMode.RING -> RingFlow(monthly, currency, f, onDrilldown?.let { { it("$scope · Все операции", monthly.operationIds) } })
                         }
                     }
                 }
+            }
+            if (!hidden && onDrilldown != null && monthly.operationIds.isNotEmpty()) {
+                TextButton(onClick = { onDrilldown("$scope · Все операции", monthly.operationIds) }, modifier = Modifier.fillMaxWidth()) { Text("Операции месяца") }
             }
         }
     }
@@ -254,7 +261,7 @@ private fun PremiumKpi(title: String, amount: String, tint: Color, income: Boole
 }
 
 @Composable
-private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish, onOpen: (() -> Unit)? = null) {
     val reveal = chartReveal(monthly)
     val colors = MaterialTheme.colorScheme
     val line = if (colors.surface.luminance() > .5f) listOf(colors.primary, colors.secondary, colors.primary)
@@ -263,7 +270,7 @@ private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val low = minOf(0.0, points.minOrNull() ?: 0.0)
     val high = maxOf(0.0, points.maxOrNull() ?: 0.0)
     val range = (high - low).coerceAtLeast(1.0)
-    Canvas(Modifier.fillMaxWidth().height(80.dp).semantics { contentDescription = "График чистого денежного потока" }) {
+    Canvas(Modifier.fillMaxWidth().height(80.dp).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier).semantics { contentDescription = "График чистого денежного потока" }) {
         val w = size.width; val h = size.height
         val path = Path()
         val shade = Path()
@@ -293,7 +300,7 @@ private fun LineFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 }
 
 @Composable
-private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish, onOpen: (() -> Unit)? = null) {
     val reveal = chartReveal(monthly)
     val colors = MaterialTheme.colorScheme
     val light = colors.surface.luminance() > .5f
@@ -303,7 +310,7 @@ private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     val sum = monthly.income + monthly.expense
     val portion = if (sum > 0) (monthly.income / sum).toFloat().coerceIn(0f,1f) else 0f
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Canvas(Modifier.size(90.dp).semantics { contentDescription = "Круговой индикатор доходов и расходов" }) {
+        Canvas(Modifier.size(90.dp).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier).semantics { contentDescription = "Круговой индикатор доходов и расходов" }) {
             val stroke = 11.dp.toPx()
             val top = Offset(stroke,stroke)
             val d = Size(size.width-2*stroke,size.height-2*stroke)
@@ -322,7 +329,7 @@ private fun RingFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
 }
 
 @Composable
-private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
+private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish, scope: String, onDrilldown: ((String, Set<Long>) -> Unit)?) {
     val reveal = chartReveal(monthly)
     val colors = MaterialTheme.colorScheme
     val light = colors.surface.luminance() > .5f
@@ -333,8 +340,10 @@ private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(Modifier.weight(1f).semantics { contentDescription = "Полосовой график доходов и расходов" }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             barLabels.forEachIndexed { index, (label, amount) ->
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                val ids = if (index == 0) monthly.incomeIds else monthly.expenseIds
+                val action = if (onDrilldown != null) Modifier.clickable(enabled = ids.isNotEmpty()) { onDrilldown("$scope · $label", ids) } else Modifier
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = action)
+                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceVariant).then(action)) {
                     Box(Modifier.fillMaxWidth((amount/maxAmount).toFloat().coerceIn(0f,1f)).fillMaxHeight()
                         .graphicsLayer { transformOrigin = TransformOrigin(0f, .5f); scaleX = reveal.value }
                         .background(Brush.horizontalGradient(bars[index])))
@@ -345,8 +354,11 @@ private fun BarsFlow(monthly: MonthMoney, currency: String, f: VipFinish) {
             Text("Категории расходов", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (monthly.categoryExpenses.isEmpty()) Text("Нет расходов", style = MaterialTheme.typography.bodySmall)
             monthly.categoryExpenses.take(2).forEach { (category, amount) ->
-                Text(category, style = MaterialTheme.typography.labelSmall, maxLines=1, overflow=TextOverflow.Ellipsis)
-                Text(money(amount,currency), color = MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, style=MaterialTheme.typography.labelMedium, maxLines=2)
+                val ids = monthly.categoryIds[category].orEmpty()
+                Column(Modifier.fillMaxWidth().then(if (onDrilldown != null) Modifier.clickable(enabled = ids.isNotEmpty()) { onDrilldown("$scope · $category", ids) } else Modifier)) {
+                    Text(category, style = MaterialTheme.typography.labelSmall, maxLines=1, overflow=TextOverflow.Ellipsis)
+                    Text(money(amount,currency), color = MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, style=MaterialTheme.typography.labelMedium, maxLines=2)
+                }
             }
         }
     }
