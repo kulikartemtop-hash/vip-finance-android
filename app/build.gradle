@@ -98,5 +98,5 @@ dependencies {
          }
      }
  }
- android.sourceSets.main.assets.srcDir(ocrAssets)
+ android.sourceSets.main.assets.srcDir(ocrAssets.get().asFile)
  tasks.named("preBuild").configure { dependsOn("prepareOfflineOcr") }
