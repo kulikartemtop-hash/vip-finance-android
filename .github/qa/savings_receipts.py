@@ -6,30 +6,57 @@ from datetime import timedelta
 import shlex, base64, tempfile, os
 QR_PNG = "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"
 
-def visible(label):
-    for _ in range(25):
+def move_up():
+    adb("shell","input","swipe",540,540,540,1500,300);time.sleep(.35)
+def move_down():
+    adb("shell","input","swipe",540,1400,540,850,400);time.sleep(.45)
+def to_top():
+    for _ in range(20):
         _,ns=dump()
-        found=match(ns,label)
-        if found and 250<center(found[0])[1]<1630:return found[0]
-        if found and center(found[0])[1]<=250:adb("shell","input","swipe",540,800,540,1210,400)
-        else:adb("shell","input","swipe",540,1410,540,990,400)
-        time.sleep(.5)
+        if match(ns,"Умные чеки • локально"):return
+        move_up()
+    raise AssertionError("Receipt header not found "+str(values(ns)))
+def visible(label):
+    # First try current page; on failure restart from top so a previous seek
+    # never traps a later locator below the desired control.
+    for pass_no in range(2):
+        if pass_no:to_top()
+        for _ in range(15 if pass_no else 4):
+            _,ns=dump()
+            found=match(ns,label)
+            if found and 250<center(found[0])[1]<1630:return found[0]
+            if found and center(found[0])[1]<=250:move_up()
+            else:move_down()
     raise AssertionError("Not visible "+label+" "+str(values(ns)))
 def field(label,value):
-    for _ in range(22):
+    to_top()
+    for _ in range(20):
         _,ns=dump()
-        found=[n for n in match(ns,label) if n.get("class","").endswith("EditText")]
+        fields=[n for n in ns if n.get("class","").endswith("EditText")]
+        found=[n for n in match(fields,label)]
+        if not found:
+            # Compose can expose the floating label as a separate TextView.
+            # Locate its corresponding editable field geometrically from the
+            # actual hierarchy, not from an arbitrary positional index.
+            labels=match(ns,label)
+            for item in labels:
+                x1,y1,x2,y2=bounds(item)
+                candidates=[n for n in fields if bounds(n)[0]<=x1<=bounds(n)[2] and
+                    bounds(n)[1]-80<=y1<=bounds(n)[3]+30]
+                if len(candidates)==1:found=candidates;break
         if found and 250<center(found[0])[1]<1620:
+            print("RECEIPT FIELD",label,found[0].attrib,flush=True)
             tap(found[0]);adb("shell","input","keyevent","KEYCODE_MOVE_END")
             adb("shell","input","keyevent",*[67]*60)
             adb("shell","input","text",shlex.quote(value.replace(" ","%s")))
             time.sleep(.5)
             if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",adb("shell","dumpsys","input_method")):
                 adb("shell","input","keyevent","4")
+            time.sleep(.3)
             return
-        if found and center(found[0])[1]<=250:adb("shell","input","swipe",540,800,540,1210,400)
-        else:adb("shell","input","swipe",540,1400,540,950,400)
-    raise AssertionError("Missing field "+label)
+        if found and center(found[0])[1]<=250:move_up()
+        else:move_down()
+    raise AssertionError("Missing field "+label+" "+str(values(ns)))
 def run():
     adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
     adb("shell","pm","clear",PKG)
