@@ -64,7 +64,8 @@ fun SmartCenter(
     val debtReceivable=conv(debtReceivableRub,"RUB",currency,auto,rates)
     val warnings=budgets.mapNotNull{b->
         val spent=budgetSpent(b,tx,auto,rates,now)
-        if(b.limit>0&&spent/b.limit>=.8)b.name to spent/b.limit*100 else null
+        val limit=budgetEffectiveLimit(b,tx,auto,rates,now)
+        if(limit>0&&spent/limit>=.8)b.name to spent/limit*100 else null
     }
     val context=androidx.compose.ui.platform.LocalContext.current
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->

@@ -234,12 +234,12 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     }
 
     fun loadBudgets(): List<Budget> = loadList("budgets") { o ->
-        Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"), o.optString("matchingMode", BUDGET_MATCH_LEGACY))
+        Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"), o.optString("matchingMode", BUDGET_MATCH_LEGACY), o.optInt("rolloverStartMonth", 0), o.optString("rolloverLimits", ""), o.optString("monthlyAllocationChanges", ""))
     }
 
     fun saveBudgets(items: List<Budget>) {
         val a = JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period); put("matchingMode", x.matchingMode) }) }
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period); put("matchingMode", x.matchingMode); put("rolloverStartMonth", x.rolloverStartMonth); put("rolloverLimits", x.rolloverLimits); put("monthlyAllocationChanges", x.monthlyAllocationChanges) }) }
         writeEntityRaw("budgets", a.toString())
     }
 
@@ -549,7 +549,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             val c = root.optJSONArray("categories") ?: JSONArray()
             saveCategories(buildList { for (i in 0 until c.length()) { val o = c.getJSONObject(i); add(Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#D9B86C"))) } })
             val b = root.optJSONArray("budgets") ?: JSONArray()
-            saveBudgets(buildList { for (i in 0 until b.length()) { val o = b.getJSONObject(i); add(Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"), o.optString("matchingMode", BUDGET_MATCH_LEGACY))) } })
+            saveBudgets(buildList { for (i in 0 until b.length()) { val o = b.getJSONObject(i); add(Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"), o.optString("matchingMode", BUDGET_MATCH_LEGACY), o.optInt("rolloverStartMonth", 0), o.optString("rolloverLimits", ""), o.optString("monthlyAllocationChanges", ""))) } })
             val d = root.optJSONArray("debts") ?: JSONArray()
             saveDebts(buildList { for (i in 0 until d.length()) { val o = d.getJSONObject(i); add(Debt(o.optLong("id"), o.optString("person"), o.optDouble("amount"), o.optBoolean("mine"), o.optBoolean("interest"), o.optDouble("interestRate"), o.optString("dueDate"), o.optString("note"), o.optDouble("paid", 0.0))) } })
             val g = root.optJSONArray("goals") ?: JSONArray()
@@ -613,7 +613,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("accounts", arr { a -> loadAccounts().forEach { x -> a.put(JSONObject().apply { put("name", x.name); put("balance", x.balance); put("hidden", x.hidden); put("type", x.type); put("currency", x.currency); put("icon", x.icon); put("iconColor", x.iconColor) }) } })
         root.put("transactions", arr { a -> loadTransactions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("income", x.income); put("accountName", x.accountName); put("category", x.category); put("timestamp", x.timestamp); put("currency", x.currency); put("operationType", x.operationType); put("toAccountName", x.toAccountName); put("note", x.note); put("repeat", x.repeat); put("tags", x.tags); put("balanceApplied", x.balanceApplied); if (x.transferTargetAmount != null) put("transferTargetAmount", x.transferTargetAmount); if (x.recurringId != null) put("recurringId", x.recurringId); if (x.receiptUri.isNotBlank()) put("receiptUri", x.receiptUri); if (x.roundUpGoalId != null) put("roundUpGoalId", x.roundUpGoalId); if (x.roundUpDebit != null) put("roundUpDebit", x.roundUpDebit); if (x.roundUpCredit != null) put("roundUpCredit", x.roundUpCredit) }) } })
         root.put("categories", arr { a -> loadCategories().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("kind", x.kind); put("icon", x.icon); put("color", x.color) }) } })
-        root.put("budgets", arr { a -> loadBudgets().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period); put("matchingMode", x.matchingMode) }) } })
+        root.put("budgets", arr { a -> loadBudgets().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("category", x.category); put("accountName", x.accountName); put("limit", x.limit); put("currency", x.currency); put("period", x.period); put("matchingMode", x.matchingMode); put("rolloverStartMonth", x.rolloverStartMonth); put("rolloverLimits", x.rolloverLimits); put("monthlyAllocationChanges", x.monthlyAllocationChanges) }) } })
         root.put("debts", arr { a -> loadDebts().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("person", x.person); put("amount", x.amount); put("mine", x.mine); put("interest", x.interest); put("interestRate", x.interestRate); put("dueDate", x.dueDate); put("note", x.note); put("paid", x.paid) }) } })
         root.put("goals", arr { a -> loadGoals().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("target", x.target); put("saved", x.saved); put("currency", x.currency); put("deadline", x.deadline) }) } })
         root.put("reminders", arr { a -> loadReminders().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("date", x.date); put("repeat", x.repeat); put("done", x.done) }) } })

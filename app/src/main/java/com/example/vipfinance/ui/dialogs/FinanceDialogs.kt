@@ -268,13 +268,18 @@ internal fun BudgetDialog(
     var acc by remember(editing?.id) { mutableStateOf(editing?.accountName ?: "") }
     var per by remember(editing?.id) { mutableStateOf(editing?.period ?: "Месяц") }
     var budgetCurrency by remember(editing?.id) { mutableStateOf(editing?.currency ?: c) }
+    var rollover by remember(editing?.id) { mutableStateOf(editing?.rolloverStartMonth?.let { it > 0 } == true) }
+    val hasCurrentTransfer = editing?.let { allocationAdjustment(it, System.currentTimeMillis()) != 0.0 } == true
     val parsedLimit = lim.replace(" ", "").replace(",", ".").toDoubleOrNull() ?: 0.0
     val smart = matchingMode == BUDGET_MATCH_SMART
     val validCriteria = if (smart) budgetKeywords(n).isNotEmpty() else expenseCategories.any { it.name == cat }
-    val draft = Budget(
+    val rawDraft = Budget(
         id = editing?.id ?: 0L, name = n.trim(), category = if (smart) "" else cat,
         accountName = acc, limit = parsedLimit, currency = budgetCurrency, period = per, matchingMode = matchingMode
     )
+    val draft = configureBudgetAllocation(editing, rawDraft, rollover && per == "Месяц")
+    val allocation = budgetAllocation(draft, transactions, auto, rates)
+    val compatibleTransfer = !hasCurrentTransfer || (per == editing?.period && budgetCurrency == editing?.currency)
     val matched = remember(n, cat, matchingMode, acc, per, transactions) {
         if (validCriteria) budgetMatchingTransactions(draft, transactions) else emptyList()
     }
@@ -291,7 +296,7 @@ internal fun BudgetDialog(
             ObsidianGoldButton(
                 text = if (editing == null) "Создать" else "Сохранить",
                 icon = Icons.Rounded.Check,
-                enabled = n.isNotBlank() && parsedLimit.isFinite() && parsedLimit > 0 && validCriteria,
+                enabled = n.isNotBlank() && parsedLimit.isFinite() && parsedLimit > 0 && validCriteria && compatibleTransfer && allocation.effective.isFinite() && allocation.effective > 0,
                 modifier = Modifier.weight(1.4f),
                 onClick = { save(draft.copy(id = editing?.id ?: System.currentTimeMillis())) }
             )
@@ -325,6 +330,16 @@ internal fun BudgetDialog(
                 }
             }
         }
+        if (per == "Месяц") DialogGroup("Накопительный бюджет") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Переносить остаток на следующий месяц", Modifier.weight(1f), color = ObsidianTokens.WarmWhite)
+                Switch(checked = rollover, onCheckedChange = { rollover = it })
+            }
+            Text("Перенос начинается с текущего месяца. При смене условий подбора накопление начинается заново. Деньги на счетах не меняются.", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.bodySmall)
+            if (rollover) Text("Перенос из прошлых месяцев: ${if (allocation.known) money(allocation.carry, budgetCurrency) else "нет курса валют"}", style = MaterialTheme.typography.bodySmall)
+            if (allocation.adjustment != 0.0) Text("Перераспределение: ${money(allocation.adjustment, budgetCurrency)}", style = MaterialTheme.typography.bodySmall)
+        }
+        if (!compatibleTransfer) Text("В этом месяце средства перераспределены. Валюту и период можно изменить в следующем месяце.", color = ObsidianTokens.Coral)
         if (!smart) DialogGroup("Категория расхода") {
             if (expenseCategories.isEmpty()) {
                 Text("Сначала добавьте категорию расходов.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
@@ -349,9 +364,10 @@ internal fun BudgetDialog(
                 Text(money(spent, budgetCurrency), color = ObsidianTokens.Gold, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
             }
             if (parsedLimit > 0 && parsedLimit.isFinite()) {
-                val available = parsedLimit - spent
+                val available = allocation.effective - spent
+                Text("Доступный лимит: ${if (allocation.known) money(allocation.effective, budgetCurrency) else "—"}", color = ObsidianTokens.MutedBeige, style = MaterialTheme.typography.labelMedium)
                 Text(
-                    if (available < 0) "Превышение: ${money(-available, budgetCurrency)}" else "Осталось: ${money(available, budgetCurrency)}",
+                    if (!available.isFinite()) "Остаток недоступен" else if (available < 0) "Превышение: ${money(-available, budgetCurrency)}" else "Осталось: ${money(available, budgetCurrency)}",
                     color = if (available < 0) ObsidianTokens.Coral else ObsidianTokens.Mint, style = MaterialTheme.typography.labelMedium
                 )
             }

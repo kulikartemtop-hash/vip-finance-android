@@ -444,8 +444,9 @@ internal fun Home(
                                 budgets.take(3).forEach { budget ->
                                     val spent = budgetSpent(budget, transactions, auto, r)
                                     val spentInDisplay = conv(spent, budget.currency, c, auto, r)
-                                    val remaining = budget.limit - spent
-                                    val usage = budgetUsage(spent, budget.limit)
+                                    val effectiveLimit = budgetEffectiveLimit(budget, transactions, auto, r, pulseNow)
+                                    val remaining = effectiveLimit - spent
+                                    val usage = budgetUsage(spent, effectiveLimit)
                                     val statusColor = budgetStatusColor(usage, hideBalances)
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

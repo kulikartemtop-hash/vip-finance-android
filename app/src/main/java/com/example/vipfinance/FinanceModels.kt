@@ -50,7 +50,10 @@ data class Budget(
     val limit: Double,
     val currency: String = "RUB",
     val period: String = "Месяц",
-    val matchingMode: String = BUDGET_MATCH_LEGACY
+    val matchingMode: String = BUDGET_MATCH_LEGACY,
+    val rolloverStartMonth: Int = 0,
+    val rolloverLimits: String = "",
+    val monthlyAllocationChanges: String = ""
 )
 
 data class Debt(
