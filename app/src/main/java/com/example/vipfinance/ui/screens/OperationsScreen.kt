@@ -205,6 +205,7 @@ internal fun Operations(
                     historyAmount(conv(t.amount, t.currency, c, auto, r), c, if (t.reimbursementDebtId != null) "+ " else if (transfer) "⇄ " else if (t.income) "+ " else "− ", hideBalances)
                 }
                 var expandedCompact by remember(t.id, compact) { mutableStateOf(false) }
+                val canRepeat = historyCanRepeat(t)
 
                 val dismissState = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
@@ -215,8 +216,10 @@ internal fun Operations(
                                 true
                             }
                             SwipeToDismissBoxValue.StartToEnd -> {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                repeat(t)
+                                if (canRepeat) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    repeat(t)
+                                }
                                 false
                             }
                             SwipeToDismissBoxValue.Settled -> false
@@ -237,6 +240,7 @@ internal fun Operations(
 
                     SwipeToDismissBox(
                         state = dismissState,
+                        enableDismissFromStartToEnd = canRepeat,
                         backgroundContent = {
                             val dir = dismissState.dismissDirection
                             val bgColor = when (dir) {
@@ -327,8 +331,8 @@ internal fun Operations(
                                             Text("Чек", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                         }
                                     }
-                                    if (!transfer && t.splitTotal == null) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
-                                    if (t.splitTotal == null && t.reimbursementDebtId == null) TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
+                                    if (historyCanEdit(t)) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
+                                    if (canRepeat) TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
                                     TextButton(onClick = { remove(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Удалить", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
                                 }
                             }
@@ -344,6 +348,14 @@ internal fun Operations(
     }
 }
 
+
+// A direct goal contribution (zero roundup debit) is edited only through the
+// linked goal/ledger flow; its delete action reverses the complete contribution.
+private fun historyCanRepeat(t: Transaction): Boolean =
+    t.splitTotal == null && t.reimbursementDebtId == null &&
+        !(t.roundUpGoalId != null && t.roundUpDebit == 0.0)
+
+private fun historyCanEdit(t: Transaction): Boolean = t.operationType != "transfer" && historyCanRepeat(t)
 
 /** Mask before entering the text tree so accessibility cannot expose the numeric value. */
 internal fun historyAmount(value: Double, currency: String, prefix: String, hidden: Boolean): String =
@@ -438,9 +450,9 @@ private fun CompactOperationRow(
             }
             DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
                 DropdownMenuItem(text = { Text("Подробнее") }, onClick = { actionsOpen = false; onExpand() })
-                if (!transfer && t.splitTotal == null) DropdownMenuItem(text = { Text("Изменить") }, onClick = { actionsOpen = false; onEdit() })
+                if (historyCanEdit(t)) DropdownMenuItem(text = { Text("Изменить") }, onClick = { actionsOpen = false; onEdit() })
                 if (t.receiptUri.isNotBlank()) DropdownMenuItem(text = { Text("Чек") }, onClick = { actionsOpen = false; onReceipt() })
-                if (t.splitTotal == null && t.reimbursementDebtId == null) DropdownMenuItem(text = { Text("Повторить") }, onClick = { actionsOpen = false; onRepeat() })
+                if (historyCanRepeat(t)) DropdownMenuItem(text = { Text("Повторить") }, onClick = { actionsOpen = false; onRepeat() })
                 DropdownMenuItem(
                     text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
                     onClick = { actionsOpen = false; onRemove() }

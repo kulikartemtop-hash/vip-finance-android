@@ -31,7 +31,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -65,6 +68,14 @@ class SplashActivity : ComponentActivity() {
         if (!replayOnly && MainActivity.hasLiveInstance) {
             openNext()
             return
+        }
+        if (!replayOnly) {
+            // SharedPreferences can mirror thousands of legacy rows. Warm the
+            // settings cache while the intentional splash is visible; never open
+            // the SQLite ledger or bypass the PIN before authentication.
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching { FinanceStore(applicationContext).loadTheme() }
+            }
         }
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
