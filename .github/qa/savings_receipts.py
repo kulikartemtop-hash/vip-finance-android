@@ -43,7 +43,7 @@ def run():
     for k,v in (("v12_unified_gold_migrated","true"),("auto_backup_enabled","false"),("sms_import_enabled","false")):ET.SubElement(root,"boolean",name=k,value=v)
     adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
-    start();home();click_menu_tile("Чеки")
+    start();home();click_menu_tile("Чеки и выписки")
     before=ledger()
     # Real synthetic PNG, generated from fixed fiscal QR payload (no user imagery).
     with tempfile.NamedTemporaryFile(suffix=".png") as f:

@@ -29,7 +29,7 @@ def fixture():
 def compare():
     fixture()
     before=json.loads(prefs()["smart_receipts"])
-    click_menu_tile("Чеки")
+    click_menu_tile("Чеки и выписки")
     slow_find("История цен товаров",True)
     tap(slow_find("Открыть историю цен",True))
     field=slow_find("Поиск товара")
