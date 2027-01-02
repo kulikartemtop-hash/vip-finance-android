@@ -115,4 +115,34 @@ class BankReviewAndroidTest {
         assertTrue(store.loadTransactions().isEmpty())
         service.onDestroy()
     }
+
+    @Test fun conflictingSameMerchantPurchasesAndBalanceTimestampPersist() {
+        val at = now - 120_000
+        val first = BankReview.parse("Сбер","Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽",at,"Push","first")!!
+        val second = BankReviewRepository.fromSms("900","Покупка карта 4582 100 ₽ в Магнит. Баланс 800 ₽",at + 60_000)!!
+        BankReviewRepository.ingest(c,listOf(first))
+        BankReviewRepository.resolve(c,first.id,true)
+        BankReviewRepository.resolve(c,first.id,false)
+        BankReviewRepository.ingest(c,listOf(second))
+        val pending = BankReviewRepository.visible(c).single()
+        assertEquals(second.id,pending.id)
+        assertFalse(pending.operationResolved)
+        assertEquals(800.0,pending.balance!!,0.001)
+        BankReviewRepository.ingest(c,listOf(first,second))
+        assertEquals(1,BankReviewRepository.visible(c).size)
+        val repeated = BankReview.parse("Сбер","Покупка карта 4582 100 ₽ в Магнит. Баланс 800 ₽",at + 90_000,"Push","repeat")!!
+        BankReviewRepository.ingest(c,listOf(repeated))
+        val merged = BankReviewRepository.visible(c).single()
+        assertEquals(second.timestamp,merged.timestamp)
+        assertEquals(repeated.timestamp,merged.balanceTime)
+        assertEquals(setOf("SMS","Push"),merged.sources)
+        // Simulate v18.4 queued JSON: absence of the new observation timestamp must remain readable.
+        val file = File(c.noBackupFilesDir,"bank-review-v1.json")
+        val json = org.json.JSONArray(file.readText())
+        for (i in 0 until json.length()) json.getJSONObject(i).remove("balanceObservedAt")
+        file.writeText(json.toString())
+        val oldFormat = BankReviewRepository.visible(c).single()
+        assertEquals(second.id,oldFormat.id)
+        assertEquals(second.timestamp,oldFormat.balanceTime)
+    }
 }

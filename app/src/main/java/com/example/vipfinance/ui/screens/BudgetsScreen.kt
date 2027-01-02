@@ -32,7 +32,8 @@ internal fun BudgetAiCard(
 ) {
     val now = System.currentTimeMillis()
     val insights = if (hideBalances) emptyList() else budgets.mapNotNull { budget ->
-        if (!budget.limit.isFinite() || budget.limit <= 0.0) return@mapNotNull null
+        val effectiveLimit = budgetEffectiveLimit(budget, transactions, auto, rates, now)
+        if (!effectiveLimit.isFinite() || effectiveLimit <= 0.0) return@mapNotNull null
         val bounds = budgetPeriodBounds(budget.period, now)
         val spent = budgetSpent(budget, transactions, auto, rates, now)
         val avg = budgetHistoricalAverage(budget, transactions, auto, rates, now)
@@ -40,7 +41,7 @@ internal fun BudgetAiCard(
         val elapsed = ((now - bounds.start).toDouble() / (bounds.end - bounds.start).toDouble()).coerceIn(0.05, 1.0)
         val forecast = spent / elapsed
         if (!forecast.isFinite()) return@mapNotNull null
-        val limit = budget.limit
+        val limit = effectiveLimit
         val forecastRatio = if (limit > 0) forecast / limit else 0.0
         val text = when {
             spent <= 0.0 && avg <= 0.0 -> "Пока нет расходов для точного прогноза."
@@ -135,6 +136,7 @@ internal fun Budgets(
     add: () -> Unit,
     edit: (Budget) -> Unit,
     hideBalances: Boolean = false,
+    redistribute: (List<Budget>) -> Unit = {},
     remove: (Budget) -> Unit
 ) {
     val now = System.currentTimeMillis()
@@ -142,7 +144,8 @@ internal fun Budgets(
     val current = budgets.map { budget ->
         budget to matched[budget.id].orEmpty().sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
     }
-    val totalLimit = current.sumOf { conv(it.first.limit, it.first.currency, c, auto, rates) }
+    val allocations = budgets.associate { it.id to budgetAllocation(it, transactions, auto, rates, now) }
+    val totalLimit = current.sumOf { conv(allocations.getValue(it.first.id).effective, it.first.currency, c, auto, rates) }
     // The allocation summary must reconcile with each budget. Also show unique actual
     // expenses separately if several overlapping budgets count the same transaction.
     val totalSpent = current.sumOf { conv(it.second, it.first.currency, c, auto, rates) }
@@ -150,13 +153,16 @@ internal fun Budgets(
     val uniqueMatched = allMatched.distinctBy { it.id }
     val uniqueSpent = uniqueMatched.sumOf { conv(it.amount, it.currency, c, auto, rates) }
     val totalRemaining = totalLimit - totalSpent
-    val usages = current.associate { (budget, spent) -> budget.id to budgetUsage(spent, budget.limit) }
+    val usages = current.associate { (budget, spent) -> budget.id to allocationUsage(budget, spent, allocations.getValue(budget.id).effective) }
     val invalid = usages.values.count { !it.valid }
     val invalidLimits = current.count { (budget, _) -> !budget.limit.isFinite() || budget.limit <= 0.0 }
     val summary = when {
         invalidLimits > 0 -> BudgetUsage.invalid("Есть некорректные лимиты")
         invalid > 0 -> BudgetUsage.invalid("Есть бюджеты без данных")
-        else -> budgetUsage(totalSpent, totalLimit)
+        else -> if (totalLimit <= 0.0 && current.isNotEmpty()) {
+            if (totalSpent == 0.0 && totalLimit == 0.0) BudgetUsage(BudgetLevel.EXHAUSTED, "Лимит исчерпан", "—", 1f)
+            else BudgetUsage(BudgetLevel.EXCEEDED, "Лимит превышен", "—", 1f)
+        } else budgetUsage(totalSpent, totalLimit)
     }
     val exceeded = usages.values.count { it.level == BudgetLevel.EXCEEDED }
     val exhausted = usages.values.count { it.level == BudgetLevel.EXHAUSTED }
@@ -168,6 +174,10 @@ internal fun Budgets(
         else -> money(amount, currency)
     }
     var aiCollapsed by remember { mutableStateOf(false) }
+    var transferSource by remember { mutableStateOf<Long?>(null) }
+    if (!hideBalances) transferSource?.let { id ->
+        BudgetRedistributionDialog(budgets, id, transactions, auto, rates, { transferSource = null }) { updated -> redistribute(updated); transferSource = null }
+    }
 
     val budgetListState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
@@ -242,7 +252,8 @@ internal fun Budgets(
         }
         items(current, key = { it.first.id }) { (x, spent) ->
             val usage = usages.getValue(x.id)
-            val remaining = x.limit - spent
+            val allocation = allocations.getValue(x.id)
+            val remaining = allocation.effective - spent
             val statusColor = budgetStatusColor(usage, hideBalances)
             VipCard(modifier = Modifier.fillMaxWidth(), borderColor = statusColor.copy(alpha = 0.28f)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -254,6 +265,12 @@ internal fun Budgets(
                         }
                         Text(if (hideBalances) "••••••" else usage.percentLabel, modifier = Modifier.widthIn(max = 144.dp), fontWeight = FontWeight.ExtraBold, color = statusColor,
                             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (x.rolloverStartMonth > 0 || allocation.adjustment != 0.0) {
+                        Text("Базовый лимит: " + display(allocation.base, x.currency), style = MaterialTheme.typography.labelMedium)
+                        if (x.rolloverStartMonth > 0) Text("Накоплено: " + display(if (allocation.known) allocation.carry else Double.NaN, x.currency), style = MaterialTheme.typography.bodySmall)
+                        if (allocation.adjustment != 0.0) Text("Перераспределение: " + display(allocation.adjustment, x.currency), style = MaterialTheme.typography.bodySmall)
+                        Text("Доступный лимит: " + display(allocation.effective, x.currency), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                     BudgetStatusBadge(usage, hideBalances)
                     BudgetProgressIndicator(usage, hideBalances)
@@ -278,6 +295,9 @@ internal fun Budgets(
                             }, fontWeight = FontWeight.Bold, color = if (!hideBalances && usage.level == BudgetLevel.EXCEEDED) statusColor else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
                         }
                     }
+                    if (!hideBalances && isMonthlyBudget(x) && remaining > 0 && budgets.any { it.id != x.id && it.currency == x.currency && isMonthlyBudget(it) }) {
+                        OutlinedButton(onClick = { transferSource = x.id }, modifier = Modifier.fillMaxWidth()) { Text("Перераспределить") }
+                    }
                     Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
                         TextButton(onClick = { edit(x) }) { Text("Изменить") }
                         TextButton(onClick = { remove(x) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
@@ -293,3 +313,43 @@ internal fun Budgets(
     }
 }
 
+
+@Composable
+private fun BudgetRedistributionDialog(
+    budgets: List<Budget>, sourceId: Long, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>,
+    close: () -> Unit, save: (List<Budget>) -> Unit
+) {
+    val source = budgets.firstOrNull { it.id == sourceId } ?: return
+    val choices = budgets.filter { it.id != source.id && it.currency == source.currency && isMonthlyBudget(it) }
+    var selected by remember(sourceId) { mutableStateOf(choices.firstOrNull()?.id) }
+    var amountText by remember(sourceId) { mutableStateOf("") }
+    val amount = amountText.replace(" ", "").replace(",", ".").toDoubleOrNull()
+    val result = selected?.let { id -> amount?.let { redistributeBudget(budgets, sourceId, id, it, transactions, auto, rates) } }
+    val remaining = budgetEffectiveLimit(source, transactions, auto, rates) - budgetSpent(source, transactions, auto, rates)
+    VipModalDialog(
+        title = "Перераспределение бюджета", subtitle = "Только лимиты текущего месяца; счета и операции не меняются",
+        badge = "БЮДЖЕТ", onDismiss = close,
+        footer = {
+            ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = close)
+            ObsidianGoldButton("Перенести", modifier = Modifier.weight(1f), enabled = result != null, onClick = { result?.let(save) })
+        }
+    ) {
+        Text("Из: ${source.name}")
+        Text("Свободно: ${money(remaining, source.currency)}", fontWeight = FontWeight.Bold)
+        Text("В бюджет:")
+        choices.forEach { choice ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = selected == choice.id, onClick = { selected = choice.id })
+                Text(choice.name, Modifier.weight(1f))
+            }
+        }
+        OutlinedTextField(amountText, { amountText = it }, label = { Text("Сумма (${source.currency})") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        if (result == null && amountText.isNotBlank()) Text("Укажите сумму в пределах свободного остатка.", color = MaterialTheme.colorScheme.error)
+        result?.let { updated ->
+            val from = updated.first { it.id == sourceId }
+            val to = updated.first { it.id == selected }
+            Text("После: ${from.name} • ${money(budgetEffectiveLimit(from, transactions, auto, rates), from.currency)}")
+            Text("После: ${to.name} • ${money(budgetEffectiveLimit(to, transactions, auto, rates), to.currency)}")
+        }
+    }
+}

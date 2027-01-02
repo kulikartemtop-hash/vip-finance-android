@@ -138,7 +138,7 @@ internal fun calculateFinancialPulse(
     }
     debts.filter { it.mine && it.outstanding() > 0.0 }.forEach { debt ->
         parseDateEnd(debt.dueDate)?.let {
-            addObligation(PulseEvent(it, debt.person, debt.outstanding(), "RUB", false, ""))
+            addObligation(PulseEvent(it, debt.person, debt.outstanding(), debt.currency, false, ""))
         }
     }
     subscriptions.filter { it.active && (it.accountName.isBlank() || it.accountName in names) }.forEach { sub ->
@@ -170,7 +170,9 @@ internal fun calculateFinancialPulse(
     val todayAvailable = min(max(0.0, free), max(0.0, allowance - variableToday))
     val forecast = free - (average?.let { max(0.0, it - variableToday) + it * (days - 1) } ?: 0.0)
     val budgetRisks = budgets.mapNotNull { b ->
-        if (!b.limit.isFinite() || b.limit <= 0.0) return@mapNotNull null
+        val effectiveLimit = budgetEffectiveLimit(b, transactions, autoConversion, rates, now)
+        if (!effectiveLimit.isFinite()) return@mapNotNull PulseBudgetRisk(b.name, 0.0, 0.0, false)
+        if (effectiveLimit <= 0.0) return@mapNotNull if (b.limit > 0.0) PulseBudgetRisk(b.name, 0.0, 0.0, false) else null
         val matching = budgetMatchingTransactions(b, transactions, now)
         val converted = matching.map { pulseConversion(it.amount, it.currency, b.currency, autoConversion, rates) }
         if (converted.any { it == null }) return@mapNotNull PulseBudgetRisk(b.name, 0.0, 0.0, false)
@@ -182,8 +184,8 @@ internal fun calculateFinancialPulse(
             .filter { e -> e.category.isNotBlank() && matchesBudgetTransaction(b, Transaction(title = e.title, amount = e.amount, income = false, accountName = e.account, category = e.category, timestamp = e.timestamp, currency = e.currency)) }
         val future = pending.map { pulseConversion(it.amount, it.currency, b.currency, autoConversion, rates) }
         if (future.any { it == null }) return@mapNotNull PulseBudgetRisk(b.name, 0.0, 0.0, false)
-        val used = spent / b.limit
-        val expected = max(used * periodDays / elapsed, (spent + future.filterNotNull().sum()) / b.limit)
+        val used = spent / effectiveLimit
+        val expected = max(used * periodDays / elapsed, (spent + future.filterNotNull().sum()) / effectiveLimit)
         PulseBudgetRisk(b.name, used, expected, true)
     }
     val risk = budgetRisks.filter { it.limitKnown }.maxWithOrNull(compareBy<PulseBudgetRisk> { if (it.usedRatio >= 1.0) 1 else 0 }.thenBy { max(it.usedRatio, it.expectedRatio) })

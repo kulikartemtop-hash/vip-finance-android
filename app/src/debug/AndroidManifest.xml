@@ -2,5 +2,6 @@
     <application>
         <!-- Debug-only emulator fault injection, protected by a developer/system permission. -->
         <receiver android:name=".PushRecoveryQaReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+        <receiver android:name=".BankAccuracyQaReceiver" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>

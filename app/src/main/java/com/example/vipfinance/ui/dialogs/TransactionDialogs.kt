@@ -53,6 +53,8 @@ internal fun TransactionDialog(
     previewExpense: ((Transaction) -> DailyExpensePreview)? = null,
     previewRevision: Any? = null,
     hideBalances: Boolean = false,
+    autoCategoryRules: List<AutoCategoryRule> = emptyList(),
+    saveWithRule: ((Transaction, Boolean) -> Unit)? = null,
     save: (Transaction) -> Unit
 ) {
     val context = LocalContext.current
@@ -128,13 +130,17 @@ internal fun TransactionDialog(
         if (type == "income") incomeAccount = name else if (type == "expense") expenseAccount = name
     }
     val draftTitle = if (simple && type != "transfer") quickEntryTitle(n, cat, type) else n.trim()
+    var allowRule by remember(draftTitle, cat, type) { mutableStateOf(true) }
+    val suggestedRule = if (saveWithRule != null && type != "transfer") autoCategorySuggestion(
+        Transaction(title = draftTitle, amount = 0.0, income = type == "income", category = cat, operationType = type), autoCategoryRules, categories) else null
+    val previewCat = if (allowRule) suggestedRule?.category ?: cat else cat
     // Preview only a new expense, never changes an existing ledger row or a hidden balance.
-    val draft = remember(type, hideBalances, parsedDate, v, sourceAccount, draftTitle, acc, cat, cc, note, rep, tags, previewExpense) {
+    val draft = remember(type, hideBalances, parsedDate, v, sourceAccount, draftTitle, acc, previewCat, cc, note, rep, tags, previewExpense) {
         if (type == "expense" && previewExpense != null && !hideBalances &&
             parsedDate != null && v != null && v.isFinite() && v > 0.0 && sourceAccount != null) {
             Transaction(
                 title = draftTitle, amount = v, income = false, accountName = acc,
-                category = cat.ifBlank { "Без категории" }, timestamp = parsed, currency = cc,
+                category = previewCat.ifBlank { "Без категории" }, timestamp = parsed, currency = cc,
                 note = note.trim(), repeat = rep, tags = tags
             )
         } else null
@@ -456,6 +462,15 @@ internal fun TransactionDialog(
                 }
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                suggestedRule?.let { rule ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = allowRule, onCheckedChange = { allowRule = it })
+                        Column(Modifier.weight(1f)) {
+                            Text("Автокатегория: ${rule.category}", fontWeight = FontWeight.Bold)
+                            Text("Правило «${rule.keyword}» • можно оставить ${cat}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
                 if (type == "expense" && previewExpense != null && v != null && v.isFinite() && v > 0.0) {
                     if (hideBalances) {
                         Text("Дневной остаток • суммы скрыты", color = ObsidianTokens.MutedBeige,
@@ -482,8 +497,7 @@ internal fun TransactionDialog(
                         modifier = Modifier.weight(1.4f),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            save(
-                                Transaction(
+                            val value = Transaction(
                                     id = source?.id ?: System.currentTimeMillis(),
                                     title = draftTitle,
                                     amount = v ?: 0.0,
@@ -500,7 +514,7 @@ internal fun TransactionDialog(
                                     transferTargetAmount = if (source?.operationType == "transfer" && type == "transfer" && source.amount == (v ?: 0.0) && source.accountName == acc && source.toAccountName == toAcc) source.transferTargetAmount else null,
                                     receiptUri = receiptPath
                                 )
-                            )
+                            if (saveWithRule != null) saveWithRule(value, allowRule && suggestedRule != null) else save(value)
                         }
                     )
                 }

@@ -198,6 +198,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
     fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
+    var categoryChanges by remember(s) { mutableStateOf(s.loadCategoryChanges()) }
     var shoppingItems by remember(s) { mutableStateOf(s.loadShoppingItems()) }
     var projects by remember(s) { mutableStateOf(s.loadProjects()) }
     var bankAlerts by remember(s) { mutableStateOf(emptyList<BankAlert>()) }
@@ -406,10 +407,52 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         loading = false
     }
 
-    fun applyRulesToTx(t: Transaction): Transaction {
-        if (t.operationType == "transfer") return t
-        val matched = s.resolveCategoryWithRules(t.title, t.income, categories)
-        return if (!matched.isNullOrBlank()) t.copy(category = matched) else t
+    fun saveCategoryHistory(value: List<CategoryChange>) {
+        categoryChanges = value
+        s.saveCategoryChanges(value)
+    }
+
+    LaunchedEffect(s, tx) {
+        // A prewritten journal entry without a committed operation (e.g. power loss) is harmless.
+        // Prune stale entries on startup/ledger changes; preserve valid undo even after rule deletion.
+        val current = tx.associateBy { it.id }
+        val valid = categoryChanges.filter { change ->
+            current[change.txId]?.let { it.category == change.to && categoryFingerprint(it) == change.fingerprint } == true
+        }
+        if (valid != categoryChanges) saveCategoryHistory(valid)
+    }
+
+    fun applyCategoryPreview(preview: List<CategoryPreview>) {
+        val changes = mutableListOf<CategoryChange>()
+        val byId = preview.associateBy { it.operation.id }
+        val updated = tx.map { t ->
+            val item = byId[t.id]
+            val rule = autoCategorySuggestion(t, autoRules, categories)
+            if (item != null && rule != null && item.operation == t && rule == item.rule) {
+                val after = t.copy(category = rule.category)
+                changes.add(categoryChange(t, after, rule))
+                after
+            } else t
+        }
+        if (changes.isNotEmpty()) {
+            // Persist undo evidence first. A crash before ledger save leaves only a nonmatching fingerprint.
+            saveCategoryHistory(categoryChanges.filterNot { previous -> changes.any { it.txId == previous.txId } } + changes)
+            tx = updated
+            s.saveTransactions(tx)
+        }
+        uiScope.launch { snackbarHostState.showSnackbar("Изменено категорий: ${changes.size}") }
+    }
+
+    fun undoCategory(change: CategoryChange) {
+        val t = tx.firstOrNull { it.id == change.txId }
+        if (!canUndoCategoryChange(t, change, categories) || change !in categoryChanges) {
+            uiScope.launch { snackbarHostState.showSnackbar("Операция уже изменена; отмена недоступна") }
+            return
+        }
+        tx = tx.map { if (it.id == change.txId) it.copy(category = change.from) else it }
+        s.saveTransactions(tx)
+        saveCategoryHistory(categoryChanges.filterNot { it == change })
+        uiScope.launch { snackbarHostState.showSnackbar("Категория восстановлена") }
     }
 
     fun canRecord(t: Transaction): Boolean {
@@ -418,9 +461,11 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         return false
     }
 
-    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true) {
+    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true, allowAutoCategory: Boolean = true) {
+        if (rawT.splitTotal != null || rawT.reimbursementDebtId != null) return
         if (!canRecord(rawT)) return
-        val t = if (rawT.category == "Без категории" || rawT.category == "Другое" || rawT.category == "Покупки" || rawT.category == "Продукты") applyRulesToTx(rawT) else rawT
+        val categoryRule = if (!restoreAllocation && allowAutoCategory) autoCategorySuggestion(rawT, autoRules, categories) else null
+        val t = categoryRule?.let { rawT.copy(category = it.category) } ?: rawT
         val id = if (tx.any { it.id == t.id }) {
             var candidate = maxOf(System.currentTimeMillis(), (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
             while (tx.any { it.id == candidate }) candidate++
@@ -471,6 +516,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             }
         }
+        // Journal first, so an applied automatic category always has recoverable evidence.
+        if (categoryRule != null) {
+            saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id } + categoryChange(rawT, stored, categoryRule))
+        }
         tx = tx + stored
         s.saveTransactions(tx)
         s.saveAccounts(accounts)
@@ -481,21 +530,36 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
 
     // Remember the account only after a new operation is actually recorded.
     // Preview/cancel and edits never write these preferences.
-    fun addFromEntry(rawT: Transaction) {
+    fun addFromEntry(rawT: Transaction, allowRule: Boolean = true) {
         val count = tx.size
-        add(rawT)
+        record(rawT, false, allowAutoCategory = allowRule)
         if (tx.size > count && rawT.operationType in setOf("income", "expense")) {
             s.saveQuickEntryAccount(rawT.operationType, rawT.accountName)
         }
     }
 
     fun dailyEntryPreview(draft: Transaction): DailyExpensePreview {
-        val normalized = if (draft.category in setOf("Без категории", "Другое", "Покупки", "Продукты")) applyRulesToTx(draft) else draft
+        val normalized = draft
         return previewDailyExpense(normalized, accounts, tx, budgets, reminders, debts, subscriptions, currency,
             auto, rates, roundUpStep, goals.firstOrNull { it.id == roundUpGoalId } ?: goals.firstOrNull())
     }
 
+    fun persistSplit(updated: SplitLedger?): Boolean {
+        if (updated == null || !s.saveSplitLedger(updated)) {
+            uiScope.launch { snackbarHostState.showSnackbar("Не удалось изменить разделённый чек. Проверьте сумму и связанные возвраты.") }
+            return false
+        }
+        accounts = updated.accounts
+        tx = updated.transactions
+        debts = updated.debts
+        if (!guestMode) BalanceWidget.updateAll(context)
+        return true
+    }
     fun remove(t: Transaction) {
+        if (t.splitTotal != null || t.reimbursementDebtId != null) {
+            persistSplit(SplitLedger(accounts, tx, debts).remove(t.id))
+            return
+        }
         // Use the canonical persisted transaction, including any automatic savings metadata.
         val stored = tx.firstOrNull { it.id == t.id } ?: return
         val source = accounts.firstOrNull { it.name == stored.accountName }
@@ -524,6 +588,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 s.saveGoals(goals)
             }
         }
+        // Invalidate before any manual deletion or edit. Reusing an id cannot resurrect an undo.
+        if (categoryChanges.any { it.txId == stored.id }) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id })
         tx = tx.filterNot { it.id == stored.id }
         s.saveTransactions(tx)
         s.saveAccounts(accounts)
@@ -531,6 +597,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
 
     fun removeWithUndo(t: Transaction) {
+        if (t.splitTotal != null || t.reimbursementDebtId != null) { remove(t); return }
         remove(t)
         uiScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -578,10 +645,11 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
 
     fun replaceTransaction(old: Transaction, updated: Transaction) {
+        if (old.splitTotal != null || old.reimbursementDebtId != null) return
         if (!canRecord(updated)) return
         remove(old)
         val seriesId = if (updated.repeat == "Не повторять") null else (old.recurringId ?: old.id)
-        add(updated.copy(id = old.id, recurringId = seriesId))
+        record(updated.copy(id = old.id, recurringId = seriesId), false, allowAutoCategory = false)
     }
 
     fun postDueTransactions(): Boolean {
@@ -940,8 +1008,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Общие финансы" -> FamilyScreen(s, guestMode, hideBalances, sharedQuickAddSignal) { activity?.recreate() }
-                                "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
-                                "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
+                                "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, ::remove, { old, updated -> replaceTransaction(old, updated) })
+                                "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Автопилот" -> AutomationScreen(
                                     guestMode = guestMode,
                                     bankAlerts = bankAlerts,
@@ -952,9 +1020,17 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     onOpenSettings = { dialog = "settings" },
                                     autoRules = autoRules,
                                     categories = categories,
+                                    transactions = tx,
+                                    categoryChanges = categoryChanges,
+                                    onApplyPreview = ::applyCategoryPreview,
+                                    onUndoCategory = ::undoCategory,
                                     onOpenBankReview = ::openBankReview,
                                     onRefreshPushes = ::refreshBankReview,
-                                    onAddRule = { rule -> autoRules = autoRules + rule; s.saveAutoCategoryRules(autoRules) },
+                                    onAddRule = { rule ->
+                                        if (autoRules.none { it.keyword.equals(rule.keyword, true) && it.income == rule.income }) {
+                                            autoRules = autoRules + rule; s.saveAutoCategoryRules(autoRules)
+                                        }
+                                    },
                                     onDeleteRule = { rule -> autoRules = autoRules.filterNot { it.id == rule.id }; s.saveAutoCategoryRules(autoRules) }
                                 )
                                 "Конверты" -> EnvelopesScreen(
@@ -1030,7 +1106,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
-                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> if (original.splitTotal == null && original.reimbursementDebtId == null) { repeatSource = original; dialog = if (original.income) "income" else "expense" } }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(
                                     items = categories,
@@ -1055,12 +1131,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                         dialog = if (c0.kind == "income") "income" else "expense"
                                     }
                                 )
-                                "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }, hideBalances = hideBalances) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
+                                "Бюджеты" -> Budgets(budgets, tx, currency, auto, rates, accounts, categories, { editingBudget = null; dialog = "budget" }, { editingBudget = it; dialog = "budget" }, hideBalances = hideBalances, redistribute = { updated -> s.saveBudgets(updated); budgets = updated }) { b0 -> budgets = budgets.filterNot { it.id == b0.id }; s.saveBudgets(budgets) }
                                 "Аналитика" -> chartPageStates.SaveableStateProvider("analytics-$guestMode") { Analytics(tx, currency, auto, rates, accounts, hideBalances, ::openChartOperations) }
                                 "Итоги месяца" -> chartPageStates.SaveableStateProvider("monthly-$guestMode") { MonthlyReportScreen(tx, accounts, currency, auto, rates, envelopeConfig.wantsCategories, hideBalances, ::openChartOperations) }
                                 "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, subscriptions, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
                                 "Конвертер" -> Converter(currency, rates, loading, rateTime)
-                                "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }
+                                "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = if (d.splitTransactionId != null) "splitRepayment" else "debtProgress" }) { d -> if (d.splitTransactionId == null) { debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) } }
                                 "Цели" -> Goals(goals, currency, auto, rates, roundUpStep, roundUpGoalId, { st, gId -> roundUpStep = st; roundUpGoalId = gId; s.saveRoundUpStep(st); s.saveRoundUpGoalId(gId) }, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
                                 "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> val upd = r.copy(done = !r.done); reminders = reminders.map { if (it.id == r.id) upd else it }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.scheduleReminder(context, upd) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.cancelReminder(context, r.id) })
                                 "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
@@ -1136,14 +1212,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 accounts = accounts,
                 categories = categories,
                 defaultCurrency = currency,
+                transactions = tx,
                 onDismiss = { splitBillOpen = false },
-                onConfirm = { myTx, friendDebts ->
-                    add(myTx)
-                    debts = debts + friendDebts
-                    s.saveDebts(debts)
-                    splitBillOpen = false
-                    uiScope.launch {
-                        snackbarHostState.showSnackbar("Чек разделён: ваша доля записана, добавлено долгов: ${friendDebts.size}")
+                onConfirm = { title, account, category, amount, friends, existingId ->
+                    if (persistSplit(SplitLedger(accounts, tx, debts).split(title, account, category, amount, friends, existingId, System.currentTimeMillis()))) {
+                        splitBillOpen = false
+                        uiScope.launch { snackbarHostState.showSnackbar("Чек разделён: ваша доля и долги друзей учтены") }
                     }
                 }
             )
@@ -1191,7 +1265,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 // A local function reference alone is not a cache key for changing rates/ledger.
                 previewRevision = listOf(accounts, tx, budgets, reminders, debts, subscriptions,
                     currency, auto, rates, roundUpStep, roundUpGoalId, goals, autoRules),
-                hideBalances = hideBalances
+                hideBalances = hideBalances,
+                autoCategoryRules = autoRules,
+                saveWithRule = { value, allow -> addFromEntry(value, allow); dialog = ""; repeatSource = null }
             ) { addFromEntry(it); dialog = ""; repeatSource = null }
             "editTransaction" -> editingTransaction?.let { original ->
                 TransactionDialog(accounts, categories, rates, original.income, original, { dialog = ""; editingTransaction = null }) { updated ->
@@ -1201,6 +1277,13 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             }
             "debt" -> DebtDialog({ dialog = "" }) { debts = debts + it; s.saveDebts(debts); dialog = "" }
+            "splitRepayment" -> editingDebt?.let { debt ->
+                SplitRepaymentDialog(debt, accounts, tx, { dialog = ""; editingDebt = null }) { account, amount, existingId ->
+                    if (persistSplit(SplitLedger(accounts, tx, debts).repay(debt.id, account, amount, existingId, System.currentTimeMillis()))) {
+                        dialog = ""; editingDebt = null
+                    }
+                }
+            }
             "debtProgress" -> DebtProgressDialog(editingDebt, { dialog = ""; editingDebt = null }) { updated ->
                 debts = debts.map { if (it.id == updated.id) updated else it }
                 s.saveDebts(debts)
@@ -1246,7 +1329,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 // A local function reference alone is not a cache key for changing rates/ledger.
                 previewRevision = listOf(accounts, tx, budgets, reminders, debts, subscriptions,
                     currency, auto, rates, roundUpStep, roundUpGoalId, goals, autoRules),
-                hideBalances = hideBalances
+                hideBalances = hideBalances,
+                autoCategoryRules = autoRules,
+                saveWithRule = { value, allow -> addFromEntry(value, allow); dialog = ""; receiptDraft = null }
             ) { addFromEntry(it); dialog = ""; receiptDraft = null }
             "settings" -> SettingsDialog(
                 guestMode = guestMode,
@@ -1293,14 +1378,14 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         ?: if (a.income == true) "Прочие доходы" else "Покупки"
                 },
                 onRecord = { a, account, category ->
-                    val already = tx.any { it.note == "Банковская сверка: ${a.id}" }
+                    val already = tx.any { t -> a.aliases.any { t.note == "Банковская сверка: $it" } }
                     val amount = a.amount
                     if (!already && amount != null && a.income != null && accounts.any { it.name == account.name && it.currency == a.currency }) {
                         val candidate = Transaction(title = a.title, amount = amount, income = a.income,
                             accountName = account.name, category = category, timestamp = a.timestamp,
                             currency = a.currency, note = "Банковская сверка: ${a.id}")
                         if (canRecord(candidate)) {
-                            record(candidate, false, applyRoundUp = false)
+                            record(candidate, false, applyRoundUp = false, allowAutoCategory = false)
                             BankReviewRepository.resolve(context, a.id, true)
                             noteBankDecision(BankDecision.RECORDED)
                             bankAlerts = BankReviewRepository.visible(context)
@@ -1327,8 +1412,13 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 },
                 onBalance = { a, account ->
                     val value = a.balance
-                    val newer = tx.any { it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.timestamp + 60_000 }
-                    if (value != null && value.isFinite() && !newer && accounts.any { it.name == account.name && it.currency == a.currency }) {
+                    val newer = tx.any { it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.balanceTime }
+                    // A fresh scan/notification may have made this dialog stale while open.
+                    val current = BankReviewRepository.visible(context).singleOrNull { it.id == a.id && !it.balanceResolved }
+                    if (current == null || current.balance != value || current.balanceTime != a.balanceTime) {
+                        bankAlerts = BankReviewRepository.visible(context)
+                        if (bankAlerts.isEmpty()) bankReviewOpen = false
+                    } else if (value != null && value.isFinite() && !newer && accounts.any { it.name == account.name && it.currency == a.currency }) {
                         accounts = accounts.map { if (it.name == account.name) it.copy(balance = value) else it }
                         s.saveAccounts(accounts)
                         BalanceWidget.updateAll(context)

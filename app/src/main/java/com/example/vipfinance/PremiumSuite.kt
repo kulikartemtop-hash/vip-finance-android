@@ -22,8 +22,8 @@ fun PremiumSuite(context: Context, accounts: List<Account>, tx: List<Transaction
     val monthExpenses=expenses.filter{it.timestamp>=start&&it.timestamp<=now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
     val monthIncome=incomes.filter{it.timestamp>=start&&it.timestamp<=now}.sumOf{conv(it.amount,it.currency,currency,auto,rates)}
     val net=monthIncome-monthExpenses
-    val debtPayable=conv(debts.filter{it.mine}.sumOf{it.outstanding()},"RUB",currency,auto,rates)
-    val debtReceivable=conv(debts.filter{!it.mine}.sumOf{it.outstanding()},"RUB",currency,auto,rates)
+    val debtPayable=debts.filter{it.mine}.sumOf{conv(it.outstanding(),it.currency,currency,auto,rates)}
+    val debtReceivable=debts.filter{!it.mine}.sumOf{conv(it.outstanding(),it.currency,currency,auto,rates)}
     val netWorth=balance-debtPayable+debtReceivable
     val largest=expenses.filter{it.timestamp>=start&&it.timestamp<=now}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{conv(it.amount,it.currency,currency,auto,rates)}}.maxByOrNull{it.value}
     val recurring=expenses.filter{it.timestamp<=now}.groupBy{it.title.ifBlank{it.category}.trim().lowercase(Locale.getDefault())}.mapNotNull{(name,list)->

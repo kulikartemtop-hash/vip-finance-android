@@ -53,10 +53,10 @@ internal fun BankReviewDialog(
         var categoryMenu by remember { mutableStateOf(false) }
         val matches = if (account != null && operation) BankReview.similarTransactions(a, account, transactions) else emptyList()
         val later = account != null && transactions.any {
-            it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.timestamp + 60_000
+            it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.balanceTime
         }
         val near = account != null && a.balance != null && abs(account.balance - a.balance) < 0.005
-        val date = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(a.timestamp))
+        val date = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(if (operation) a.timestamp else a.balanceTime))
         VipModalDialog(
             title = if (operation) "Добавить операцию?" else "Сверить баланс?",
             subtitle = "$date • ${a.sources.joinToString(" + ")} • Осталось: ${alerts.size}",
