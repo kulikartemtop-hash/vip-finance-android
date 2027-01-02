@@ -495,7 +495,22 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             auto, rates, roundUpStep, goals.firstOrNull { it.id == roundUpGoalId } ?: goals.firstOrNull())
     }
 
+    fun persistSplit(updated: SplitLedger?): Boolean {
+        if (updated == null || !s.saveSplitLedger(updated)) {
+            uiScope.launch { snackbarHostState.showSnackbar("Не удалось изменить разделённый чек. Проверьте сумму и связанные возвраты.") }
+            return false
+        }
+        accounts = updated.accounts
+        tx = updated.transactions
+        debts = updated.debts
+        if (!guestMode) BalanceWidget.updateAll(context)
+        return true
+    }
     fun remove(t: Transaction) {
+        if (t.splitTotal != null || t.reimbursementDebtId != null) {
+            persistSplit(SplitLedger(accounts, tx, debts).remove(t.id))
+            return
+        }
         // Use the canonical persisted transaction, including any automatic savings metadata.
         val stored = tx.firstOrNull { it.id == t.id } ?: return
         val source = accounts.firstOrNull { it.name == stored.accountName }
@@ -531,6 +546,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
 
     fun removeWithUndo(t: Transaction) {
+        if (t.splitTotal != null || t.reimbursementDebtId != null) { remove(t); return }
         remove(t)
         uiScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -578,6 +594,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
 
     fun replaceTransaction(old: Transaction, updated: Transaction) {
+        if (old.splitTotal != null || old.reimbursementDebtId != null) return
         if (!canRecord(updated)) return
         remove(old)
         val seriesId = if (updated.repeat == "Не повторять") null else (old.recurringId ?: old.id)
@@ -940,8 +957,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Общие финансы" -> FamilyScreen(s, guestMode, hideBalances, sharedQuickAddSignal) { activity?.recreate() }
-                                "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
-                                "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
+                                "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, ::remove, { old, updated -> replaceTransaction(old, updated) })
+                                "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Автопилот" -> AutomationScreen(
                                     guestMode = guestMode,
                                     bankAlerts = bankAlerts,
@@ -1030,7 +1047,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     }
                                 )
                                 "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
-                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { editingTransaction = it; dialog = "editTransaction" }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> repeatSource = original; dialog = if (original.income) "income" else "expense" }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
+                                "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> if (original.splitTotal == null && original.reimbursementDebtId == null) { repeatSource = original; dialog = if (original.income) "income" else "expense" } }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(
                                     items = categories,
@@ -1060,7 +1077,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Итоги месяца" -> chartPageStates.SaveableStateProvider("monthly-$guestMode") { MonthlyReportScreen(tx, accounts, currency, auto, rates, envelopeConfig.wantsCategories, hideBalances, ::openChartOperations) }
                                 "Календарь" -> SmartCalendar(tx, reminders, goals, budgets, debts, accounts, subscriptions, currency, auto, rates, { dialog = "expense" }, { dialog = "income" }, { dialog = "reminder" })
                                 "Конвертер" -> Converter(currency, rates, loading, rateTime)
-                                "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = "debtProgress" }) { d -> debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) }
+                                "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = if (d.splitTransactionId != null) "splitRepayment" else "debtProgress" }) { d -> if (d.splitTransactionId == null) { debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) } }
                                 "Цели" -> Goals(goals, currency, auto, rates, roundUpStep, roundUpGoalId, { st, gId -> roundUpStep = st; roundUpGoalId = gId; s.saveRoundUpStep(st); s.saveRoundUpGoalId(gId) }, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
                                 "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> val upd = r.copy(done = !r.done); reminders = reminders.map { if (it.id == r.id) upd else it }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.scheduleReminder(context, upd) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.cancelReminder(context, r.id) })
                                 "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
@@ -1136,14 +1153,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 accounts = accounts,
                 categories = categories,
                 defaultCurrency = currency,
+                transactions = tx,
                 onDismiss = { splitBillOpen = false },
-                onConfirm = { myTx, friendDebts ->
-                    add(myTx)
-                    debts = debts + friendDebts
-                    s.saveDebts(debts)
-                    splitBillOpen = false
-                    uiScope.launch {
-                        snackbarHostState.showSnackbar("Чек разделён: ваша доля записана, добавлено долгов: ${friendDebts.size}")
+                onConfirm = { title, account, category, amount, friends, existingId ->
+                    if (persistSplit(SplitLedger(accounts, tx, debts).split(title, account, category, amount, friends, existingId, System.currentTimeMillis()))) {
+                        splitBillOpen = false
+                        uiScope.launch { snackbarHostState.showSnackbar("Чек разделён: ваша доля и долги друзей учтены") }
                     }
                 }
             )
@@ -1201,6 +1216,13 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             }
             "debt" -> DebtDialog({ dialog = "" }) { debts = debts + it; s.saveDebts(debts); dialog = "" }
+            "splitRepayment" -> editingDebt?.let { debt ->
+                SplitRepaymentDialog(debt, accounts, tx, { dialog = ""; editingDebt = null }) { account, amount, existingId ->
+                    if (persistSplit(SplitLedger(accounts, tx, debts).repay(debt.id, account, amount, existingId, System.currentTimeMillis()))) {
+                        dialog = ""; editingDebt = null
+                    }
+                }
+            }
             "debtProgress" -> DebtProgressDialog(editingDebt, { dialog = ""; editingDebt = null }) { updated ->
                 debts = debts.map { if (it.id == updated.id) updated else it }
                 s.saveDebts(debts)

@@ -195,7 +195,7 @@ internal fun Operations(
                 val previousDay = ordered.getOrNull(index - 1)?.let { SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date(it.timestamp)) }
                 val transfer = t.operationType == "transfer"
                 val amountColor = if (transfer) MaterialTheme.colorScheme.secondary else if (t.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                val amount = historyAmount(conv(t.amount, t.currency, c, auto, r), c, if (transfer) "⇄ " else if (t.income) "+ " else "− ", hideBalances)
+                val amount = historyAmount(conv(t.amount, t.currency, c, auto, r), c, if (t.reimbursementDebtId != null) "+ " else if (transfer) "⇄ " else if (t.income) "+ " else "− ", hideBalances)
                 var expandedCompact by remember(t.id, compact) { mutableStateOf(false) }
 
                 val dismissState = rememberSwipeToDismissBoxState(
@@ -288,7 +288,7 @@ internal fun Operations(
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(t.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                         Text(
-                                            if (transfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
+                                            if (t.reimbursementDebtId != null) "Возврат долга • ${t.accountName}" else if (transfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -318,8 +318,8 @@ internal fun Operations(
                                             Text("Чек", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                         }
                                     }
-                                    if (!transfer) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
-                                    TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
+                                    if (!transfer && t.splitTotal == null) TextButton(onClick = { edit(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Изменить", style = MaterialTheme.typography.labelMedium) }
+                                    if (t.splitTotal == null && t.reimbursementDebtId == null) TextButton(onClick = { repeat(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Повторить", style = MaterialTheme.typography.labelMedium) }
                                     TextButton(onClick = { remove(t) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Удалить", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
                                 }
                             }
@@ -401,7 +401,7 @@ private fun CompactOperationRow(
                 Text(t.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (transfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
+                    if (t.reimbursementDebtId != null) "Возврат долга • ${t.accountName}" else if (transfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -428,9 +428,9 @@ private fun CompactOperationRow(
             }
             DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
                 DropdownMenuItem(text = { Text("Подробнее") }, onClick = { actionsOpen = false; onExpand() })
-                if (!transfer) DropdownMenuItem(text = { Text("Изменить") }, onClick = { actionsOpen = false; onEdit() })
+                if (!transfer && t.splitTotal == null) DropdownMenuItem(text = { Text("Изменить") }, onClick = { actionsOpen = false; onEdit() })
                 if (t.receiptUri.isNotBlank()) DropdownMenuItem(text = { Text("Чек") }, onClick = { actionsOpen = false; onReceipt() })
-                DropdownMenuItem(text = { Text("Повторить") }, onClick = { actionsOpen = false; onRepeat() })
+                if (t.splitTotal == null && t.reimbursementDebtId == null) DropdownMenuItem(text = { Text("Повторить") }, onClick = { actionsOpen = false; onRepeat() })
                 DropdownMenuItem(
                     text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
                     onClick = { actionsOpen = false; onRemove() }

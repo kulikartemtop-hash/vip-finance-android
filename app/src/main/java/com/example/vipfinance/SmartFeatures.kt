@@ -58,10 +58,8 @@ fun SmartCenter(
         }
     }.sortedByDescending{it.second}
     val overspend=expenses.filter{it.timestamp in month..now}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{conv(it.amount,it.currency,currency,auto,rates)}}.maxByOrNull{it.value}
-    val debtOutstandingRub=debts.filter{it.mine}.sumOf{it.outstanding()}
-    val debtReceivableRub=debts.filter{!it.mine}.sumOf{it.outstanding()}
-    val debtOutstanding=conv(debtOutstandingRub,"RUB",currency,auto,rates)
-    val debtReceivable=conv(debtReceivableRub,"RUB",currency,auto,rates)
+    val debtOutstanding=debts.filter{it.mine}.sumOf{conv(it.outstanding(),it.currency,currency,auto,rates)}
+    val debtReceivable=debts.filter{!it.mine}.sumOf{conv(it.outstanding(),it.currency,currency,auto,rates)}
     val warnings=budgets.mapNotNull{b->
         val spent=budgetSpent(b,tx,auto,rates,now)
         if(b.limit>0&&spent/b.limit>=.8)b.name to spent/b.limit*100 else null

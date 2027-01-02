@@ -414,9 +414,9 @@ internal fun Home(
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(t.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text(if (isTransfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                        Text(if (t.reimbursementDebtId != null) "Возврат долга • ${t.accountName}" else if (isTransfer) "${t.accountName} → ${t.toAccountName}" else "${t.category} • ${t.accountName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
-                                    Text((if (isTransfer) "⇄ " else if (t.income) "+ " else "− ") + masked(conv(t.amount, t.currency, c, auto, r), c), fontWeight = FontWeight.ExtraBold, color = if (isTransfer) MaterialTheme.colorScheme.primary else if (t.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
+                                    Text((if (t.reimbursementDebtId != null) "+ " else if (isTransfer) "⇄ " else if (t.income) "+ " else "− ") + masked(conv(t.amount, t.currency, c, auto, r), c), fontWeight = FontWeight.ExtraBold, color = if (isTransfer) MaterialTheme.colorScheme.primary else if (t.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                                 }
                                 if (idx < recentTx.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
                             }

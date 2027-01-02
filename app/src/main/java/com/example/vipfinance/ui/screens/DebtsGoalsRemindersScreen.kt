@@ -26,8 +26,7 @@ import com.example.vipfinance.ui.components.*
 
 @Composable
 internal fun Debts(items: List<Debt>, add: () -> Unit, progress: (Debt) -> Unit, remove: (Debt) -> Unit) {
-    val totalOwedByMe = items.filter { it.mine }.sumOf { (it.totalDue() - it.paid).coerceAtLeast(0.0) }
-    val totalOwedToMe = items.filter { !it.mine }.sumOf { (it.totalDue() - it.paid).coerceAtLeast(0.0) }
+    fun debtTotal(mine: Boolean): String = items.filter { it.mine == mine }.groupBy { it.currency }.entries.joinToString(" / ") { (currency, group) -> money(group.sumOf { it.outstanding() }, currency) }.ifBlank { money(0.0, "RUB") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -44,8 +43,8 @@ internal fun Debts(items: List<Debt>, add: () -> Unit, progress: (Debt) -> Unit,
                         action = { Button(onClick = add, shape = RoundedCornerShape(14.dp)) { Text("+ Долг", fontWeight = FontWeight.Bold) } }
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricCard("Я должен", money(totalOwedByMe, "RUB"), MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                        MetricCard("Мне должны", money(totalOwedToMe, "RUB"), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        MetricCard("Я должен", debtTotal(true), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                        MetricCard("Мне должны", debtTotal(false), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                     }
                 }
             }
@@ -79,21 +78,22 @@ internal fun Debts(items: List<Debt>, add: () -> Unit, progress: (Debt) -> Unit,
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricCard("Основной", money(d.amount, "RUB"), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                        MetricCard("Итого", money(total, "RUB"), accent, Modifier.weight(1f))
+                        MetricCard("Основной", money(d.amount, d.currency), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                        MetricCard("Итого", money(total, d.currency), accent, Modifier.weight(1f))
                     }
                     if (d.interest) {
-                        Text("Разовая надбавка: ${money(interestAmount, "RUB")} (${"%.2f".format(d.interestRate)}%)", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                        Text("Разовая надбавка: ${money(interestAmount, d.currency)} (${"%.2f".format(d.interestRate)}%)", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                     }
                     VipAnimatedProgressBar(progress = paidRatio.toFloat(), color = accent, height = 8.dp)
-                    Text("Погашено: ${money(d.paid, "RUB")} • Осталось: ${money(remaining, "RUB")}", style = MaterialTheme.typography.bodySmall)
+                    Text("Погашено: ${money(d.paid, d.currency)} • Осталось: ${money(remaining, d.currency)}", style = MaterialTheme.typography.bodySmall)
                     if (d.dueDate.isNotBlank()) Text("Срок: ${d.dueDate}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (d.note.isNotBlank()) Text(d.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { progress(d) }, enabled = remaining > 0.0, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                             Text(if (remaining <= 0.0) "Погашено ✓" else "Погасить")
                         }
-                        TextButton(onClick = { remove(d) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                        if (d.splitTransactionId == null) TextButton(onClick = { remove(d) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                        else Text("Связан с чеком", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

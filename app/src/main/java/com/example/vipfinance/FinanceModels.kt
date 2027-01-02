@@ -39,7 +39,9 @@ data class Transaction(
     // The automatic savings attached to this expense, stored for exact edit/delete/undo.
     val roundUpGoalId: Long? = null,
     val roundUpDebit: Double? = null,
-    val roundUpCredit: Double? = null
+    val roundUpCredit: Double? = null,
+    val splitTotal: Double? = null,
+    val reimbursementDebtId: Long? = null
 )
 
 data class Budget(
@@ -62,7 +64,9 @@ data class Debt(
     val interestRate: Double = 0.0,
     val dueDate: String = "",
     val note: String = "",
-    val paid: Double = 0.0
+    val paid: Double = 0.0,
+    val currency: String = "RUB",
+    val splitTransactionId: Long? = null
 )
 
 data class Goal(

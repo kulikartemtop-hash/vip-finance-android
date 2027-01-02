@@ -41,7 +41,9 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
                 receipt_uri TEXT NOT NULL,
                 roundup_goal_id INTEGER,
                 roundup_debit REAL,
-                roundup_credit REAL
+                roundup_credit REAL,
+                split_total REAL,
+                reimbursement_debt_id INTEGER
             )
         """.trimIndent())
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tx_timestamp ON tx_records(timestamp DESC)")
@@ -59,7 +61,30 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
             if ("roundup_debit" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN roundup_debit REAL")
             if ("roundup_credit" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN roundup_credit REAL")
         }
+        if (oldVersion < 3) {
+            val existing = db.rawQuery("PRAGMA table_info(tx_records)", null).use { cursor ->
+                buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) }
+            }
+            if ("split_total" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN split_total REAL")
+            if ("reimbursement_debt_id" !in existing) db.execSQL("ALTER TABLE tx_records ADD COLUMN reimbursement_debt_id INTEGER")
+        }
     }
+
+    fun persistSplitLedger(items: List<Transaction>, accountsJson: String, debtsJson: String): Boolean = runCatching {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            replaceAllTransactions(items, strict = true)
+            mapOf("accounts" to accountsJson, "debts" to debtsJson).forEach { (key, json) ->
+                val values = ContentValues().apply {
+                    put("entity_key", key); put("payload", json); put("updated_at", System.currentTimeMillis())
+                }
+                check(database.insertWithOnConflict("entity_store", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+            }
+            database.setTransactionSuccessful()
+        } finally { database.endTransaction() }
+        true
+    }.getOrDefault(false)
 
     fun getEntityJson(key: String): String? {
         return runCatching {
@@ -119,7 +144,9 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
                             receiptUri = c.getString(c.getColumnIndexOrThrow("receipt_uri")),
                             roundUpGoalId = c.getColumnIndexOrThrow("roundup_goal_id").let { idx -> if (c.isNull(idx)) null else c.getLong(idx) },
                             roundUpDebit = c.getColumnIndexOrThrow("roundup_debit").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) },
-                            roundUpCredit = c.getColumnIndexOrThrow("roundup_credit").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) }
+                            roundUpCredit = c.getColumnIndexOrThrow("roundup_credit").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) },
+                            splitTotal = c.getColumnIndexOrThrow("split_total").let { idx -> if (c.isNull(idx)) null else c.getDouble(idx) },
+                            reimbursementDebtId = c.getColumnIndexOrThrow("reimbursement_debt_id").let { idx -> if (c.isNull(idx)) null else c.getLong(idx) }
                         )
                     )
                 }
@@ -128,7 +155,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
         }.getOrNull()
     }
 
-    fun replaceAllTransactions(items: List<Transaction>) {
+    fun replaceAllTransactions(items: List<Transaction>, strict: Boolean = false) {
         runCatching {
             val db = writableDatabase
             db.beginTransaction()
@@ -157,19 +184,21 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
                     if (t.roundUpGoalId != null) cv.put("roundup_goal_id", t.roundUpGoalId) else cv.putNull("roundup_goal_id")
                     if (t.roundUpDebit != null) cv.put("roundup_debit", t.roundUpDebit) else cv.putNull("roundup_debit")
                     if (t.roundUpCredit != null) cv.put("roundup_credit", t.roundUpCredit) else cv.putNull("roundup_credit")
-                    db.insertWithOnConflict("tx_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                    if (t.splitTotal != null) cv.put("split_total", t.splitTotal) else cv.putNull("split_total")
+                    if (t.reimbursementDebtId != null) cv.put("reimbursement_debt_id", t.reimbursementDebtId) else cv.putNull("reimbursement_debt_id")
+                    check(db.insertWithOnConflict("tx_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
                 }
                 val marker = ContentValues().apply {
                     put("entity_key", "tx_migrated")
                     put("payload", "1")
                     put("updated_at", System.currentTimeMillis())
                 }
-                db.insertWithOnConflict("entity_store", null, marker, SQLiteDatabase.CONFLICT_REPLACE)
+                check(db.insertWithOnConflict("entity_store", null, marker, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
-        }
+        }.onFailure { if (strict) throw it }
     }
 
     fun clearAll() {
@@ -188,7 +217,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
 
     companion object {
         private const val DB_NAME = "vip_finance_v13.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         @Volatile
         private var INSTANCE: VipFinanceDatabase? = null
