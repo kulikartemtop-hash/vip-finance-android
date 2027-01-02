@@ -32,4 +32,9 @@ class FamilyClientTest {
         assertEquals(300000L,snap.expense)
         assertEquals(1,snap.entryCount)
     }
+
+    @Test fun clientSharesSessionVaultAndRotationAcrossScreenInstances(){
+        val context=org.robolectric.RuntimeEnvironment.getApplication()
+        assertSame(FamilyClient.shared(context),FamilyClient.shared(context.applicationContext))
+    }
 }

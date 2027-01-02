@@ -27,20 +27,26 @@ internal object CloudBackupCrypto {
         "accounts" to listOf("name","balance","hidden","type","currency","icon","iconColor"),
         "transactions" to listOf("id","title","amount","income","accountName","category","timestamp","currency",
             "operationType","toAccountName","note","repeat","tags","balanceApplied","transferTargetAmount",
-            "recurringId","roundUpGoalId","roundUpDebit","roundUpCredit"),
+            "recurringId","roundUpGoalId","roundUpDebit","roundUpCredit","splitTotal","reimbursementDebtId"),
         "categories" to listOf("id","name","kind","icon","color"),
-        "budgets" to listOf("id","name","category","accountName","limit","currency","period","matchingMode"),
-        "debts" to listOf("id","person","amount","mine","interest","interestRate","dueDate","note","paid"),
+        "budgets" to listOf("id","name","category","accountName","limit","currency","period","matchingMode",
+            "rolloverStartMonth","rolloverLimits","monthlyAllocationChanges"),
+        "debts" to listOf("id","person","amount","mine","interest","interestRate","dueDate","note","paid","currency","splitTransactionId"),
         "goals" to listOf("id","name","target","saved","currency","deadline"),
         "reminders" to listOf("id","title","amount","date","repeat","done"),
         "quickTemplates" to listOf("id","title","amount","category","accountName","income","currency"),
         "subscriptions" to listOf("id","name","amount","currency","category","accountName","period","intervalCount",
-            "anchorDay","nextDate","active","icon","color"),
-        "cashbackRules" to listOf("id","accountName","category","percent"),
+            "anchorDay","nextDate","active","icon","color","priceHistory","priceReviewed","priceNotified","priceObservedAfter"),
+        "cashbackRules" to listOf("id","accountName","category","percent","monthlyCap","validFrom","validUntil"),
         "autoCategoryRules" to listOf("id","keyword","category","income"),
         "shoppingItems" to listOf("id","name","estimatedPrice","checked","category"),
         "projects" to listOf("id","name","budget","currency","tag","active","createdAt")
     )
+    // Version 2 backups from older releases do not contain these new sections.
+    // Keep them optional on read, but retain their complete, typed portable records when present.
+    private val categoryChangeFields = listOf("txId","from","to","ruleId","keyword","fingerprint","appliedAt")
+    private val receiptFields = listOf("id","merchant","timestamp","currency","total","transactionId","fiscalKey")
+    private val receiptItemFields = listOf("name","quantity","unitPrice","lineTotal","category","unit")
     private val portableSettings = listOf("currency","autoConversion","theme","style","bgStyle","homeChartMode",
         "compactHistory","quickEntryIncomeAccount","quickEntryExpenseAccount","roundUpStep","roundUpGoalId",
         "menu","menuLayoutVersion","homeBlocks","rates","ratesTime")
@@ -54,6 +60,16 @@ internal object CloudBackupCrypto {
         fields.forEach { field -> if (source.has(field)) put(field, source.get(field)) }
     }
 
+    private val legacyReceiptNote = Regex("^[\\t ]*Чек:[\\t ]*(?:content|file)://\\S+[\\t ]*$",RegexOption.IGNORE_CASE)
+    private fun portableTransaction(source:JSONObject, fields:List<String>):JSONObject = select(source,fields).apply {
+        // Older FlowCenter builds stored the document URI as its own note line.
+        // Leave the actual personal note (including bank reconciliation fingerprint) intact.
+        val note=source.optString("note")
+        if (note.lineSequence().any(legacyReceiptNote::matches)) {
+            put("note",note.lineSequence().filterNot(legacyReceiptNote::matches).joinToString("\n"))
+        }
+    }
+
     /** Explicit allowlist prevents device credentials, raw bank events and receipt file URIs from leaving the phone. */
     fun portableJson(raw:String):String {
         val root = JSONObject(raw)
@@ -62,9 +78,29 @@ internal object CloudBackupCrypto {
         sections.forEach { (name,fields) ->
             val input = root.getJSONArray(name)
             out.put(name, JSONArray().apply {
-                for (i in 0 until input.length()) put(select(input.getJSONObject(i),fields))
+                for (i in 0 until input.length()) {
+                    val entry=input.getJSONObject(i)
+                    put(if(name=="transactions") portableTransaction(entry,fields) else select(entry,fields))
+                }
             })
         }
+        val changes = if(root.has("autoCategoryChanges")) root.getJSONArray("autoCategoryChanges") else JSONArray()
+        out.put("autoCategoryChanges", JSONArray().apply {
+            for (i in 0 until changes.length()) put(select(changes.getJSONObject(i),categoryChangeFields))
+        })
+        val receipts = if(root.has("smartReceipts")) root.getJSONArray("smartReceipts") else JSONArray()
+        out.put("smartReceipts", JSONArray().apply {
+            for (i in 0 until receipts.length()) {
+                val receipt = receipts.getJSONObject(i)
+                val items = receipt.getJSONArray("items")
+                // Parsed item text, prices and fiscal IDs only; no image URI, OCR source or raw QR is transferred.
+                put(select(receipt,receiptFields).put("items",JSONArray().apply {
+                    for (j in 0 until items.length()) put(select(items.getJSONObject(j),receiptItemFields))
+                }))
+            }
+        })
+        if(root.has("envelopeConfig")) out.put("envelopeConfig",select(root.getJSONObject("envelopeConfig"),
+            listOf("needsPct","wantsPct","savingsPct","needsCategories","wantsCategories")))
         out.put("settings",select(root.getJSONObject("settings"),portableSettings))
         return out.toString()
     }
@@ -78,6 +114,7 @@ internal object CloudBackupCrypto {
             for (i in 0 until original.length()) {
                 val entry = original.getJSONObject(i)
                 if (entry.has("receiptUri")) restored.getJSONObject(i).put("receiptUri",entry.get("receiptUri"))
+                if (entry.has("note")) restored.getJSONObject(i).put("note",entry.get("note"))
             }
         }
         val currentSettings = JSONObject(current).getJSONObject("settings")

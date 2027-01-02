@@ -78,7 +78,7 @@ internal fun FamilyScreen(store:FinanceStore,guestMode:Boolean,hideBalances:Bool
         return
     }
     val context=LocalContext.current
-    val client=remember { FamilyClient(context) }
+    val client=remember(context.applicationContext) { FamilyClient.shared(context) }
     val scope=rememberCoroutineScope()
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -117,13 +117,24 @@ internal fun FamilyScreen(store:FinanceStore,guestMode:Boolean,hideBalances:Bool
         onDispose {lifecycle.removeObserver(observer)}
     }
     suspend fun refresh(preferred:String?=selected,month:Int=monthOffset) {
-        val list=(client.rpc("list") as JSONArray).objects().map{it.familySpace()}
-        if(!active)return
-        spaces=list
-        selected=preferred?.takeIf{id->list.any{it.id==id}}?:list.firstOrNull()?.id
-        if(selected==null){snapshot=null;return}
-        val latest=(client.rpc("snapshot",familyJson("space_id" to selected,"month" to monthIso(month))) as JSONObject).familySnapshot()
-        if(active && latest.space.id==selected)snapshot=latest
+        try {
+            val list=(client.rpc("list") as JSONArray).objects().map{it.familySpace()}
+            if(!active)return
+            val wanted=preferred?.takeIf{id->list.any{it.id==id}}?:list.firstOrNull()?.id
+            val latest=wanted?.let { id ->
+                (client.rpc("snapshot",familyJson("space_id" to id,"month" to monthIso(month))) as JSONObject).familySnapshot()
+                    .also{require(it.space.id==id)}
+            }
+            if(!active)return
+            // Publish list and snapshot together. A failed manual refresh must never
+            // leave stale balances visible as though they were current.
+            if(selected!=wanted || latest?.owner!=true) inviteCode=""
+            spaces=list;selected=wanted;snapshot=latest
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) {
+            if(active) {spaces=emptyList();snapshot=null;inviteCode=""}
+            throw e
+        }
     }
     suspend fun failed(e:Exception) {
         if(e is CancellationException)throw e
@@ -262,8 +273,11 @@ internal fun FamilyScreen(store:FinanceStore,guestMode:Boolean,hideBalances:Bool
                 }
             }
         }
-        if(spaces.isEmpty()&&!busy){Text("Создайте общий бюджет или введите приглашение. Личный бюджет останется на телефоне.",color=finish.muted)}
+        if(spaces.isEmpty()&&!busy&&error.isBlank()){Text("Создайте общий бюджет или введите приглашение. Личный бюджет останется на телефоне.",color=finish.muted)}
         val snap=snapshot?.takeIf{it.space.id==selected}
+        if(snap==null&&error.isNotBlank()&&dialog.isBlank()) {
+            ObsidianGlassButton("Повторить синхронизацию",Modifier.fillMaxWidth(),Icons.Rounded.Refresh,enabled=!busy){perform{refresh()}}
+        }
         if(snap!=null&&active){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){

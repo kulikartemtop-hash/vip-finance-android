@@ -130,11 +130,37 @@ def stale_balance():
     assert sum(x["decision"]=="BALANCE_ADJUSTED" for x in decisions())==before+1
     return "Stale 650 cannot overwrite ledger; only explicit latest 620 correction applies."
 
+
+def simultaneous_conflicting_balance():
+    before=len(queue())
+    inject("invalid-amount")
+    assert len(queue())==before,"Malformed monetary token entered the queue"
+    inject("same-time-a")
+    inject("same-time-b")
+    restart()
+    seek("Добавить операцию?")
+    assert bank_balance()==620
+    click("Добавить")
+    seek("Добавить операцию?")
+    assert bank_balance() in (590,600),bank_balance()
+    click("Добавить")
+    seek("ОБЩИЙ БАЛАНС")
+    assert not match(dump()[1],"Сверить баланс?"),"Contradictory timestamp led to an arbitrary correction"
+    assert bank_balance()==570,bank_balance()
+    assert sum(x["decision"]=="BALANCE_ADJUSTED" for x in decisions())==1
+    assert sum(x["decision"]=="RECORDED" for x in decisions())==5
+    restart()
+    seek("ОБЩИЙ БАЛАНС")
+    assert not match(dump()[1],"Сверить баланс?")
+    assert bank_balance()==570
+    return "Malformed 1.234 refused; both simultaneous operations confirmed but neither contradictory balance applied."
+
 if __name__=="__main__":
     try:
         if test("bank_accuracy_seed",fresh) and test("bank_accuracy_first",confirmed_first):
-            if test("bank_accuracy_conflicting",conflicting_second): test("bank_accuracy_stale",stale_balance)
+            if test("bank_accuracy_conflicting",conflicting_second) and test("bank_accuracy_stale",stale_balance):
+                test("bank_accuracy_same_time",simultaneous_conflicting_balance)
     finally:
         (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
         print("FINAL_RESULTS "+json.dumps(RESULTS,ensure_ascii=False),flush=True)
-        if len(RESULTS)!=4 or any(x["status"]!="PASS" for x in RESULTS): raise SystemExit(1)
+        if len(RESULTS)!=5 or any(x["status"]!="PASS" for x in RESULTS): raise SystemExit(1)

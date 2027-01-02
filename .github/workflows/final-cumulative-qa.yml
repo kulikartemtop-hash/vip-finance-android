@@ -1,0 +1,335 @@
+name: VIP Finance 18.7.0 final cumulative QA
+on:
+  push:
+    branches: [feature/v18-7-final]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    needs: unit-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        suite: [design, monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout, roadmap-home, quick-entry, compact-history, analytics-sankey, analytics-drilldown, budget-dark, budget-light, budget-privacy, budget-home, family-ui, family-backup, accuracy-budgets, accuracy-split, accuracy-categorization, accuracy-bank, savings-cashback, savings-subscriptions, savings-receipts, savings-prices, core-ledger, performance, splash]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vip-18-70-debug
+          path: app/build/outputs/apk/debug
+      - name: Build synthetic bank fixture
+        if: matrix.suite == 'bank'
+        run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/bank-fixture.apk"
+      - name: Build T-Bank synthetic QA fixture
+        if: matrix.suite == 'reconnect'
+        run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/tbank-fixture.apk" tbank
+      - name: Boot emulator
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          gradle --stop || true
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+          df -h /; free -m
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swangle -feature -Vulkan -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          adb shell settings put global animator_duration_scale 1
+      - name: Real Android suite
+        env:
+          BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
+          TBANK_FIXTURE_APK: ${{ runner.temp }}/tbank-fixture.apk
+          SUITE: ${{ matrix.suite }}
+        run: |
+          case "$SUITE" in
+            design) python3 -u .github/qa/premium_design.py ;;
+            monthly) python3 -u .github/qa/monthly_report.py ;;
+            pulse) python3 -u .github/qa/financial_pulse.py ;;
+            charts) python3 -u .github/qa/chart_choice.py ;;
+            bank) python3 -u .github/qa/bank_center.py ;;
+            dialogs) python3 -u .github/qa/premium_dialogs.py ;;
+            reconnect) python3 -u .github/qa/push_reconnect.py ;;
+            subscription[1-4]) VIP_SUBSCRIPTION_STAGE="${SUITE#subscription}" python3 -u .github/qa/subscription_stages.py ;;
+            calendar-day) python3 -u .github/qa/calendar_day.py ;;
+            home-accounts) python3 -u .github/qa/home_accounts.py ;;
+            menu-layout) python3 -u .github/qa/menu_layout.py ;;
+            roadmap-home) python3 -u .github/qa/roadmap_home.py ;;
+            quick-entry) python3 -u .github/qa/quick_entry.py ;;
+            compact-history) python3 -u .github/qa/compact_history.py ;;
+            analytics-sankey) VIP_INTEGRATED_ANALYTICS=1 python3 -u .github/qa/analytics_sankey.py ;;
+            analytics-drilldown) python3 -u .github/qa/analytics_drilldown.py ;;
+            budget-dark|budget-light|budget-privacy|budget-home) VIP_BUDGET_QA="${SUITE#budget-}" python3 -u .github/qa/budget_indicators.py ;;
+            family-ui) python3 -u .github/qa/family_ui.py ;;
+            family-backup) python3 -u .github/qa/family_backup_runner.py ;;
+            accuracy-budgets) python3 -u .github/qa/accuracy_budgets.py ;;
+            accuracy-split) python3 -u .github/qa/accuracy_split.py ;;
+            accuracy-categorization) python3 -u .github/qa/accuracy_categorization.py ;;
+            accuracy-bank) python3 -u .github/qa/accuracy_bank.py ;;
+            savings-cashback) python3 -u .github/qa/savings_cashback.py ;;
+            savings-subscriptions) python3 -u .github/qa/savings_subscriptions.py ;;
+            savings-receipts) python3 -u .github/qa/savings_receipts.py ;;
+            savings-prices) python3 -u .github/qa/savings_prices.py ;;
+            core-ledger) python3 -u .github/qa/core_ledger.py ;;
+            performance) python3 -u .github/qa/performance_final.py ;;
+            splash) PYTHONPATH=.github/qa python3 -u -c 'from financial_pulse import seed_demo; from splash_six import timed,skip,replay; from functional import seek; seed_demo(); print(timed(0)); print(timed(1)); print(timed(2)); print(skip()); seek("ОБЩИЙ БАЛАНС"); print(replay())' ;;
+            *) exit 2 ;;
+          esac
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          adb devices -l || true
+          free -m
+          df -h /
+          ps -p "$(cat qa-results/emulator.pid)" -o pid,etime,stat,pcpu,rss || true
+          sudo dmesg | grep -Ei 'killed process|oom-kill|segfault|qemu' | tail -n 16 || true
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-18-70-qa-${{ matrix.suite }}
+          path: |
+            qa-results/
+            app/build/test-results/testDebugUnitTest/
+          retention-days: 14
+          if-no-files-found: warn
+  unit-regression:
+    name: Full unit regression and release guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Complete unit suite and release guard
+        run: |
+          gradle assembleDebug testDebugUnitTest --no-daemon
+          python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vip-18-70-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-18-70-full-unit-regression
+          path: app/build/test-results/testDebugUnitTest/
+          retention-days: 14
+          if-no-files-found: warn
+  signed-candidate:
+    name: Signed release candidate (no publication)
+    needs: unit-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipupgrade --package "system-images;android-34;google_apis;x86_64"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Verify version plan and prior release
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 .github/ci/release_guard.py plan app/build.gradle "$RUNNER_TEMP/releases.json" "$GITHUB_OUTPUT"
+          grep -Fxq 'publish=true' "$GITHUB_OUTPUT"
+          grep -Fxq 'tag=v18.7.0' "$GITHUB_OUTPUT"
+          grep -Fxq 'previous_tag=v18.6.0' "$GITHUB_OUTPUT"
+          grep -Fxq 'previous_size=90941911' "$GITHUB_OUTPUT"
+          grep -Fxq 'previous_digest=sha256:0ce214a381141f5dd308c96ae6a3b033d62026a4c4eb6fa218ec9e0d0bab3cf8' "$GITHUB_OUTPUT"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = e5735c3e22adad100c0314f42d6ea750de1a0d29
+      - name: Build signed candidate using existing key
+        env:
+          KEYSTORE_B64: ${{ secrets.VIP_KEYSTORE_BASE64 }}
+          VIP_KEYSTORE_PATH: ${{ runner.temp }}/vip-release.jks
+          VIP_KEYSTORE_PASSWORD: ${{ secrets.VIP_KEYSTORE_PASSWORD }}
+          VIP_KEY_ALIAS: vip-finance
+          VIP_KEY_PASSWORD: ${{ secrets.VIP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEYSTORE_B64"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$VIP_KEYSTORE_PATH"
+          trap 'rm -f "$VIP_KEYSTORE_PATH"' EXIT
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk VIP-Finance.apk
+      - name: Verify same certificate and upgrade compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ steps.guard.outputs.previous_tag }}
+          PREVIOUS_SIZE: ${{ steps.guard.outputs.previous_size }}
+          PREVIOUS_DIGEST: ${{ steps.guard.outputs.previous_digest }}
+        run: |
+          set -euo pipefail
+          gh release download "$PREVIOUS_TAG" --pattern VIP-Finance.apk --output "$RUNNER_TEMP/previous.apk"
+          python3 .github/ci/release_guard.py verify-apks app/build.gradle "$ANDROID_HOME/build-tools/37.0.0" "$RUNNER_TEMP/previous.apk" VIP-Finance.apk "$PREVIOUS_TAG" "$PREVIOUS_SIZE" "$PREVIOUS_DIGEST"
+          sha256sum VIP-Finance.apk
+      - name: Boot emulator for signed update
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          gradle --stop || true
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+          df -h /; free -m
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipupgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+      - name: Build T-Bank synthetic QA fixture
+        run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/tbank-fixture.apk" tbank
+      - name: Actual signed upgrade preserves ledger
+        env:
+          PREVIOUS_APK: ${{ runner.temp }}/previous.apk
+          TBANK_FIXTURE_APK: ${{ runner.temp }}/tbank-fixture.apk
+        run: python3 -u .github/qa/final_upgrade.py
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          free -m
+          df -h /
+          ps -p "$(cat qa-results/emulator.pid)" -o pid,etime,stat,pcpu,rss || true
+          sudo dmesg | grep -Ei 'killed process|oom-kill|segfault|qemu' | tail -n 16 || true
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: VIP-Finance-18.7.0-signed-candidate
+          path: VIP-Finance.apk
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VIP-Finance-18.7.0-signed-upgrade-evidence
+          path: qa-results/
+          retention-days: 14
+  compatibility:
+    name: Android compatibility API ${{ matrix.api }}
+    needs: unit-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 36]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and exact Android API image
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-${API};google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipcompat --package "system-images;android-${API};google_apis;x86_64"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vip-18-70-debug
+          path: app/build/outputs/apk/debug
+      - name: Boot compatibility emulator
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipcompat -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard || true
+          sleep 12
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+      - name: Actual compatibility smoke
+        env:
+          EXPECTED_API: ${{ matrix.api }}
+        run: python3 -u .github/qa/final_compatibility.py
+      - name: Capture Android diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-18-70-compatibility-api-${{ matrix.api }}
+          path: qa-results/
+          retention-days: 14

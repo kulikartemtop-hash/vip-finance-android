@@ -33,12 +33,22 @@ internal fun normalizeTransactionIds(items: List<Transaction>): List<Transaction
 }
 
 internal fun sym(c:String)=when(c){"GBP"->"£";"USD"->"$";"EUR"->"€";"RUB"->"₽";"CNY"->"¥";"JPY"->"¥";"CHF"->"Fr";"CAD"->"C$";"AUD"->"A$";"PLN"->"zł";"BYN"->"Br";else->c}
-fun money(v: Double, c: String): String {
-    val symbols = DecimalFormatSymbols(Locale.getDefault()).apply {
+// DecimalFormat is mutable and not thread-safe. Each thread owns a formatter,
+// refreshed if Android's locale changes; no per-row pattern/parser allocation.
+private val moneyFormatters = ThreadLocal<Pair<Locale, DecimalFormat>>()
+private fun moneyFormatter(): DecimalFormat {
+    val locale = Locale.getDefault()
+    moneyFormatters.get()?.let { (cachedLocale, formatter) -> if (cachedLocale == locale) return formatter }
+    val symbols = DecimalFormatSymbols(locale).apply {
         groupingSeparator = ' '
         decimalSeparator = ','
     }
-    val df = DecimalFormat("#,##0.00", symbols)
+    val formatter = DecimalFormat("#,##0.00", symbols)
+    moneyFormatters.set(locale to formatter)
+    return formatter
+}
+fun money(v: Double, c: String): String {
+    val df = moneyFormatter()
     val absVal = kotlin.math.abs(v)
     val prefix = if (v < -0.0001) "−" else ""
     return prefix + sym(c) + df.format(absVal)
@@ -86,9 +96,17 @@ internal fun budgetPeriodBounds(period: String, now: Long = System.currentTimeMi
     return BudgetPeriodBounds(start.timeInMillis, end.timeInMillis)
 }
 
+/** Budget amounts require like currency units; unavailable FX yields an unknown limit usage. */
+internal fun budgetCurrencyAmount(amount: Double, from: String, to: String, auto: Boolean, rates: Map<String, Double>): Double {
+    if (!amount.isFinite()) return Double.NaN
+    if (from == to) return amount
+    if (!auto) return Double.NaN
+    return rateFactor(from, to, rates)?.let { factor -> (amount * factor).takeIf { it.isFinite() } } ?: Double.NaN
+}
+
 internal fun budgetSpent(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double =
     budgetMatchingTransactions(budget, transactions, now)
-        .sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
+        .sumOf { budgetCurrencyAmount(it.amount, it.currency, budget.currency, auto, rates) }
 
 internal fun budgetHistoricalAverage(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double {
     val current = budgetPeriodBounds(budget.period, now)
@@ -103,7 +121,7 @@ internal fun budgetHistoricalAverage(budget: Budget, transactions: List<Transact
         else -> historyStart.add(Calendar.MONTH, -periods)
     }
     val total = budgetTransactionsInRange(budget, transactions, historyStart.timeInMillis, current.start, now)
-        .sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
+        .sumOf { budgetCurrencyAmount(it.amount, it.currency, budget.currency, auto, rates) }
     return total / periods
 }
 

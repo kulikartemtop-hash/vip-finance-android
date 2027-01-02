@@ -82,9 +82,7 @@ internal fun calculateFinancialPulse(
     // Explicit future entries already exist in the ledger but have not affected balances.
     relevant.filter { !it.balanceApplied && it.timestamp <= maxHorizon }.forEach { events.add(event(it, it.timestamp)) }
     // One latest seed per recurring series. Do not forecast each historical occurrence again.
-    relevant.filter { it.repeat != "Не повторять" }
-        .groupBy { it.recurringId ?: it.id }.values.forEach { series ->
-            val latest = series.maxByOrNull { it.timestamp } ?: return@forEach
+    activeRecurringSeeds(transactions).filter { it.accountName in names && it.amount.isFinite() && it.amount > 0.0 }.forEach { latest ->
             var next = nextRecurringTimestamp(latest.timestamp, latest.repeat)
             var count = 0
             while (next <= maxHorizon && count++ < 180) {
@@ -141,9 +139,20 @@ internal fun calculateFinancialPulse(
             addObligation(PulseEvent(it, debt.person, debt.outstanding(), debt.currency, false, ""))
         }
     }
+    // A real/explicit planned operation can represent one subscription payment only.
+    // Two independent identical subscriptions must still reserve two payments.
+    val matchedPlanned = mutableSetOf<Int>()
+    val matchedSettled = mutableSetOf<Int>()
     subscriptions.filter { it.active && (it.accountName.isBlank() || it.accountName in names) }.forEach { sub ->
         fun addSubscription(date: Long) {
-            addObligation(PulseEvent(date, sub.name, sub.amount, sub.currency, false, sub.accountName, sub.category))
+            val event = PulseEvent(date, sub.name, sub.amount, sub.currency, false, sub.accountName, sub.category)
+            if (!event.amount.isFinite() || event.amount <= 0.0 || event.timestamp > horizon) return
+            val actualIndex = settled.indices.firstOrNull { it !in matchedSettled && samePayment(settled[it], event) }
+            if (actualIndex != null) { matchedSettled += actualIndex; return }
+            val plannedIndex = planned.indices.firstOrNull { it !in matchedPlanned && samePayment(planned[it], event) }
+            if (plannedIndex != null) { matchedPlanned += plannedIndex; return }
+            matchedPlanned += planned.size
+            planned.add(event)
         }
         subscriptionDate(sub.nextDate)?.takeIf { it < today }?.let(::addSubscription)
         subscriptionDates(sub, today, horizon).forEach(::addSubscription)

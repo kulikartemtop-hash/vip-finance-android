@@ -75,7 +75,7 @@ internal fun SmartCalendar(
     val end = endOfDay(Calendar.getInstance().apply { set(Calendar.YEAR,year); set(Calendar.MONTH,monthIndex); set(Calendar.DAY_OF_MONTH,daysInMonth) }).timeInMillis
     val now = System.currentTimeMillis()
     val monthTx = tx.filter { it.operationType != "transfer" && it.timestamp in start..end }
-    val actualMonthTx = monthTx.filter { it.timestamp <= now }
+    val actualMonthTx = monthTx.filter { it.balanceApplied && it.timestamp <= now }
     val income = actualMonthTx.filter { it.income }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
     val expense = actualMonthTx.filter { !it.income }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
     val net = income - expense
@@ -85,7 +85,7 @@ internal fun SmartCalendar(
         .groupBy { Calendar.getInstance().apply { timeInMillis = it.date }.get(Calendar.DAY_OF_MONTH) }
     val subscriptionForecastPayments = subscriptionPayments(subscriptions.filter { sub ->
         sub.accountName.isBlank() || accounts.any { !it.hidden && it.name == sub.accountName }
-    }, tx, todayStart, end, now)
+    }, tx, todayStart, end, now, coverPlanned = true)
     val subscriptionForecast = -subscriptionForecastPayments.sumOf { conv(it.subscription.amount, it.subscription.currency, c, auto, rates) }
     val dayTx = monthTx.groupBy { Calendar.getInstance().apply { timeInMillis=it.timestamp }.get(Calendar.DAY_OF_MONTH) }
     val goalDeadlines = goals.mapNotNull { g ->
@@ -110,20 +110,26 @@ internal fun SmartCalendar(
     val today = Calendar.getInstance()
     val elapsedDays = if(year==today.get(Calendar.YEAR)&&monthIndex==today.get(Calendar.MONTH)) today.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1) else if(start>now) 0 else daysInMonth
     val daysRemaining = if(elapsedDays==0) daysInMonth else (daysInMonth-elapsedDays).coerceAtLeast(0)
-    val variableExpense = actualMonthTx.filter { !it.income && subscriptions.none { sub -> subscriptionMatchesTransaction(sub, it) } }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
+    val visibleActual = actualMonthTx.filter { t -> accounts.any { !it.hidden && it.name == t.accountName } }
+    // Known recurring charges are projected separately, so do not project their past occurrences a second time.
+    val variableExpense = visibleActual.filter { !it.income && it.recurringId == null && it.repeat == "Не повторять" && subscriptions.none { sub -> subscriptionMatchesTransaction(sub, it) } }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
+    val variableIncome = visibleActual.filter { it.income && it.recurringId == null && it.repeat == "Не повторять" }.sumOf { conv(it.amount,it.currency,c,auto,rates) }
     val avgDailyExpense = if(elapsedDays>0) variableExpense/elapsedDays.toDouble() else 0.0
-    val avgDailyIncome = if(elapsedDays>0) income/elapsedDays.toDouble() else 0.0
+    val avgDailyIncome = if(elapsedDays>0) variableIncome/elapsedDays.toDouble() else 0.0
     val forecast30 = (avgDailyIncome-avgDailyExpense)*30.0
     val forecastRemaining = (avgDailyIncome-avgDailyExpense)*daysRemaining
     val visibleBalance = accounts.filter{!it.hidden}.sumOf{conv(it.balance,it.currency,c,auto,rates)}
-    val recurring = tx.filter { it.repeat.isNotBlank() && it.repeat != "Не повторять" }.sortedByDescending { it.timestamp }.take(12)
+    val activeRecurring = activeRecurringSeeds(tx).filter { t -> accounts.any { !it.hidden && it.name == t.accountName } }
+    val recurring = activeRecurring.sortedByDescending { it.timestamp }.take(12)
     val upcoming = reminders.filter { !it.done }.sortedBy { parseCalendarDate(it.date)?.timeInMillis ?: Long.MAX_VALUE }.take(12)
     val upcomingGoals = goals.filter { it.deadline.isNotBlank() && !((it.saved >= it.target) && it.target > 0) }.sortedBy { parseCalendarDate(it.deadline)?.timeInMillis ?: Long.MAX_VALUE }.take(12)
-    val monthBudgetRows = budgets.filter { it.period == "Месяц" || it.period.isBlank() }.map { budget -> val spent=budgetTransactionsInRange(budget,actualMonthTx,start,end+1,now).sumOf{conv(it.amount,it.currency,budget.currency,auto,rates)}; val limit=if(start<=now) budgetEffectiveLimit(budget,tx,auto,rates,minOf(now,end)) else budget.limit; Triple(budget.copy(limit=limit),spent,if(limit>0)spent/limit else if(budget.limit>0 && limit.isFinite() && (budget.rolloverStartMonth>0 || budget.monthlyAllocationChanges.isNotBlank())) { if(limit<0 || spent>0) 2.0 else 1.0 } else 0.0) }
-    val recurringForecast = recurring.sumOf { t -> var next=nextRecurringTimestamp(t.timestamp,t.repeat); var sum=0.0; var guard=0; while(next!=Long.MAX_VALUE && next<=end && guard++<120){if(next>now)sum+=(if(t.income)1 else -1)*conv(t.amount,t.currency,c,auto,rates);val newer=nextRecurringTimestamp(next,t.repeat);if(newer<=next)break;next=newer};sum }
+    val monthBudgetRows = budgets.filter { it.period == "Месяц" || it.period.isBlank() }.map { budget -> val spent=budgetTransactionsInRange(budget,actualMonthTx,start,end+1,now).sumOf{budgetCurrencyAmount(it.amount,it.currency,budget.currency,auto,rates)}; val limit=if(start<=now) budgetEffectiveLimit(budget,tx,auto,rates,minOf(now,end)) else budget.limit; Triple(budget.copy(limit=limit),spent,if(!spent.isFinite() || !limit.isFinite()) Double.NaN else if(limit>0)spent/limit else if(budget.limit>0 && limit.isFinite() && (budget.rolloverStartMonth>0 || budget.monthlyAllocationChanges.isNotBlank())) { if(limit<0 || spent>0) 2.0 else 1.0 } else 0.0) }
+    val recurringForecast = activeRecurring.sumOf { t -> var next=nextRecurringTimestamp(t.timestamp,t.repeat); var sum=0.0; var guard=0; while(next!=Long.MAX_VALUE && next<=end && guard++<120){if(next>now)sum+=(if(t.income)1 else -1)*conv(t.amount,t.currency,c,auto,rates);val newer=nextRecurringTimestamp(next,t.repeat);if(newer<=next)break;next=newer};sum }
     val reminderForecast = upcoming.mapNotNull { r0 -> val date=parseCalendarDate(r0.date)?.timeInMillis ?: return@mapNotNull null; if(date>now&&date<=end&&r0.amount>0)-r0.amount else null }.sum()
     val debtForecast = debts.mapNotNull { debt -> val date=parseCalendarDate(debt.dueDate)?.timeInMillis ?: return@mapNotNull null; if(date>now&&date<=end&&debt.outstanding()>0){(if(debt.mine)-1 else 1)*conv(debt.outstanding(),debt.currency,c,auto,rates)}else null }.sum()
-    val projectedChange = forecastRemaining + recurringForecast + reminderForecast + debtForecast + subscriptionForecast
+    val scheduledForecast = tx.filter { t -> !t.balanceApplied && t.timestamp <= end && t.operationType != "transfer" &&
+        accounts.any { !it.hidden && it.name == t.accountName } }.sumOf { t -> (if(t.income) 1 else -1) * conv(t.amount,t.currency,c,auto,rates) }
+    val projectedChange = forecastRemaining + recurringForecast + scheduledForecast + reminderForecast + debtForecast + subscriptionForecast
     val projectedEndBalance = visibleBalance + projectedChange
     fun dayLabel(day:Int):String = SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Calendar.getInstance().apply{set(year,monthIndex,day)}.time).replaceFirstChar{it.uppercase()}
     LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp), contentPadding=PaddingValues(bottom=124.dp)) {
@@ -253,7 +259,7 @@ internal fun SmartCalendar(
             }
             item{Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){Text("Финансовые предупреждения",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);Text(if(projectedEndBalance<0)"⚠️ Прогнозный остаток отрицательный: проверьте платежи и даты долгов." else "✓ По прогнозу баланс останется положительным.",color=if(projectedEndBalance<0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);if(expense>income&&income>0)Text("Расходы уже превышают доходы за этот месяц.",color=MaterialTheme.colorScheme.error);if(upcoming.isNotEmpty())Text("Впереди "+upcoming.size+" активных напоминаний.",color=MaterialTheme.colorScheme.tertiary);if(debts.any{it.dueDate.isNotBlank()&&it.amount>it.paid})Text("Учтены долги с указанными датами возврата.",style=MaterialTheme.typography.bodySmall)}}}
         }
-        if(monthBudgetRows.isNotEmpty()) item { Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),elevation=CardDefaults.cardElevation(2.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text("Связь с бюджетом",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);monthBudgetRows.forEach{(budget,spent,ratio)->Column(verticalArrangement=Arrangement.spacedBy(5.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(budget.name,Modifier.weight(1f),fontWeight=FontWeight.SemiBold);Text(money(spent,budget.currency)+" / "+(if(budget.limit.isFinite()) money(budget.limit,budget.currency) else "—"),style=MaterialTheme.typography.labelMedium)};LinearProgressIndicator(progress={ratio.toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(6.dp),color=if(ratio>=1)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary);Text(if(ratio>1)"Лимит превышен" else if(ratio>=1)"Лимит исчерпан" else if(ratio>=0.8)"Внимание: использовано "+(ratio*100).toInt()+"% бюджета" else "Использовано "+(ratio*100).toInt()+"% бюджета",style=MaterialTheme.typography.labelSmall,color=if(ratio>=0.8)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)}}}}}
+        if(monthBudgetRows.isNotEmpty()) item { Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),elevation=CardDefaults.cardElevation(2.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text("Связь с бюджетом",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);monthBudgetRows.forEach{(budget,spent,ratio)->Column(verticalArrangement=Arrangement.spacedBy(5.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(budget.name,Modifier.weight(1f),fontWeight=FontWeight.SemiBold);Text((if(spent.isFinite()) money(spent,budget.currency) else "—")+" / "+(if(budget.limit.isFinite()) money(budget.limit,budget.currency) else "—"),style=MaterialTheme.typography.labelMedium)};LinearProgressIndicator(progress={if(ratio.isFinite()) ratio.toFloat().coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth().height(6.dp),color=if(ratio>=1)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary);Text(if(!ratio.isFinite())"Нет данных о курсе валют или лимите" else if(ratio>1)"Лимит превышен" else if(ratio>=1)"Лимит исчерпан" else if(ratio>=0.8)"Внимание: использовано "+(ratio*100).toInt()+"% бюджета" else "Использовано "+(ratio*100).toInt()+"% бюджета",style=MaterialTheme.typography.labelSmall,color=if(ratio>=0.8)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)}}}}}
     }
 }
 

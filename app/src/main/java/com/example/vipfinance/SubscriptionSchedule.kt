@@ -131,8 +131,8 @@ internal fun subscriptionMatchesTransaction(sub: Subscription, tx: Transaction):
         (sub.accountName.isBlank() || sub.accountName == tx.accountName)
 
 /** Do not forecast a due date for a matching payment already settled that day. */
-internal fun subscriptionPayments(subscriptions: List<Subscription>, transactions: List<Transaction>, from: Long, through: Long, now: Long): List<SubscriptionPayment> {
-    val paid = transactions.filter { it.balanceApplied && it.timestamp <= now }.toMutableList()
+internal fun subscriptionPayments(subscriptions: List<Subscription>, transactions: List<Transaction>, from: Long, through: Long, now: Long, coverPlanned: Boolean = false): List<SubscriptionPayment> {
+    val paid = transactions.filter { (it.balanceApplied && it.timestamp <= now) || (coverPlanned && !it.balanceApplied) }.toMutableList()
     return subscriptions.flatMap { sub -> subscriptionDates(sub, from, through).map { SubscriptionPayment(sub, it) } }
         .sortedBy { it.date }.filter { payment ->
             val idx = paid.indexOfFirst { tx -> subscriptionMatchesTransaction(payment.subscription, tx) &&

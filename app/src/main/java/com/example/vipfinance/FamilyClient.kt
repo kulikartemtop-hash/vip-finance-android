@@ -99,7 +99,16 @@ internal class FamilySessionVault(context:Context) {
     }
     fun clear(){file.delete()}
 }
-internal class FamilyClient(context:Context) {
+internal class FamilyClient private constructor(context:Context) {
+    // One session rotation/write lock per application process, not per Compose screen.
+    // A canceled IO call may complete after navigation; it must not overwrite the
+    // refresh token of another concurrently created screen/client.
+    companion object {
+        @Volatile private var instance:FamilyClient?=null
+        fun shared(context:Context):FamilyClient = instance ?: synchronized(this) {
+            instance ?: FamilyClient(context.applicationContext).also{instance=it}
+        }
+    }
     private val vault=FamilySessionVault(context.applicationContext)
     private val lock=Mutex()
     private var session:FamilySession?=null
