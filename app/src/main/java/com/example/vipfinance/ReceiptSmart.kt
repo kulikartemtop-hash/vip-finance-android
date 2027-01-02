@@ -64,12 +64,12 @@ internal fun parseReceiptItems(text:String,categories:List<Category>):List<Recei
 internal fun receiptMatches(receipt:SavedReceipt,account:Account?,tx:List<Transaction>,saved:List<SavedReceipt>):List<Transaction> {
     val date=receiptDateString(receipt.timestamp).take(10)
     val linked=saved.mapNotNull{it.transactionId}.toSet()
-    return tx.filter{t-> !t.income && t.operationType=="expense" && t.balanceApplied &&
+    return tx.filter{t-> !t.income && t.operationType=="expense" && t.balanceApplied && t.timestamp<=System.currentTimeMillis() &&
         t.currency==receipt.currency && (account==null || t.accountName==account.name) &&
         abs((t.splitTotal ?: t.amount)-receipt.total)<0.005 &&
         receiptDateString(t.timestamp).take(10)==date && t.id !in linked }
 }
-internal fun receiptValid(receipt:SavedReceipt):Boolean = receipt.merchant.isNotBlank() && receipt.timestamp>0 &&
+internal fun receiptValid(receipt:SavedReceipt):Boolean = receipt.merchant.isNotBlank() && receipt.timestamp>0 && receipt.timestamp<=System.currentTimeMillis() &&
     receipt.total.isFinite() && receipt.total>0 && receipt.total<=1e12 && receipt.items.size<=200 &&
     receipt.items.all{it.name.isNotBlank() && it.quantity.isFinite() && it.quantity>0 && it.unitPrice.isFinite() && it.unitPrice>0 &&
         it.lineTotal.isFinite() && it.lineTotal>0 && it.unit.isNotBlank() && abs(it.quantity*it.unitPrice-it.lineTotal)<0.02}

@@ -18,11 +18,14 @@ class SmartReceiptTest {
         assertEquals("Продукты",items[0].category)
     }
     @Test fun matchingDoesNotDuplicateOrLinkWrongAccount() {
-        val at=receiptDate("02.01.2027 12:00")!!
+        val at=receiptDate("31.12.2026 12:00")!!
         val r=SavedReceipt(1,"Shop",at,"RUB",300.0,emptyList())
         val t=Transaction(id=29,title="Shop",amount=100.0,income=false,accountName="Card",timestamp=at,splitTotal=300.0)
         val a=Account("Card",700.0)
         assertEquals(listOf(t),receiptMatches(r,a,listOf(t,t.copy(id=30,accountName="Other"),t.copy(id=31,currency="USD")),emptyList()))
         assertTrue(receiptMatches(r,a,listOf(t),listOf(r.copy(transactionId=29))).isEmpty())
+        val future=System.currentTimeMillis()+86400000L
+        assertTrue(receiptMatches(r.copy(timestamp=future),a,listOf(t.copy(timestamp=future)),emptyList()).isEmpty())
+        assertFalse(receiptValid(r.copy(timestamp=future)))
     }
 }

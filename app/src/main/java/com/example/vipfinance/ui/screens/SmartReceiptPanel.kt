@@ -110,6 +110,7 @@ internal fun SmartReceiptPanel(accounts:List<Account>,categories:List<Category>,
             if(prepared){
                 ReceiptField(merchant,{merchant=it},"Магазин")
                 ReceiptField(date,{date=it},"Дата и время (дд.мм.гггг чч:мм)")
+                if((receiptDate(date) ?: 0L)>System.currentTimeMillis())Text("Дата чека не может быть в будущем. Исправьте дату и время.",color=MaterialTheme.colorScheme.error)
                 ReceiptField(amount,{amount=it},"Итог чека")
                 Row(Modifier.horizontalScroll(rememberScrollState())){listOf("RUB","USD","EUR","GBP","CNY","JPY","CHF").forEach{c->FilterChip(currency==c,{currency=c},label={Text(c)})}}
                 Text("Товары ("+items.size+")",fontWeight=FontWeight.Bold)
