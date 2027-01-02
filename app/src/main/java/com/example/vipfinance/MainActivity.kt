@@ -419,6 +419,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     }
 
     fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true) {
+        if (rawT.splitTotal != null || rawT.reimbursementDebtId != null) return
         if (!canRecord(rawT)) return
         val t = if (rawT.category == "Без категории" || rawT.category == "Другое" || rawT.category == "Покупки" || rawT.category == "Продукты") applyRulesToTx(rawT) else rawT
         val id = if (tx.any { it.id == t.id }) {

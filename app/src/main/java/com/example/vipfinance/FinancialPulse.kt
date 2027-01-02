@@ -138,7 +138,7 @@ internal fun calculateFinancialPulse(
     }
     debts.filter { it.mine && it.outstanding() > 0.0 }.forEach { debt ->
         parseDateEnd(debt.dueDate)?.let {
-            addObligation(PulseEvent(it, debt.person, debt.outstanding(), "RUB", false, ""))
+            addObligation(PulseEvent(it, debt.person, debt.outstanding(), debt.currency, false, ""))
         }
     }
     subscriptions.filter { it.active && (it.accountName.isBlank() || it.accountName in names) }.forEach { sub ->

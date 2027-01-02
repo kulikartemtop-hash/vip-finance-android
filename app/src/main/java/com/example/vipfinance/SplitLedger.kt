@@ -33,7 +33,7 @@ internal data class SplitLedger(val accounts: List<Account>, val transactions: L
         val base = existing ?: Transaction(id = id, title = title.trim(), amount = total, income = false, accountName = account.name,
             category = category, currency = account.currency, timestamp = now)
         val personal = base.copy(title = title.trim() + " (моя доля)", amount = shares.first(), splitTotal = total,
-            category = category, note = listOf(base.note, "Разделённый чек: всего ${money(total, account.currency)}").filter { it.isNotBlank() }.joinToString("\n"))
+            category = category, note = base.note.ifBlank { "Разделённый чек: всего ${money(total, account.currency)}" })
         val firstDebt = nextId(now) + 1
         val additions = friends.mapIndexed { index, friend -> Debt(id = firstDebt + index, person = friend.trim(), amount = shares[index + 1],
             mine = false, note = "Доля за «${title.trim()}»", currency = account.currency, splitTransactionId = id) }

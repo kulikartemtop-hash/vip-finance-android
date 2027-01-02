@@ -33,6 +33,7 @@ internal fun SplitBillDialog(
     var friends by remember { mutableStateOf(listOf<String>()) }
 
     var existingId by remember { mutableStateOf<Long?>(null) }
+    var newConfirmed by remember { mutableStateOf(false) }
     val totalAmount = totalText.replace(',', '.').toDoubleOrNull() ?: 0.0
     val participantsCount = friends.size + 1
     val currency = accounts.firstOrNull { it.name == acc }?.currency ?: defaultCurrency
@@ -52,7 +53,7 @@ internal fun SplitBillDialog(
             ObsidianGoldButton(
                 text = "Разделить",
                 icon = Icons.Rounded.Check,
-                enabled = title.isNotBlank() && shares != null && friends.isNotEmpty() && acc.isNotBlank() && (existingId == null || selectedExisting != null),
+                enabled = title.isNotBlank() && shares != null && friends.isNotEmpty() && acc.isNotBlank() && (eligible.isEmpty() || newConfirmed || selectedExisting != null),
                 modifier = Modifier.weight(1.4f)
             ) {
                 onConfirm(title, acc, cat, totalAmount, friends, selectedExisting?.id)
@@ -61,13 +62,13 @@ internal fun SplitBillDialog(
     ) {
         DialogGroup("Общий чек") {
             DialogField("Название", "Например: Бар, Ужин, Поездка", title, { title = it })
-            DialogField("Общая сумма ($currency)", "", totalText, { totalText = it; existingId = null })
+            DialogField("Общая сумма ($currency)", "", totalText, { totalText = it; existingId = null; newConfirmed = false })
         }
 
         DialogGroup("Счёт и категория") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(accounts) { a ->
-                    ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name; existingId = null })
+                    ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name; existingId = null; newConfirmed = false })
                 }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -78,10 +79,10 @@ internal fun SplitBillDialog(
         }
 
         if (eligible.isNotEmpty()) DialogGroup("Чек уже записан?") {
-            ObsidianChip("Новое списание", selected = existingId == null, onClick = { existingId = null })
+            ObsidianChip("Новое списание", selected = newConfirmed, onClick = { existingId = null; newConfirmed = true })
             eligible.sortedByDescending { it.timestamp }.take(30).forEach { purchase ->
                 ObsidianChip("${purchase.title} • ${money(purchase.amount, currency)} • ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(purchase.timestamp))}",
-                    selected = existingId == purchase.id, onClick = { existingId = purchase.id; title = purchase.title; cat = purchase.category })
+                    selected = existingId == purchase.id, onClick = { existingId = purchase.id; newConfirmed = false; title = purchase.title; cat = purchase.category })
             }
             Text("Если оплата уже учтена, выберите её — повторного списания не будет.", style = MaterialTheme.typography.bodySmall)
         }
@@ -148,6 +149,7 @@ internal fun SplitRepaymentDialog(debt: Debt, accounts: List<Account>, transacti
     var account by remember { mutableStateOf(valid.firstOrNull { !it.hidden }?.name ?: valid.firstOrNull()?.name.orEmpty()) }
     var amountText by remember { mutableStateOf(fromMinor((moneyMinor(debt.amount, debt.currency) ?: 0L) - (moneyMinor(debt.paid, debt.currency) ?: 0L), debt.currency).toString()) }
     var existingId by remember { mutableStateOf<Long?>(null) }
+    var newConfirmed by remember { mutableStateOf(false) }
     val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
     val minor = moneyMinor(amount, debt.currency)
     val maximum = (moneyMinor(debt.amount, debt.currency) ?: 0L) - (moneyMinor(debt.paid, debt.currency) ?: 0L)
@@ -156,22 +158,22 @@ internal fun SplitRepaymentDialog(debt: Debt, accounts: List<Account>, transacti
     VipModalDialog(title = "Возврат долга", subtitle = debt.person, iconVector = Icons.Rounded.AccountBalanceWallet, onDismiss = onDismiss, footer = {
         ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f), onClick = onDismiss)
         ObsidianGoldButton("Записать", modifier = Modifier.weight(1f),
-            enabled = account.isNotBlank() && minor != null && minor in 1L..maximum && (existingId == null || eligible.any { it.id == existingId })) {
+            enabled = account.isNotBlank() && minor != null && minor in 1L..maximum && (eligible.isEmpty() || newConfirmed || eligible.any { it.id == existingId })) {
             onConfirm(account, amount, existingId)
         }
     }) {
         DialogGroup("Осталось вернуть ${money(debt.outstanding(), debt.currency)}") {
-            DialogField("Сумма (${debt.currency})", "", amountText, { amountText = it; existingId = null })
+            DialogField("Сумма (${debt.currency})", "", amountText, { amountText = it; existingId = null; newConfirmed = false })
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(valid) { a -> ObsidianChip(a.name, selected = account == a.name, onClick = { account = a.name; existingId = null }) }
+                items(valid) { a -> ObsidianChip(a.name, selected = account == a.name, onClick = { account = a.name; existingId = null; newConfirmed = false }) }
             }
             if (valid.isEmpty()) Text("Создайте счёт в валюте долга.")
         }
         if (eligible.isNotEmpty()) DialogGroup("Возврат уже записан?") {
-            ObsidianChip("Новое поступление", selected = existingId == null, onClick = { existingId = null })
+            ObsidianChip("Новое поступление", selected = existingId == null, onClick = { existingId = null; newConfirmed = false })
             eligible.sortedByDescending { it.timestamp }.take(30).forEach { receipt ->
                 ObsidianChip("${receipt.title} • ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(receipt.timestamp))}",
-                    selected = existingId == receipt.id, onClick = { existingId = receipt.id })
+                    selected = existingId == receipt.id, onClick = { existingId = receipt.id; newConfirmed = false })
             }
         }
         Text("Возврат увеличивает баланс выбранного счёта, но не считается доходом.", modifier = Modifier.padding(horizontal = 18.dp))
