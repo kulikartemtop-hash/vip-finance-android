@@ -567,6 +567,14 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         writeEntityRaw("smart_receipts", JSONArray().apply { items.forEach { put(receiptJson(it)) } }.toString())
     }
 
+    // Linking or saving a receipt without a debit must never touch financial rows.
+    internal fun saveReceiptOnly(receipts: List<SavedReceipt>): Boolean {
+        val payload = JSONArray().apply { receipts.forEach { put(receiptJson(it)) } }.toString()
+        if (!db.persistReceiptOnly(payload)) return false
+        prefs.edit().putString("smart_receipts", payload).apply()
+        return true
+    }
+
     internal fun saveReceiptLedger(receipts: List<SavedReceipt>, accounts: List<Account>, transactions: List<Transaction>): Boolean {
         val accountPayload = accountsJson(accounts)
         val txPayload = transactionsJson(transactions)

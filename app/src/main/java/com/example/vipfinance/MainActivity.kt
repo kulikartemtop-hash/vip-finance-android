@@ -1172,10 +1172,15 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                                 }
                                             }
                                             val updatedReceipts = if (relink) savedReceipts.map { if(it.id==stored.id)stored else it } else savedReceipts + stored
-                                            if (ok && s.saveReceiptLedger(updatedReceipts, newAccounts, newTransactions)) {
+                                            val persisted = if (!ok) false else if (create)
+                                                s.saveReceiptLedger(updatedReceipts, newAccounts, newTransactions)
+                                            else s.saveReceiptOnly(updatedReceipts)
+                                            if (persisted) {
                                                 savedReceipts = updatedReceipts
-                                                accounts = newAccounts; tx = newTransactions
-                                                if (!guestMode) BalanceWidget.updateAll(context)
+                                                if (create) {
+                                                    accounts = newAccounts; tx = newTransactions
+                                                    if (!guestMode) BalanceWidget.updateAll(context)
+                                                }
                                                 true
                                             } else false
                                         }
