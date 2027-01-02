@@ -271,22 +271,22 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     }
 
     fun loadCashbackRules(): List<CashbackRule> = loadList("cashback_rules") { o ->
-        CashbackRule(o.optLong("id", System.currentTimeMillis()), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0))
+        CashbackRule(o.optLong("id", System.currentTimeMillis()), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0), if (o.has("monthlyCap") && !o.isNull("monthlyCap")) o.optDouble("monthlyCap") else null, o.optLong("validFrom", 0), o.optLong("validUntil", Long.MAX_VALUE))
     }
 
     fun saveCashbackRules(items: List<CashbackRule>) {
         val a = JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) }
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent); x.monthlyCap?.let { put("monthlyCap", it) }; put("validFrom", x.validFrom); put("validUntil", x.validUntil) }) }
         writeEntityRaw("cashback_rules", a.toString())
     }
 
     fun loadSubscriptions(): List<Subscription> = loadList("subscriptions") { o ->
-        Subscription(o.optLong("id", System.currentTimeMillis()), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31))
+        Subscription(o.optLong("id", System.currentTimeMillis()), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31), o.optString("priceHistory", ""), o.optString("priceReviewed", ""), o.optString("priceNotified", ""), o.optLong("priceObservedAfter", 0))
     }
 
     fun saveSubscriptions(items: List<Subscription>) {
         val a = JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) }
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("priceHistory", x.priceHistory); put("priceReviewed", x.priceReviewed); put("priceNotified", x.priceNotified); put("priceObservedAfter", x.priceObservedAfter); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) }
         writeEntityRaw("subscriptions", a.toString())
     }
 
@@ -562,11 +562,27 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         editor.commit()
     }
 
+    internal fun loadSmartReceipts(): List<SavedReceipt> = loadList("smart_receipts", ::receiptFromJson)
+    internal fun saveSmartReceipts(items: List<SavedReceipt>) {
+        writeEntityRaw("smart_receipts", JSONArray().apply { items.forEach { put(receiptJson(it)) } }.toString())
+    }
+
+    internal fun saveReceiptLedger(receipts: List<SavedReceipt>, accounts: List<Account>, transactions: List<Transaction>): Boolean {
+        val accountPayload = accountsJson(accounts)
+        val txPayload = transactionsJson(transactions)
+        val receiptPayload = JSONArray().apply { receipts.forEach { put(receiptJson(it)) } }.toString()
+        if (!db.persistReceiptLedger(transactions, accountPayload, receiptPayload)) return false
+        prefs.edit().putString("accounts", accountPayload).putString("transactions", txPayload).putString("smart_receipts", receiptPayload).apply()
+        return true
+    }
+
     fun importBackupJson(json: String): Boolean {
         val before = prefs.all.toMap()
         val result = runCatching {
             val root = JSONObject(json)
             require(root.optString("format") == "VIP Finance backup")
+            val incomingReceipts = (root.optJSONArray("smartReceipts") ?: JSONArray()).let { a -> (0 until a.length()).map { receiptFromJson(a.getJSONObject(it)) } }
+            require(incomingReceipts.all(::receiptValid))
             val a = root.optJSONArray("accounts") ?: JSONArray()
             saveAccounts(buildList { for (i in 0 until a.length()) { val o = a.getJSONObject(i); add(Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#D9B86C"))) } })
             val t = root.optJSONArray("transactions") ?: JSONArray()
@@ -585,7 +601,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 saveTemplates(buildList { for (i in 0 until qt.length()) { val o = qt.getJSONObject(i); add(QuickTemplate(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("category", "Продукты"), o.optString("accountName", ""), o.optBoolean("income", false), o.optString("currency", "RUB"))) } })
             }
             root.optJSONArray("subscriptions")?.let { subs ->
-                saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o = subs.getJSONObject(i); add(Subscription(o.optLong("id"), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31))) } })
+                saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o = subs.getJSONObject(i); add(Subscription(o.optLong("id"), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31), o.optString("priceHistory", ""), o.optString("priceReviewed", ""), o.optString("priceNotified", ""), o.optLong("priceObservedAfter", 0))) } })
             }
             root.optJSONArray("cashbackRules")?.let { cb ->
                 saveCashbackRules(buildList { for (i in 0 until cb.length()) { val o = cb.getJSONObject(i); add(CashbackRule(o.optLong("id"), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0))) } })
@@ -624,6 +640,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
                 if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
             }
+            saveSmartReceipts(incomingReceipts)
             true
         }
         if (result.isFailure) restorePreferences(before)
@@ -644,10 +661,11 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("goals", arr { a -> loadGoals().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("target", x.target); put("saved", x.saved); put("currency", x.currency); put("deadline", x.deadline) }) } })
         root.put("reminders", arr { a -> loadReminders().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("date", x.date); put("repeat", x.repeat); put("done", x.done) }) } })
         root.put("quickTemplates", arr { a -> loadTemplates().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("category", x.category); put("accountName", x.accountName); put("income", x.income); put("currency", x.currency) }) } })
-        root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) } })
-        root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) } })
+        root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("priceHistory", x.priceHistory); put("priceReviewed", x.priceReviewed); put("priceNotified", x.priceNotified); put("priceObservedAfter", x.priceObservedAfter); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) } })
+        root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent); x.monthlyCap?.let { put("monthlyCap", it) }; put("validFrom", x.validFrom); put("validUntil", x.validUntil) }) } })
         root.put("autoCategoryRules", arr { a -> loadAutoCategoryRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("keyword", x.keyword); put("category", x.category); put("income", x.income) }) } })
         root.put("autoCategoryChanges", categoryChangesJson(loadCategoryChanges()))
+        root.put("smartReceipts", JSONArray().apply { loadSmartReceipts().forEach { put(receiptJson(it)) } })
         root.put("shoppingItems", arr { a -> loadShoppingItems().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) } })
         root.put("projects", arr { a -> loadProjects().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("budget", x.budget); put("currency", x.currency); put("tag", x.tag); put("active", x.active); put("createdAt", x.createdAt) }) } })
         root.put("settings", JSONObject().apply {

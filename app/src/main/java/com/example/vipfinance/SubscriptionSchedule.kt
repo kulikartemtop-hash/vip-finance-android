@@ -48,7 +48,7 @@ internal fun subscriptionPeriodLabel(sub: Subscription): String {
 internal fun subscriptionMonthlyEquivalent(sub: Subscription, amount: Double): Double = amount / subscriptionInterval(sub) *
     when (sub.period) { "День" -> 365.2425 / 12.0; "Неделя" -> 365.2425 / (12.0 * 7.0); "Год" -> 1.0 / 12.0; else -> 1.0 }
 
-private fun subscriptionOccurrence(sub: Subscription, first: Long, index: Int): Long {
+internal fun subscriptionOccurrence(sub: Subscription, first: Long, index: Int): Long {
     val anchor = Calendar.getInstance().apply { timeInMillis = first }
     if (index == 0) return first
     val n = Math.multiplyExact(index, subscriptionInterval(sub))
@@ -124,7 +124,7 @@ internal fun subscriptionWithEdits(
 )
 
 internal data class SubscriptionPayment(val subscription: Subscription, val date: Long)
-private fun normalizedSubscriptionName(name: String) = name.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+internal fun normalizedSubscriptionName(name: String) = name.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 internal fun subscriptionMatchesTransaction(sub: Subscription, tx: Transaction): Boolean =
     !tx.income && tx.operationType != "transfer" && normalizedSubscriptionName(sub.name) == normalizedSubscriptionName(tx.title) &&
         sub.currency == tx.currency && abs(sub.amount - tx.amount) < 0.005 &&

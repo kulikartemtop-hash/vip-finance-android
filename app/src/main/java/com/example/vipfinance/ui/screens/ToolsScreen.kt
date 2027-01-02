@@ -116,26 +116,12 @@ internal fun Converter(c: String, r: Map<String, Double>, loading: Boolean, rate
 
 @Composable
 internal fun Receipt(
-    uri: Uri?,
-    text: String,
-    setUri: (Uri?) -> Unit,
-    setText: (String) -> Unit,
-    account: Account?,
-    categories: List<Category>,
-    prepare: (Transaction) -> Unit,
+    accounts: List<Account>, categories: List<Category>, tx: List<Transaction>, receipts: List<SavedReceipt>, hideBalances: Boolean,
+    onSave: (SavedReceipt,String,Long?,Boolean)->Boolean,
     onImportTransactions: (List<Transaction>) -> Unit
 ) {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
-        if (u != null) {
-            setUri(u)
-            runCatching { InputImage.fromFilePath(context, u) }.onSuccess { image ->
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(image)
-                    .addOnSuccessListener { result -> setText(result.text.ifBlank { "Текст не найден." }) }
-                    .addOnFailureListener { setText("Не удалось распознать текст.") }
-            }
-        }
-    }
+    val account = accounts.firstOrNull { !it.hidden }
     var pendingStatementImport by remember { mutableStateOf<List<Transaction>>(emptyList()) }
     var importMessage by remember { mutableStateOf("") }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
@@ -162,46 +148,7 @@ internal fun Receipt(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 128.dp)
     ) {
-        item {
-            VipCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        VipVectorBadge(Icons.Rounded.DocumentScanner, MaterialTheme.colorScheme.primary, size = 46.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text("Умные чеки (OCR)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                            Text("Автоматическое распознавание суммы и категории по фото", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Button(onClick = { launcher.launch("image/*") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
-                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Выбрать фото чека", fontWeight = FontWeight.Bold)
-                    }
-                    if (uri != null) Text("Выбран файл: ${uri.lastPathSegment}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    if (text.isNotBlank()) {
-                        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                            Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-                        }
-                        val draft = parseReceiptDraft(text, account, categories)
-                        if (draft != null) {
-                            VipCard(modifier = Modifier.fillMaxWidth(), borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("НАЙДЕНА ОПЕРАЦИЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
-                                    Text(draft.title, fontWeight = FontWeight.Bold)
-                                    Text(money(draft.amount, draft.currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
-                                    Text("Дата: " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(draft.timestamp)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Button(onClick = { prepare(draft) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                                        Text("Проверить и добавить", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        } else {
-                            Text("Сумма в чеке не найдена. Попробуйте более чёткое фото.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        }
+        item { SmartReceiptPanel(accounts,categories,tx,receipts,hideBalances,onSave) }
 
         item {
             VipCard(modifier = Modifier.fillMaxWidth()) {

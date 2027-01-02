@@ -17,6 +17,7 @@ class BalanceWidget : AppWidgetProvider() {
         const val EXTRA_QUICK_ACTION = "vip_quick_action"
 
         fun updateAll(context: Context) {
+            CashbackWidget.updateAll(context)
             runCatching {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, BalanceWidget::class.java))

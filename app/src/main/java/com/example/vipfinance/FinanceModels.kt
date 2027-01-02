@@ -104,7 +104,10 @@ data class CashbackRule(
     val id: Long = System.currentTimeMillis(),
     val accountName: String,
     val category: String,
-    val percent: Double
+    val percent: Double,
+    val monthlyCap: Double? = null,
+    val validFrom: Long = 0L,
+    val validUntil: Long = Long.MAX_VALUE
 )
 
 data class Subscription(
@@ -120,7 +123,11 @@ data class Subscription(
     val icon: String = "subscriptions",
     val color: String = "#D9B86C",
     val intervalCount: Int = 1,
-    val anchorDay: Int = 0
+    val anchorDay: Int = 0,
+    val priceHistory: String = "",
+    val priceReviewed: String = "",
+    val priceNotified: String = "",
+    val priceObservedAfter: Long = 0
 )
 
 data class AutoCategoryRule(

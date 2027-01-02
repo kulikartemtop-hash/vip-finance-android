@@ -196,6 +196,18 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var templates by remember(s) { mutableStateOf(s.loadTemplates()) }
     var cashbackRules by remember(s) { mutableStateOf(s.loadCashbackRules()) }
     var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
+    val subscriptionPriceAlerts = remember(s, subscriptions, tx) { subscriptionIncreases(subscriptions, tx, System.currentTimeMillis()) }
+    LaunchedEffect(s, subscriptionPriceAlerts, notificationsEnabled, guestMode) {
+        if (!guestMode && notificationsEnabled && NotificationHelper.hasPermission(context)) {
+            val unseen = subscriptionPriceAlerts.filter { alert -> subscriptions.any { it.id == alert.subscriptionId && alert.paymentId !in subscriptionEvidenceIds(it.priceNotified) } }
+            if (unseen.isNotEmpty()) {
+                subscriptions = subscriptions.map { sub -> unseen.filter { it.subscriptionId == sub.id }.fold(sub) { acc, alert -> acc.copy(priceNotified = subscriptionRememberEvidence(acc.priceNotified,alert.paymentId)) } }
+                s.saveSubscriptions(subscriptions)
+                NotificationHelper.showNotification(context, -186032, "VIP Finance: возможное подорожание", "Проверьте радар подписок: найден новый платёж по другой цене.")
+            }
+        }
+    }
+    var savedReceipts by remember(s) { mutableStateOf(s.loadSmartReceipts()) }
     fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
     var categoryChanges by remember(s) { mutableStateOf(s.loadCategoryChanges()) }
@@ -382,6 +394,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 "expense" -> { repeatSource = null; dialog = "expense" }
                 "income" -> { repeatSource = null; dialog = "income" }
                 "receipt" -> page = "Чеки"
+                "cashback" -> page = "Кэшбэк"
             }
             onConsumeQuickAction()
         }
@@ -1080,8 +1093,18 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     currency = currency,
                                     auto = auto,
                                     rates = rates,
-                                    onAdd = { sub -> subscriptions = subscriptions + sub; s.saveSubscriptions(subscriptions) },
-                                    onEdit = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) sub else it }; s.saveSubscriptions(subscriptions) },
+                                    onAdd = { sub -> subscriptions = subscriptions + sub.copy(priceObservedAfter = System.currentTimeMillis()); s.saveSubscriptions(subscriptions) },
+                                    onEdit = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) subscriptionEditedPrice(it, sub, System.currentTimeMillis()) else it }; s.saveSubscriptions(subscriptions) },
+                                    priceAlerts = subscriptionPriceAlerts,
+                                    onResolvePrice = { alert, accept ->
+                                        val now = System.currentTimeMillis()
+                                        val current = subscriptionIncreases(subscriptions, tx, now).firstOrNull { it == alert }
+                                        if (current != null) {
+                                            subscriptions = subscriptions.map { if (it.id == current.subscriptionId) resolveSubscriptionIncrease(it,current,accept,now) else it }
+                                            s.saveSubscriptions(subscriptions)
+                                            uiScope.launch { snackbarHostState.showSnackbar(if (accept) "Цена обновлена. Счёт не изменён." else "Предложение скрыто") }
+                                        }
+                                    },
                                     onToggleActive = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) it.copy(active = !it.active) else it }; s.saveSubscriptions(subscriptions) },
                                     onDelete = { sub -> subscriptions = subscriptions.filterNot { it.id == sub.id }; s.saveSubscriptions(subscriptions) },
                                     onChargeNow = { sub ->
@@ -1105,7 +1128,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                         }
                                     }
                                 )
-                                "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
+                                "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules); if(!guestMode) CashbackWidget.updateAll(context) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules); if(!guestMode) CashbackWidget.updateAll(context) }, privateMode = guestMode || hideBalances, onWidgetPreference = { cat,amount,enabled -> if(!guestMode) CashbackWidget.configure(context,cat,amount,enabled) })
                                 "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> if (original.splitTotal == null && original.reimbursementDebtId == null) { repeatSource = original; dialog = if (original.income) "income" else "expense" } }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(
@@ -1139,7 +1162,46 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = if (d.splitTransactionId != null) "splitRepayment" else "debtProgress" }) { d -> if (d.splitTransactionId == null) { debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) } }
                                 "Цели" -> Goals(goals, currency, auto, rates, roundUpStep, roundUpGoalId, { st, gId -> roundUpStep = st; roundUpGoalId = gId; s.saveRoundUpStep(st); s.saveRoundUpGoalId(gId) }, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
                                 "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> val upd = r.copy(done = !r.done); reminders = reminders.map { if (it.id == r.id) upd else it }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.scheduleReminder(context, upd) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.cancelReminder(context, r.id) })
-                                "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
+                                "Чеки" -> Receipt(accounts, categories, tx, savedReceipts, hideBalances,
+                                    { draft, accountName, link, create ->
+                                        val acc = accounts.firstOrNull { it.name == accountName && !it.hidden && it.currency == draft.currency }
+                                        val same = savedReceipts.any { (draft.fiscalKey.isNotBlank() && it.fiscalKey == draft.fiscalKey) ||
+                                            (draft.fiscalKey.isBlank() && it.merchant == draft.merchant && it.timestamp / 60000 == draft.timestamp / 60000 && it.total == draft.total && it.currency == draft.currency && it.items == draft.items) }
+                                        val previous = savedReceipts.singleOrNull { it.id == draft.id && it == draft }
+                                        val relink = previous != null && link != null && !create && tx.none { it.id == previous.transactionId }
+                                        if (!receiptValid(draft) || (same && !relink) || (link != null && acc == null)) false
+                                        else {
+                                            val candidates = receiptMatches(draft, acc, tx, savedReceipts)
+                                            var stored = if (relink) draft else draft.copy(id = maxOf(System.currentTimeMillis(), (savedReceipts.maxOfOrNull { it.id } ?: 0L) + 1L))
+                                            var ok = true
+                                            var newAccounts = accounts
+                                            var newTransactions = tx
+                                            if (link != null) {
+                                                if (candidates.none { it.id == link }) ok = false
+                                                else stored = stored.copy(transactionId = link)
+                                            } else if (create) {
+                                                if (acc == null || receiptMatches(draft, acc, tx, emptyList()).isNotEmpty() || draft.timestamp > System.currentTimeMillis()) ok = false
+                                                else {
+                                                    val category = draft.items.map { it.category }.distinct().singleOrNull() ?: "Без категории"
+                                                    val operation = Transaction(id = maxOf(System.currentTimeMillis(), (tx.maxOfOrNull { it.id } ?: 0L) + 1L), title = draft.merchant, amount = draft.total, income = false, accountName = acc.name,
+                                                        category = category, currency = draft.currency, timestamp = draft.timestamp, note = "Добавлено из чека")
+                                                    if (!canRecord(operation)) ok = false
+                                                    else {
+                                                        newAccounts = accounts.map { if(it.name==acc.name) it.copy(balance=it.balance-draft.total) else it }
+                                                        newTransactions = tx + operation
+                                                        stored = stored.copy(transactionId = operation.id)
+                                                    }
+                                                }
+                                            }
+                                            val updatedReceipts = if (relink) savedReceipts.map { if(it.id==stored.id)stored else it } else savedReceipts + stored
+                                            if (ok && s.saveReceiptLedger(updatedReceipts, newAccounts, newTransactions)) {
+                                                savedReceipts = updatedReceipts
+                                                accounts = newAccounts; tx = newTransactions
+                                                if (!guestMode) BalanceWidget.updateAll(context)
+                                                true
+                                            } else false
+                                        }
+                                    }) { imported -> statementImportDraft = imported }
                                 "VIP Центр" -> SmartCenter(accounts, tx, debts, goals, budgets, categories, currency, auto, rates, { add(it) }, { imported -> imported.forEach { add(it) } }, { s.exportBackupJson() }, guestMode = guestMode)
                             }
                         }
@@ -1362,7 +1424,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 save = { c0, a0, t0, st0, bg0, hide0, m0 -> saveSettings(c0, a0, t0, st0, bg0, hide0, m0) },
                 savePin = { s.savePin(it) },
                 backup = { s.exportBackupJson() },
-                importBackup = { json -> s.importBackupJson(json).also { if (it) { homeChartMode = s.loadHomeChartMode(); compactHistory = s.loadCompactHistory() } } },
+                importBackup = { json -> s.importBackupJson(json).also { if (it) { homeChartMode = s.loadHomeChartMode(); compactHistory = s.loadCompactHistory(); savedReceipts = s.loadSmartReceipts() } } },
                 resetData = { s.resetAllData(); dialog = ""; activity?.recreate() },
                 close = { dialog = ""; if (!guestMode) { bankAutoPrompt = true; bankCheckTrigger = BankCheckTrigger.SETTINGS; bankRefresh++ } }
             )
