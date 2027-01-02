@@ -3,9 +3,11 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.json.JSONObject
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], manifest = Config.NONE)
 class FamilyClientTest {
     @Test fun exactMinorUnitsAndBounds(){
         assertEquals(300000L,familyMinor("3000"))
