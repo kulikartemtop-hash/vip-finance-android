@@ -76,20 +76,60 @@ def click(label, bottom=False, scroll=False):
     print(f"TAP {label} at {center(node)}",flush=True)
     tap(node)
 
+def actionable_parent(node,nodes):
+    # Compose exposes text and icon descendants, but their clickable ancestor owns the hit target.
+    parents={child:parent for parent in nodes for child in parent if child.tag=="node"}
+    current=node
+    while current is not None:
+        if current.get("clickable")=="true":
+            return current
+        current=parents.get(current)
+    return None
+
+def hub_open(nodes):
+    height=max(bounds(n)[3] for n in nodes)
+    # The fixed toolbar title is independent of the menu's scroll position.
+    return any(n.get("text")=="Меню" and 0<center(n)[1]<height//3 for n in nodes)
+
+def dock_top(nodes):
+    height=max(bounds(n)[3] for n in nodes)
+    candidates=[]
+    for n in nodes:
+        if bounds(n)[1]<height//2:continue
+        labels=set(values(n.iter("node")))
+        if {"Главная","Операции","Бюджеты","Меню"} <= labels:candidates.append(bounds(n)[1])
+    return min(candidates) if candidates else height
+
 def click_menu_tile(label):
-    # Floating navigation overlays the bottom of LazyColumn; a partially visible text node
-    # can exist in UIAutomator but its tap is intercepted by the dock.
-    click("Меню",bottom=True)
-    for _ in range(16):
+    # Verify the hub really opened. On a slow emulator the previous tap on the
+    # non-clickable text at (921,1838) never reached its parent, and a script
+    # then silently scrolled the Home screen instead of the intended menu.
+    for _ in range(6):
         _,nodes=dump()
-        found=[n for n in match(nodes,label) if n.get("text")==label]
-        if found and 260 < center(found[0])[1] < 1600:
-            tap(found[0]); return
-        if found and center(found[0])[1] <= 260:
-            adb("shell","input","swipe",540,720,540,1120,450)
-        else:
-            adb("shell","input","swipe",540,1450,540,960,450)
-        time.sleep(.4)
+        if hub_open(nodes):break
+        height=max(bounds(n)[3] for n in nodes)
+        icons=[n for n in nodes if n.get("content-desc")=="Меню" and center(n)[1]>height//2]
+        target=next((p for n in icons if (p:=actionable_parent(n,nodes)) is not None and p.get("enabled")!="false"),None)
+        if target is None:
+            time.sleep(.8);continue
+        tap(target);time.sleep(.7)
+    else:
+        raise AssertionError(f"Menu toolbar did not open: {values(nodes)}")
+    # Use the measured viewport and dock. The CI wm override may actually leave
+    # a 1080x1920 screen, so a hard-coded assumed viewport is unreliable.
+    for direction in (1,-1):
+        for _ in range(16):
+            _,nodes=dump()
+            if not hub_open(nodes):raise AssertionError(f"Menu unexpectedly closed before {label}: {values(nodes)}")
+            width=max(bounds(n)[2] for n in nodes)
+            upper=260;lower=dock_top(nodes)-12
+            found=[n for n in match(nodes,label) if n.get("text")==label]
+            if found and upper<bounds(found[0])[1]<bounds(found[0])[3]<lower:
+                tap(found[0]);return
+            high=max(upper+200,lower-100);low=max(upper+60,int(high*.60))
+            scroll_up=found and bounds(found[0])[1]<=upper or not found and direction==-1
+            adb("shell","input","swipe",width//2,low if scroll_up else high,width//2,high if scroll_up else low,450)
+            time.sleep(.5)
     raise AssertionError(f"Unobstructed menu tile {label} not found: {values(nodes)}")
 
 def enter_text(text):
