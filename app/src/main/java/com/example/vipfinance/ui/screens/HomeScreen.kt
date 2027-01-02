@@ -78,8 +78,6 @@ internal fun Home(
     auto: Boolean,
     r: Map<String, Double>,
     selected: String?,
-    income: Double,
-    expense: Double,
     goals: List<Goal>,
     debts: List<Debt>,
     reminders: List<Reminder>,

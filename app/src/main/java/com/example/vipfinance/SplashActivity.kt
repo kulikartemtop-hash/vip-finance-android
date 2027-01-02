@@ -59,6 +59,13 @@ class SplashActivity : ComponentActivity() {
             return
         }
         replayOnly = intent?.getBooleanExtra(EXTRA_REPLAY_ONLY, false) ?: false
+        // Explicit launcher re-entry while MainActivity is alive should reveal
+        // the existing screen rather than pay another six seconds or reload data.
+        // Cold starts and the menu's intentional replay still use the full show.
+        if (!replayOnly && MainActivity.hasLiveInstance) {
+            openNext()
+            return
+        }
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -74,7 +81,9 @@ class SplashActivity : ComponentActivity() {
         if (navigated) return
         navigated = true
         if (!replayOnly) {
-            startActivity(Intent(this, MainActivity::class.java))
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            })
         }
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         finish()
@@ -97,9 +106,27 @@ private fun smooth(t: Float, start: Float, end: Float): Float {
 private data class Spark(val x: Float, val y: Float, val depth: Float, val phase: Float)
 private data class P3(val x: Float, val y: Float, val z: Float = 0f)
 
+// The two orbits use fixed tilt/squash. Their segment endpoints and depth
+// flags do not depend on frame time; compute them once, then scale on draw.
+private const val ORBIT_SEGMENTS = 72
+private class OrbitGeometry(val tilt: Float, val squash: Float) {
+    private val ct = cos(tilt)
+    private val st = sin(tilt)
+    val angles = FloatArray(ORBIT_SEGMENTS + 1) { it * tau / ORBIT_SEGMENTS }
+    val front = BooleanArray(ORBIT_SEGMENTS) { sin(angles[it] + .045f) > 0f }
+    val points = Array(ORBIT_SEGMENTS + 1) { i -> point(angles[i]) }
+    fun point(angle: Float): Offset {
+        val x = cos(angle)
+        val y = squash * sin(angle)
+        return Offset(x * ct - y * st, x * st + y * ct)
+    }
+}
+private val orbitOne = OrbitGeometry(-.42f, .60f)
+private val orbitTwo = OrbitGeometry(.53f, .72f)
+
 private fun polygon(points: List<Offset>) = Path().apply {
     moveTo(points.first().x, points.first().y)
-    points.drop(1).forEach { lineTo(it.x, it.y) }
+    for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
     close()
 }
 
@@ -281,28 +308,22 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
     // The orbital trails are elliptical, inclined and counter-rotating, not a flat spinner.
     drawCircle(brush = Brush.radialGradient(listOf(champagne.copy(alpha = .16f * appear), Color.Transparent), c, u),
         radius = u, center = c)
-    fun orbitalPoint(angle: Float, tilt: Float, squash: Float, r: Float): Offset {
-        val xx = r * cos(angle)
-        val yy = r * squash * sin(angle)
-        return c + Offset(xx * cos(tilt) - yy * sin(tilt), xx * sin(tilt) + yy * cos(tilt))
-    }
-    fun trail(phase: Float, tilt: Float, squash: Float, r: Float, front: Boolean) {
-        for (i in 0 until 72) {
-            val a0 = i * tau / 72
-            val a1 = (i + 1) * tau / 72
-            if ((sin(a0 + .045f) > 0f) != front) continue
+    fun trail(phase: Float, orbit: OrbitGeometry, r: Float, front: Boolean) {
+        for (i in 0 until ORBIT_SEGMENTS) {
+            val a0 = orbit.angles[i]
+            if (orbit.front[i] != front) continue
             val distance = ((phase - a0) % tau + tau) % tau
             val glow = (1f - distance / (tau * .64f)).coerceIn(0f, 1f)
             val opacity = (if (front) .10f + glow * glow * .70f else .055f + glow * glow * .30f) * orbitReveal
-            drawLine(champagne.copy(alpha = opacity), orbitalPoint(a0, tilt, squash, r), orbitalPoint(a1, tilt, squash, r),
+            drawLine(champagne.copy(alpha = opacity), c + orbit.points[i] * r, c + orbit.points[i + 1] * r,
                 (if (front) .8f + glow * 1.2f else .7f).dp.toPx(), StrokeCap.Round)
         }
         if ((sin(phase) > 0f) == front) {
-            star(orbitalPoint(phase, tilt, squash, r), u * .052f, orbitReveal * if (front) .95f else .55f)
+            star(c + orbit.point(phase) * r, u * .052f, orbitReveal * if (front) .95f else .55f)
         }
     }
-    trail(orbitPhase, -.42f, .60f, radius, false)
-    trail(-orbitPhase * .77f + 1.8f, .53f, .72f, radius * .97f, false)
+    trail(orbitPhase, orbitOne, radius, false)
+    trail(-orbitPhase * .77f + 1.8f, orbitTwo, radius * .97f, false)
     drawCircle(champagne.copy(alpha = .075f * orbitReveal), radius = u * .97f, center = c, style = Stroke(.7.dp.toPx()))
     if (flare > 0f) {
         drawCircle(champagne.copy(alpha = flare * .35f), radius = u * (.55f + smooth(t, .055f, .19f) * .45f), center = c, style = Stroke(1.1.dp.toPx()))
@@ -314,10 +335,14 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
     val pitch = .23f * (1f - settle) - .11f + .12f * sin(t * tau * 3.2f)
     val scale = u * (.77f + .23f * appear)
     val hover = -u * .029f * sin(t * tau)
+    val cy = cos(yaw)
+    val sy = sin(yaw)
+    val cp = cos(pitch)
+    val sp = sin(pitch)
     fun rotated(p: P3): P3 {
-        val x = p.x * cos(yaw) + p.z * sin(yaw)
-        val z = -p.x * sin(yaw) + p.z * cos(yaw)
-        return P3(x, p.y * cos(pitch) - z * sin(pitch), p.y * sin(pitch) + z * cos(pitch))
+        val x = p.x * cy + p.z * sy
+        val z = -p.x * sy + p.z * cy
+        return P3(x, p.y * cp - z * sp, p.y * sp + z * cp)
     }
     fun project(p: P3): Offset {
         val q = rotated(p)
@@ -381,6 +406,6 @@ private fun DrawScope.drawLuxuryJewel(t: Float) {
     star(project(front[1]), u * .072f, appear * (.48f + .48f * cos(t * tau * 6f)))
     star(project(crown[0]), u * .074f, appear * (.3f + .7f * sin(t * tau * 4.4f).let { it * it }))
 
-    trail(orbitPhase, -.42f, .60f, radius, true)
-    trail(-orbitPhase * .77f + 1.8f, .53f, .72f, radius * .97f, true)
+    trail(orbitPhase, orbitOne, radius, true)
+    trail(-orbitPhase * .77f + 1.8f, orbitTwo, radius * .97f, true)
 }

@@ -61,15 +61,25 @@ private fun possibleSubscriptionPayment(sub: Subscription, t: Transaction, now: 
 }
 
 internal fun subscriptionIncreases(subscriptions: List<Subscription>, transactions: List<Transaction>, now: Long): List<SubscriptionIncrease> {
-    val booked = transactions.filter { it.balanceApplied && !it.income && it.timestamp <= now && it.timestamp >= now - 45L*86400000L }
+    if (subscriptions.isEmpty()) return emptyList()
+    // Index both sides once. A price alert can only match the same normalized
+    // merchant name and currency; unrelated transactions no longer re-normalize
+    // titles for each subscription. Keep the original ambiguity check below.
+    val booked = transactions.asSequence()
+        .filter { it.balanceApplied && !it.income && it.timestamp <= now && it.timestamp >= now - 45L*86400000L }
+        .groupBy { normalizedSubscriptionName(it.title) to it.currency }
+    val subscriptionsByName = subscriptions.groupBy { normalizedSubscriptionName(it.name) to it.currency }
     return subscriptions.mapNotNull { sub ->
         if (sub.accountName.isBlank() || !sub.amount.isFinite() || sub.amount <= 0) return@mapNotNull null
-        val matching = booked.filter { possibleSubscriptionPayment(sub,it,now) }
+        val key = normalizedSubscriptionName(sub.name) to sub.currency
+        val matching = booked[key].orEmpty().filter { possibleSubscriptionPayment(sub,it,now) }
+        val matchingDays = matching.groupingBy { subDay(it.timestamp) }.eachCount()
+        val reviewed = subscriptionEvidenceIds(sub.priceReviewed)
         val candidates = matching.filter { t ->
             t.amount - sub.amount >= .005 &&
-            t.id !in subscriptionEvidenceIds(sub.priceReviewed) &&
-            matching.count { subDay(it.timestamp) == subDay(t.timestamp) } == 1 &&
-            subscriptions.count { possibleSubscriptionPayment(it,t,now,ignoreBaseline=true) } == 1
+            t.id !in reviewed &&
+            matchingDays[subDay(t.timestamp)] == 1 &&
+            subscriptionsByName[key].orEmpty().count { possibleSubscriptionPayment(it,t,now,ignoreBaseline=true) } == 1
         }
         // Only newest uniquely matched charge; don't resurrect a stale higher bill after a newer bill.
         val latest = matching.maxByOrNull { it.timestamp } ?: return@mapNotNull null

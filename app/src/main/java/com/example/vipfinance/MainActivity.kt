@@ -59,10 +59,18 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collect
 
 class MainActivity : FragmentActivity() {
+    companion object {
+        // Only a genuinely new MainActivity needs a cold-start splash. A living
+        // activity can be brought forward without constructing a duplicate ledger.
+        private var liveInstances = 0
+        internal val hasLiveInstance: Boolean get() = liveInstances > 0
+    }
+
     private val pendingActionState = mutableStateOf("")
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        liveInstances++
         enableEdgeToEdge()
         val s = FinanceStore(this)
         pendingActionState.value = intent?.getStringExtra(BalanceWidget.EXTRA_QUICK_ACTION).orEmpty()
@@ -74,6 +82,11 @@ class MainActivity : FragmentActivity() {
             )
         }
         AppUpdater.checkAndOffer(this)
+    }
+
+    override fun onDestroy() {
+        liveInstances = (liveInstances - 1).coerceAtLeast(0)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -187,15 +200,55 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         return
     }
 
-    var accounts by remember(s) { mutableStateOf(s.loadAccounts()) }
-    var tx by remember(s) { mutableStateOf(normalizeTransactionIds(s.loadTransactions())) }
-    var debts by remember(s) { mutableStateOf(s.loadDebts()) }
-    var goals by remember(s) { mutableStateOf(s.loadGoals()) }
-    var reminders by remember(s) { mutableStateOf(s.loadReminders()) }
-    var budgets by remember(s) { mutableStateOf(s.loadBudgets()) }
-    var templates by remember(s) { mutableStateOf(s.loadTemplates()) }
-    var cashbackRules by remember(s) { mutableStateOf(s.loadCashbackRules()) }
-    var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
+    // The full ledger may contain years of records. Read/migrate it off the UI
+    // thread only after authentication, and do not render an empty/zero ledger
+    // or enable edits until the complete snapshot has been loaded.
+    var startup by remember(s) { mutableStateOf<FinanceStartupSnapshot?>(null) }
+    var startupFailed by remember(s) { mutableStateOf(false) }
+    var startupRetry by remember(s) { mutableIntStateOf(0) }
+    LaunchedEffect(s, startupRetry) {
+        startupFailed = false
+        val started = android.os.SystemClock.elapsedRealtime()
+        try {
+            // Guest data is tiny and its disposable database is closed on the UI
+            // thread; avoid racing that close with a background read.
+            startup = if (guestMode) loadFinanceStartup(s, context, false)
+            else withContext(Dispatchers.IO) { loadFinanceStartup(s, context.applicationContext, true) }
+            if (BuildConfig.DEBUG) android.util.Log.d("VIP_PERF", "startup-data-ready elapsedMs=${android.os.SystemClock.elapsedRealtime() - started}")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            startupFailed = true
+        }
+    }
+    val initial = startup
+    if (initial == null) {
+        VIPFinanceTheme(theme = theme, style = style) {
+            VipAmbientBackground(backgroundStyle = bgStyle) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (startupFailed) {
+                        Text("Не удалось открыть данные")
+                        TextButton(onClick = { startupRetry++ }) { Text("Повторить") }
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Text("Подготовка VIP Finance")
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    var accounts by remember(s) { mutableStateOf(initial.accounts) }
+    var tx by remember(s) { mutableStateOf(initial.transactions) }
+    var debts by remember(s) { mutableStateOf(initial.debts) }
+    var goals by remember(s) { mutableStateOf(initial.goals) }
+    var reminders by remember(s) { mutableStateOf(initial.reminders) }
+    var budgets by remember(s) { mutableStateOf(initial.budgets) }
+    var templates by remember(s) { mutableStateOf(initial.templates) }
+    var cashbackRules by remember(s) { mutableStateOf(initial.cashbackRules) }
+    var subscriptions by remember(s) { mutableStateOf(initial.subscriptions) }
     val subscriptionPriceAlerts = remember(s, subscriptions, tx) { subscriptionIncreases(subscriptions, tx, System.currentTimeMillis()) }
     LaunchedEffect(s, subscriptionPriceAlerts, notificationsEnabled, guestMode) {
         if (!guestMode && notificationsEnabled && NotificationHelper.hasPermission(context)) {
@@ -207,12 +260,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             }
         }
     }
-    var savedReceipts by remember(s) { mutableStateOf(s.loadSmartReceipts()) }
+    var savedReceipts by remember(s) { mutableStateOf(initial.receipts) }
     fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
-    var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
-    var categoryChanges by remember(s) { mutableStateOf(s.loadCategoryChanges()) }
-    var shoppingItems by remember(s) { mutableStateOf(s.loadShoppingItems()) }
-    var projects by remember(s) { mutableStateOf(s.loadProjects()) }
+    var autoRules by remember(s) { mutableStateOf(initial.autoRules) }
+    var categoryChanges by remember(s) { mutableStateOf(initial.categoryChanges) }
+    var shoppingItems by remember(s) { mutableStateOf(initial.shoppingItems) }
+    var projects by remember(s) { mutableStateOf(initial.projects) }
     var bankAlerts by remember(s) { mutableStateOf(emptyList<BankAlert>()) }
     var bankReviewOpen by remember(s) { mutableStateOf(false) }
     var bankRefresh by remember(s) { mutableIntStateOf(0) }
@@ -221,31 +274,13 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var bankCheckHistory by remember(s) { mutableStateOf(BankCheckHistory()) }
     var bankAccess by remember(s) { mutableStateOf(BankAccess(false, false, false, false, false)) }
     var bankChecking by remember(s) { mutableStateOf(false) }
-    var envelopeConfig by remember(s) { mutableStateOf(s.loadEnvelopeConfig()) }
+    var envelopeConfig by remember(s) { mutableStateOf(initial.envelopeConfig) }
     var splitBillOpen by remember { mutableStateOf(false) }
     var voiceQuickOpen by remember { mutableStateOf(false) }
     var celebrationState by remember { mutableStateOf<Pair<String, String>?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
-    var categories by remember(s) {
-        mutableStateOf(
-            s.loadCategories().let { loaded ->
-                if (loaded.isEmpty()) normalizeCategoryIds(defaultCategories)
-                else normalizeCategoryIds(loaded.map { category ->
-                    val legacyBrokenIcon = category.icon.startsWith("#")
-                    val normalizedKind = when (category.kind) {
-                        "income", "expense" -> category.kind
-                        else -> if (category.name in incomeCategoryNames) "income" else "expense"
-                    }
-                    category.copy(
-                        kind = if (category.name in incomeCategoryNames) "income" else normalizedKind,
-                        icon = if (legacyBrokenIcon) "category" else category.icon,
-                        color = if (legacyBrokenIcon) category.icon else category.color
-                    )
-                })
-            }
-        )
-    }
+    var categories by remember(s) { mutableStateOf(initial.categories) }
 
     var newCategoryKind by remember { mutableStateOf("expense") }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
@@ -404,13 +439,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         if (!guestMode) {
             NotificationHelper.ensureChannel(context)
             NotificationHelper.rescheduleAll(context, reminders)
-            AutoBackupManager.runIfDue(context, s)
         }
         if (s.consumeDuplicateAccountRepairNotice()) {
             uiScope.launch { snackbarHostState.showSnackbar("Одинаковые названия счетов исправлены. Балансы сохранены; проверьте историю этих счетов.") }
         }
-        if (s.loadTransactions() != tx) s.saveTransactions(tx)
-        if (s.loadCategories() != categories) s.saveCategories(categories)
         loading = true
         runCatching { ExchangeRates.loadEcbRates() }.onSuccess {
             rates = it
@@ -747,26 +779,15 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         }
     }
 
-    val visible = accounts.filter { !it.hidden }
-    val total = visible.sumOf { conv(it.balance, it.currency, currency, auto, rates) }
-    val fromMillis = parseDateStart(fromDate)
-    val toMillis = parseDateEnd(toDate)
-    val shown0 = filter?.let { name -> tx.filter { it.accountName == name } } ?: tx
-    val shown = shown0.filter { t ->
-        val textMatch = search.isBlank() || t.title.contains(search, true) || t.category.contains(search, true) || t.accountName.contains(search, true) || t.note.contains(search, true)
-        val tagMatch = tagSearch.isBlank() || t.tags.split(",").map { it.trim() }.any { it.contains(tagSearch.trim(), true) }
-        val typeMatch = when (typeFilter) {
-            "Доход" -> t.income && t.operationType != "transfer"
-            "Расход" -> !t.income && t.operationType != "transfer"
-            "Перевод" -> t.operationType == "transfer"
-            else -> true
-        }
-        val categoryMatch = categoryFilter == "Все" || t.category == categoryFilter
-        val dateMatch = (fromMillis == null || t.timestamp >= fromMillis) && (toMillis == null || t.timestamp <= toMillis)
-        (operationDrilldown?.ids?.contains(t.id) ?: true) && textMatch && tagMatch && typeMatch && categoryMatch && dateMatch
+    val visible = remember(accounts) { accounts.filter { !it.hidden } }
+    val total = remember(visible, currency, auto, rates) { visible.sumOf { conv(it.balance, it.currency, currency, auto, rates) } }
+    val shown = remember(tx, filter, search, tagSearch, typeFilter, categoryFilter, fromDate, toDate, operationDrilldown) {
+        filterFinanceHistory(tx, filter, search, tagSearch, typeFilter, categoryFilter, fromDate, toDate, operationDrilldown?.ids)
     }
-    val inc = shown.filter { it.timestamp <= System.currentTimeMillis() && it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
-    val exp = shown.filter { it.timestamp <= System.currentTimeMillis() && !it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
+    val usedCurrencies = remember(visible, tx) {
+        buildSet { visible.forEach { add(it.currency) }; tx.forEach { add(it.currency) } }
+    }
+    val missingRates = remember(usedCurrencies, currency, rates) { usedCurrencies.filter { it != currency && it !in rates } }
 
     fun saveSettings(c: String, a: Boolean, t: String, st: String, bg: String, hide: Boolean, m: List<String>) {
         currency = c; auto = a; theme = t; style = st; bgStyle = bg; hideBalances = hide
@@ -906,8 +927,6 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         if (bgUpdate != null && bgUpdate.inBackground) {
                             BackgroundUpdatePill(state = bgUpdate, onExpand = { AppUpdater.expandFromBackground() })
                         }
-                        val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
-                        val missingRates = usedCurrencies.filter { it != currency && it !in rates }
                         // Chart totals and their operation selections already exclude unavailable currency conversions.
                         val strictChartPage = page == "Общие финансы" || page == "Аналитика" || page == "Итоги месяца" || (page == "Операции" && operationDrilldown != null)
                         if (!strictChartPage && auto && missingRates.isNotEmpty()) {
@@ -938,7 +957,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                             when (activePage) {
                                 "Главная" -> Home(
                                     total = total, c = currency, accounts = accounts, auto = auto, r = rates,
-                                    selected = selected, income = inc, expense = exp,
+                                    selected = selected,
                                     goals = goals, debts = debts, reminders = reminders, subscriptions = subscriptions,
                                     categories = categories, budgets = budgets, transactions = tx,
                                     templates = templates,

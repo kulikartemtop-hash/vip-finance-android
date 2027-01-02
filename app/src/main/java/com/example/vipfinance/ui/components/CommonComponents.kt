@@ -154,22 +154,23 @@ internal fun VipCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.978f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "vipCardScale"
-    )
-    val cardModifier = modifier
-        .graphicsLayer {
+    // Static ledger cards must not allocate a press interaction, animator and
+    // graphics layer for every row. Keep the exact premium spring for buttons.
+    val cardModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.978f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "vipCardScale"
+        )
+        modifier.graphicsLayer {
             scaleX = scale
             scaleY = scale
-        }
-        .let { m ->
-            if (onClick != null) m.clip(shape).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            else m
-        }
+        }.clip(shape).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+    } else modifier
+    val borderBrush = remember(borderColor) { Brush.linearGradient(listOf(
+        borderColor, borderColor.copy(alpha = borderColor.alpha * .35f), borderColor)) }
 
     Card(
         modifier = cardModifier,
@@ -178,8 +179,7 @@ internal fun VipCard(
             containerColor = containerColor,
             contentColor = contentColor
         ),
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(
-            borderColor, borderColor.copy(alpha = borderColor.alpha * .35f), borderColor))),
+        border = BorderStroke(1.dp, borderBrush),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation)
     ) {
         content()

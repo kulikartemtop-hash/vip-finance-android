@@ -33,12 +33,22 @@ internal fun normalizeTransactionIds(items: List<Transaction>): List<Transaction
 }
 
 internal fun sym(c:String)=when(c){"GBP"->"£";"USD"->"$";"EUR"->"€";"RUB"->"₽";"CNY"->"¥";"JPY"->"¥";"CHF"->"Fr";"CAD"->"C$";"AUD"->"A$";"PLN"->"zł";"BYN"->"Br";else->c}
-fun money(v: Double, c: String): String {
-    val symbols = DecimalFormatSymbols(Locale.getDefault()).apply {
+// DecimalFormat is mutable and not thread-safe. Each thread owns a formatter,
+// refreshed if Android's locale changes; no per-row pattern/parser allocation.
+private val moneyFormatters = ThreadLocal<Pair<Locale, DecimalFormat>>()
+private fun moneyFormatter(): DecimalFormat {
+    val locale = Locale.getDefault()
+    moneyFormatters.get()?.let { (cachedLocale, formatter) -> if (cachedLocale == locale) return formatter }
+    val symbols = DecimalFormatSymbols(locale).apply {
         groupingSeparator = ' '
         decimalSeparator = ','
     }
-    val df = DecimalFormat("#,##0.00", symbols)
+    val formatter = DecimalFormat("#,##0.00", symbols)
+    moneyFormatters.set(locale to formatter)
+    return formatter
+}
+fun money(v: Double, c: String): String {
+    val df = moneyFormatter()
     val absVal = kotlin.math.abs(v)
     val prefix = if (v < -0.0001) "−" else ""
     return prefix + sym(c) + df.format(absVal)

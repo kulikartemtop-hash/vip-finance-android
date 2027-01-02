@@ -78,6 +78,9 @@ internal fun Operations(
     val expenseTotal = remember(ts, c, auto, r) { ts.filter { !it.income && it.operationType != "transfer" }.sumOf { conv(it.amount, it.currency, c, auto, r) } }
     val incomeText = historyAmount(incomeTotal, c, "", hideBalances)
     val expenseText = historyAmount(expenseTotal, c, "", hideBalances)
+    val ordered = remember(ts, newest) { if (newest) ts.sortedByDescending { it.timestamp } else ts.sortedBy { it.timestamp } }
+    val locale = Locale.getDefault()
+    val zone = java.util.TimeZone.getDefault()
 
     Column(Modifier.fillMaxSize().animateContentSize(), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
         if (drilldownCaption != null) {
@@ -175,7 +178,6 @@ internal fun Operations(
             verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp),
             contentPadding = PaddingValues(bottom = 124.dp)
         ) {
-            val ordered = if (newest) ts.sortedByDescending { it.timestamp } else ts.sortedBy { it.timestamp }
             if (ordered.isEmpty()) {
                 item {
                     val filteredOut = search.isNotBlank() || tagSearch.isNotBlank() || typeFilter != "Все" || categoryFilter != "Все" || filter != null || fromDate.isNotBlank() || toDate.isNotBlank()
@@ -191,11 +193,17 @@ internal fun Operations(
                 }
             }
             itemsIndexed(ordered, key = { _, item -> item.id }) { index, t ->
-                val day = SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date(t.timestamp))
-                val previousDay = ordered.getOrNull(index - 1)?.let { SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date(it.timestamp)) }
+                val previousTimestamp = ordered.getOrNull(index - 1)?.timestamp
+                val day = remember(t.timestamp, locale, zone) { SimpleDateFormat("dd MMMM yyyy", locale).apply { timeZone = zone }.format(Date(t.timestamp)) }
+                val previousDay = remember(previousTimestamp, locale, zone) {
+                    previousTimestamp?.let { SimpleDateFormat("dd MMMM yyyy", locale).apply { timeZone = zone }.format(Date(it)) }
+                }
+                val timeText = remember(t.timestamp, locale, zone) { SimpleDateFormat("HH:mm", locale).apply { timeZone = zone }.format(Date(t.timestamp)) }
                 val transfer = t.operationType == "transfer"
                 val amountColor = if (transfer) MaterialTheme.colorScheme.secondary else if (t.income) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                val amount = historyAmount(conv(t.amount, t.currency, c, auto, r), c, if (t.reimbursementDebtId != null) "+ " else if (transfer) "⇄ " else if (t.income) "+ " else "− ", hideBalances)
+                val amount = remember(t, c, auto, r, hideBalances, locale) {
+                    historyAmount(conv(t.amount, t.currency, c, auto, r), c, if (t.reimbursementDebtId != null) "+ " else if (transfer) "⇄ " else if (t.income) "+ " else "− ", hideBalances)
+                }
                 var expandedCompact by remember(t.id, compact) { mutableStateOf(false) }
 
                 val dismissState = rememberSwipeToDismissBoxState(
@@ -262,6 +270,7 @@ internal fun Operations(
                         if (compact && !expandedCompact) {
                             CompactOperationRow(
                                 t = t,
+                                timeText = timeText,
                                 amount = amount,
                                 amountColor = amountColor,
                                 onExpand = { expandedCompact = true },
@@ -294,7 +303,7 @@ internal fun Operations(
                                         )
                                         if (t.tags.isNotBlank()) Text("# ${t.tags}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                         if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t.timestamp)) + if (t.repeat != "Не повторять") " • ↻ ${t.repeat}" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(timeText + if (t.repeat != "Не повторять") " • ↻ ${t.repeat}" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(
                                         amount,
@@ -357,6 +366,7 @@ private fun CompactTotal(label: String, amount: String, tint: Color, modifier: M
 @Composable
 private fun CompactOperationRow(
     t: Transaction,
+    timeText: String,
     amount: String,
     amountColor: Color,
     onExpand: () -> Unit,
@@ -417,7 +427,7 @@ private fun CompactOperationRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp)
                 )
-                Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t.timestamp)),
+                Text(timeText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
