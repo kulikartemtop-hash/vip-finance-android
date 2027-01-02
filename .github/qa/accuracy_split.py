@@ -17,7 +17,7 @@ def run():
     new_account("QAReturn",0)
     assert_amount("split_initial",10000)
     click_menu_tile("Разделить чек")
-    seek("Общий чек")
+    seek("ОБЩИЙ ЧЕК")
     edt("Название",0,"QASplitDinner")
     edt("Общая сумма",1,"3000")
     exact("QASplitCard")
