@@ -48,6 +48,7 @@ internal fun SmartReceiptPanel(accounts:List<Account>,categories:List<Category>,
     var items by remember{mutableStateOf(emptyList<ItemDraft>())};var key by remember{mutableStateOf("")};var feedback by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)};var confirm by remember{mutableStateOf<String?>(null)};var selectedLink by remember{mutableStateOf<Long?>(null)}
     var prepared by remember{mutableStateOf(false)}
+    var relink by remember{mutableStateOf<Pair<SavedReceipt,Transaction>?>(null)}
     fun applyText(value:String){
         raw=value;items=parseReceiptItems(value,categories).map{ItemDraft(it.name,it.quantity.toString(),it.unitPrice.toString(),it.lineTotal.toString(),it.category,it.unit)}
         val d=parseReceiptDraft(value,accounts.firstOrNull{it.name==accountName},categories)
@@ -159,10 +160,19 @@ internal fun SmartReceiptPanel(accounts:List<Account>,categories:List<Category>,
                 Text(r.merchant+" • "+receiptDateString(r.timestamp),fontWeight=FontWeight.Bold)
                 Text((if(hideBalances)"••••" else money(r.total,r.currency))+" • "+r.items.size+" товаров"+(if(r.transactionId!=null&&tx.any{it.id==r.transactionId})" • связан с операцией" else ""))
                 r.items.forEach{x->Text(x.name+" · "+x.quantity+" "+x.unit+(if(hideBalances)"" else " · "+money(x.lineTotal,r.currency)))}
+                if(tx.none{it.id==r.transactionId}) {
+                    if(r.transactionId!=null)Text("Связанная операция удалена. Чек сохранён для истории цен.")
+                    receiptMatches(r,null,tx,receipts).filter{t->accounts.any{!it.hidden&&it.name==t.accountName&&it.currency==t.currency}}.forEach{t->
+                        TextButton(onClick={relink=r to t}){Text("Связать позже: "+t.title+" • "+t.accountName+" • "+receiptDateString(t.timestamp))}
+                    }
+                }
                 HorizontalDivider()
             }
         }
     }
+    relink?.let{(receipt,operation)-> AlertDialog(onDismissRequest={relink=null},title={Text("Связать сохранённый чек?")},text={Text("Привязать к "+operation.title+" без повторного списания?")},confirmButton={TextButton(onClick={
+        val ok=onSave(receipt,operation.accountName,operation.id,false);relink=null;feedback=if(ok)"Чек связан." else "Операция недоступна."
+    }){Text("Подтвердить")}},dismissButton={TextButton(onClick={relink=null}){Text("Отмена")}}) }
     PriceHistoryPanel(receipts = receipts.flatMap { r -> r.items.mapIndexedNotNull { i,item -> PriceObservation.fromReceipt(r.id,i,r.merchant,r.timestamp,r.currency,item.name,item.quantity,item.unit,item.lineTotal) } }, hideBalances = hideBalances)
 }
 @Composable private fun ReceiptField(value:String,change:(String)->Unit,label:String){OutlinedTextField(value,change,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())}

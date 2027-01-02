@@ -1145,10 +1145,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                         val acc = accounts.firstOrNull { it.name == accountName && !it.hidden && it.currency == draft.currency }
                                         val same = savedReceipts.any { (draft.fiscalKey.isNotBlank() && it.fiscalKey == draft.fiscalKey) ||
                                             (draft.fiscalKey.isBlank() && it.merchant == draft.merchant && it.timestamp / 60000 == draft.timestamp / 60000 && it.total == draft.total && it.currency == draft.currency && it.items == draft.items) }
-                                        if (!receiptValid(draft) || same || (link != null && acc == null)) false
+                                        val previous = savedReceipts.singleOrNull { it.id == draft.id && it == draft }
+                                        val relink = previous != null && link != null && !create && tx.none { it.id == previous.transactionId }
+                                        if (!receiptValid(draft) || (same && !relink) || (link != null && acc == null)) false
                                         else {
                                             val candidates = receiptMatches(draft, acc, tx, savedReceipts)
-                                            var stored = draft.copy(id = maxOf(System.currentTimeMillis(), (savedReceipts.maxOfOrNull { it.id } ?: 0L) + 1L))
+                                            var stored = if (relink) draft else draft.copy(id = maxOf(System.currentTimeMillis(), (savedReceipts.maxOfOrNull { it.id } ?: 0L) + 1L))
                                             var ok = true
                                             var newAccounts = accounts
                                             var newTransactions = tx
@@ -1169,8 +1171,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                                     }
                                                 }
                                             }
-                                            if (ok && s.saveReceiptLedger(savedReceipts + stored, newAccounts, newTransactions)) {
-                                                savedReceipts = savedReceipts + stored
+                                            val updatedReceipts = if (relink) savedReceipts.map { if(it.id==stored.id)stored else it } else savedReceipts + stored
+                                            if (ok && s.saveReceiptLedger(updatedReceipts, newAccounts, newTransactions)) {
+                                                savedReceipts = updatedReceipts
                                                 accounts = newAccounts; tx = newTransactions
                                                 if (!guestMode) BalanceWidget.updateAll(context)
                                                 true
