@@ -37,8 +37,12 @@ def install_fixture():
         if match(ns,"Позже"): click("Позже");continue
         if match(ns,"ОБЩИЙ БАЛАНС"):break
     seek("ОБЩИЙ БАЛАНС")
-    navigate_dock("Меню","Настроить меню")
-    tap(find_visible("Аналитика",True))
+    # Use verified dock/actual clickable menu tile from functional.py, and retry only if target screen did not open.
+    for _ in range(3):
+        _,nodes=dump()
+        if match(nodes,"ПЕРИОД АНАЛИЗА"):break
+        click_menu_tile("Аналитика")
+        time.sleep(1)
     seek("ПЕРИОД АНАЛИЗА")
     click("7 дней")
     return "Recorded synthetic facts, a hidden account, a transfer and future income seeded"

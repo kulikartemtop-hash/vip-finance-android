@@ -67,8 +67,16 @@ def report_top():
         heading=match(ns,"ИТОГИ МЕСЯЦА")
         if heading and bounds(heading[0])[3]>bounds(heading[0])[1] and match(ns,"Следующий месяц") and match(ns,"Чистый денежный поток"):
             return
-        adb("shell","input","swipe",540,650,540,1460,400)
-        time.sleep(.5)
+        # Start near the measured vertical list edge, outside interactive chart
+        # center (center swipes can select a week instead of scrolling).
+        containers=[n for n in ns if n.get("scrollable")=="true" and bounds(n)[3]-bounds(n)[1]>300]
+        if containers:
+            x1,y1,x2,y2=bounds(max(containers,key=lambda n:bounds(n)[3]-bounds(n)[1]))
+            x=x1+max(8,(x2-x1)//18)
+            adb("shell","input","swipe",x,y1+(y2-y1)//5,x,y1+4*(y2-y1)//5,450)
+        else:
+            adb("shell","input","swipe",75,650,75,1460,450)
+        time.sleep(.6)
     raise AssertionError(f"Report header not reachable by scrolling up: {values(ns)}")
 
 def report_screen(restored_details=False):
