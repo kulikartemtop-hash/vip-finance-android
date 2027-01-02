@@ -34,6 +34,7 @@ internal fun rateFactor(from: String, to: String, rates: Map<String, Double>): D
 internal fun transactionValidationError(transaction: Transaction, accounts: List<Account>, rates: Map<String, Double>): String? {
     if (!transaction.amount.isFinite() || transaction.amount <= 0.0) return "Введите корректную сумму"
     val source = accounts.singleOrNull { it.name == transaction.accountName } ?: return "Выберите корректный счёт"
+    if (source.currency != transaction.currency) return "Валюта операции не совпадает с валютой счёта"
     if (transaction.operationType != "transfer") return null
     if (transaction.toAccountName == source.name) return "Счета отправления и получения должны отличаться"
     val target = accounts.singleOrNull { it.name == transaction.toAccountName } ?: return "Выберите другой счёт для перевода"
@@ -70,3 +71,73 @@ internal fun accountHasLinks(
 ): Boolean = transactions.any { it.accountName == name || it.toAccountName == name } ||
     budgets.any { it.accountName == name } || templates.any { it.accountName == name } ||
     subscriptions.any { it.accountName == name } || cashbackRules.any { it.accountName == name }
+
+/** Owner ledger mutations are prepared in memory and committed atomically, never half-applied. */
+internal data class CoreLedger(val accounts: List<Account>, val transactions: List<Transaction>, val goals: List<Goal>)
+
+internal fun reverseCoreTransaction(ledger: CoreLedger, id: Long, rates: Map<String, Double>): CoreLedger? {
+    val t = ledger.transactions.singleOrNull { it.id == id } ?: return null
+    if (t.splitTotal != null || t.reimbursementDebtId != null) return null
+    if (!t.balanceApplied) return ledger.copy(transactions = ledger.transactions.filterNot { it.id == id })
+    val source = ledger.accounts.singleOrNull { it.name == t.accountName && it.currency == t.currency } ?: return null
+    var goals = ledger.goals
+    val accounts = if (t.operationType == "transfer") {
+        val target = ledger.accounts.singleOrNull { it.name == t.toAccountName && it.name != source.name } ?: return null
+        // New transfers always store their exact credited amount. For old legacy rows use
+        // the available rate rather than silently treating different currencies as equal.
+        val credited = t.transferTargetAmount ?: rateFactor(source.currency, target.currency, rates)?.let { t.amount * it } ?: return null
+        if (!credited.isFinite() || credited <= 0.0) return null
+        ledger.accounts.map {
+            when (it.name) {
+                source.name -> it.copy(balance = it.balance + t.amount)
+                target.name -> it.copy(balance = it.balance - credited)
+                else -> it
+            }
+        }
+    } else {
+        val goalId = t.roundUpGoalId
+        val debit = t.roundUpDebit
+        val credit = t.roundUpCredit
+        val linkedGoal = !t.income && goalId != null && debit != null && debit.isFinite() && debit >= 0.0 &&
+            credit != null && credit.isFinite() && credit > 0.0
+        if (linkedGoal) {
+            val current = goals.firstOrNull { it.id == goalId }
+            // Avoid manufacturing a cash refund if the same linked contribution is no longer
+            // present (e.g. user manually reset a goal). Do not reconstruct legacy metadata.
+            if (current != null && current.saved + 0.000001 < credit!!) return null
+            goals = goals.map { if (it.id == goalId) it.copy(saved = (it.saved - credit!!).coerceAtLeast(0.0)) else it }
+        }
+        val delta = if (t.income) -t.amount else t.amount
+        ledger.accounts.map { if (it.name == source.name) it.copy(balance = it.balance + delta + if (linkedGoal) debit!! else 0.0) else it }
+    }
+    if (accounts.any { !it.balance.isFinite() } || goals.any { !it.saved.isFinite() }) return null
+    return CoreLedger(accounts, ledger.transactions.filterNot { it.id == id }, goals)
+}
+
+/** A scheduled transfer posts with its fixed credited amount; legacy rows freeze the rate on posting.
+ *  Merely reading history never posts split/reimbursement rows for the second time. */
+internal fun postDueCoreTransactions(ledger: CoreLedger, rates: Map<String, Double>, now: Long): CoreLedger? {
+    var accounts = ledger.accounts
+    val posted = mutableSetOf<Long>()
+    val transactions = ledger.transactions.map { t ->
+        if (t.balanceApplied || t.timestamp > now || t.splitTotal != null || t.reimbursementDebtId != null ||
+            transactionValidationError(t, accounts, rates) != null) return@map t
+        val source = accounts.single { it.name == t.accountName }
+        val target = if (t.operationType == "transfer") accounts.single { it.name == t.toAccountName } else null
+        val credit = target?.let { t.transferTargetAmount ?: rateFactor(source.currency, it.currency, rates)?.let { f -> t.amount * f } }
+        if (target != null && (credit == null || !credit.isFinite() || credit <= 0.0)) return@map t
+        val next = accounts.map {
+            when {
+                target != null && it.name == source.name -> it.copy(balance = it.balance - t.amount)
+                target != null && it.name == target.name -> it.copy(balance = it.balance + credit!!)
+                it.name == source.name -> it.copy(balance = it.balance + if (t.income) t.amount else -t.amount)
+                else -> it
+            }
+        }
+        if (next.any { !it.balance.isFinite() }) return@map t
+        accounts = next
+        posted += t.id
+        t.copy(balanceApplied = true, transferTargetAmount = credit ?: t.transferTargetAmount)
+    }
+    return if (posted.isEmpty()) null else ledger.copy(accounts = accounts, transactions = transactions)
+}

@@ -13,6 +13,8 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(if (guestSession) "vip_finance_guest_session" else "vip_finance", Context.MODE_PRIVATE)
     private val db = if (guestSession) VipFinanceDatabase.createGuest(appContext) else VipFinanceDatabase.getInstance(appContext)
+    // Only the calling import thread should promote normal persistence failures to exceptions.
+    private val importInProgress = ThreadLocal<Boolean>()
 
     init {
         // Only the disposable guest preferences are cleared; the owner's store is never touched.
@@ -76,7 +78,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     }
 
     private fun writeEntityRaw(key: String, json: String) {
-        db.putEntityJson(key, json)
+        db.putEntityJson(key, json, strict = importInProgress.get() == true)
         prefs.edit().putString(key, json).apply()
     }
 
@@ -176,7 +178,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     }
 
     fun saveTransactions(items: List<Transaction>) {
-        db.replaceAllTransactions(items)
+        db.replaceAllTransactions(items, strict = importInProgress.get() == true)
         prefs.edit().putString("transactions", transactionsJson(items)).apply()
     }
 
@@ -234,11 +236,45 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         Goal(o.optLong("id"), o.optString("name"), o.optDouble("target"), o.optDouble("saved"), o.optString("currency", "RUB"), o.optString("deadline"))
     }
 
-    fun saveGoals(items: List<Goal>) {
-        val a = JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("target", x.target); put("saved", x.saved); put("currency", x.currency); put("deadline", x.deadline) }) }
-        writeEntityRaw("goals", a.toString())
+    fun saveGoals(items: List<Goal>) = writeEntityRaw("goals", goalsJson(items))
+
+    private fun goalsJson(items: List<Goal>): String = JSONArray().apply {
+        items.forEach { x -> put(JSONObject().apply { put("id", x.id); put("name", x.name); put("target", x.target); put("saved", x.saved); put("currency", x.currency); put("deadline", x.deadline) }) }
+    }.toString()
+
+    internal fun saveAccountAndLinkedRecords(accounts: List<Account>, transactions: List<Transaction>,
+        budgets: List<Budget>, templates: List<QuickTemplate>, subscriptions: List<Subscription>,
+        cashbackRules: List<CashbackRule>): Boolean {
+        val before = prefs.all.toMap()
+        val result = runCatching {
+            importInProgress.set(true)
+            try {
+                db.inWriteTransaction {
+                    saveAccounts(accounts)
+                    saveTransactions(transactions)
+                    saveBudgets(budgets)
+                    saveTemplates(templates)
+                    saveSubscriptions(subscriptions)
+                    saveCashbackRules(cashbackRules)
+                    true
+                }
+            } finally { importInProgress.remove() }
+        }
+        if (result.isFailure) restorePreferences(before)
+        return result.getOrDefault(false)
     }
+
+    internal fun saveCoreLedger(accounts: List<Account>, transactions: List<Transaction>, goals: List<Goal>): Boolean = runCatching {
+        require(accounts.map { it.name }.distinct().size == accounts.size)
+        val entities = mapOf("accounts" to accountsJson(accounts), "goals" to goalsJson(goals))
+        val txPayload = transactionsJson(transactions)
+        if (!db.persistCoreLedger(transactions, entities)) return false
+        // SQLite is canonical. The preference mirror is updated as one editor only after commit.
+        val editor = prefs.edit().putString("transactions", txPayload)
+        entities.forEach { (key, payload) -> editor.putString(key, payload) }
+        editor.apply()
+        true
+    }.getOrDefault(false)
 
     fun loadReminders(): List<Reminder> = loadList("reminders") { o ->
         Reminder(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("date"), o.optString("repeat", "Один раз"), o.optBoolean("done"))
@@ -589,67 +625,74 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         val result = runCatching {
             val root = JSONObject(json)
             require(root.optString("format") == "VIP Finance backup")
-            val incomingReceipts = (root.optJSONArray("smartReceipts") ?: JSONArray()).let { a -> (0 until a.length()).map { receiptFromJson(a.getJSONObject(it)) } }
-            require(incomingReceipts.all(::receiptValid))
-            val a = root.optJSONArray("accounts") ?: JSONArray()
-            saveAccounts(buildList { for (i in 0 until a.length()) { val o = a.getJSONObject(i); add(Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#D9B86C"))) } })
-            val t = root.optJSONArray("transactions") ?: JSONArray()
-            saveTransactions(buildList { for (i in 0 until t.length()) { val o = t.getJSONObject(i); add(Transaction(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optBoolean("income"), o.optString("accountName"), o.optString("category", "Без категории"), o.optLong("timestamp", System.currentTimeMillis()), o.optString("currency", "RUB"), o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"), o.optString("toAccountName", ""), o.optString("note", ""), o.optString("repeat", "Не повторять"), o.optString("tags", ""), if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null, if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null, o.optBoolean("balanceApplied", true), o.optString("receiptUri", ""), if (o.has("roundUpGoalId") && !o.isNull("roundUpGoalId")) o.optLong("roundUpGoalId") else null, if (o.has("roundUpDebit") && !o.isNull("roundUpDebit")) o.optDouble("roundUpDebit") else null, if (o.has("roundUpCredit") && !o.isNull("roundUpCredit")) o.optDouble("roundUpCredit") else null, if (o.has("splitTotal") && !o.isNull("splitTotal")) o.optDouble("splitTotal") else null, if (o.has("reimbursementDebtId") && !o.isNull("reimbursementDebtId")) o.optLong("reimbursementDebtId") else null)) } })
-            val c = root.optJSONArray("categories") ?: JSONArray()
-            saveCategories(buildList { for (i in 0 until c.length()) { val o = c.getJSONObject(i); add(Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#D9B86C"))) } })
-            val b = root.optJSONArray("budgets") ?: JSONArray()
-            saveBudgets(buildList { for (i in 0 until b.length()) { val o = b.getJSONObject(i); add(Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"), o.optString("matchingMode", BUDGET_MATCH_LEGACY), o.optInt("rolloverStartMonth", 0), o.optString("rolloverLimits", ""), o.optString("monthlyAllocationChanges", ""))) } })
-            val d = root.optJSONArray("debts") ?: JSONArray()
-            saveDebts(buildList { for (i in 0 until d.length()) { val o = d.getJSONObject(i); add(Debt(o.optLong("id"), o.optString("person"), o.optDouble("amount"), o.optBoolean("mine"), o.optBoolean("interest"), o.optDouble("interestRate"), o.optString("dueDate"), o.optString("note"), o.optDouble("paid", 0.0), o.optString("currency", "RUB"), if (o.has("splitTransactionId") && !o.isNull("splitTransactionId")) o.optLong("splitTransactionId") else null)) } })
-            val g = root.optJSONArray("goals") ?: JSONArray()
-            saveGoals(buildList { for (i in 0 until g.length()) { val o = g.getJSONObject(i); add(Goal(o.optLong("id"), o.optString("name"), o.optDouble("target"), o.optDouble("saved"), o.optString("currency", "RUB"), o.optString("deadline"))) } })
-            val rr = root.optJSONArray("reminders") ?: JSONArray()
-            saveReminders(buildList { for (i in 0 until rr.length()) { val o = rr.getJSONObject(i); add(Reminder(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("date"), o.optString("repeat", "Один раз"), o.optBoolean("done"))) } })
-            root.optJSONArray("quickTemplates")?.let { qt ->
-                saveTemplates(buildList { for (i in 0 until qt.length()) { val o = qt.getJSONObject(i); add(QuickTemplate(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("category", "Продукты"), o.optString("accountName", ""), o.optBoolean("income", false), o.optString("currency", "RUB"))) } })
-            }
-            root.optJSONArray("subscriptions")?.let { subs ->
-                saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o = subs.getJSONObject(i); add(Subscription(o.optLong("id"), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31), o.optString("priceHistory", ""), o.optString("priceReviewed", ""), o.optString("priceNotified", ""), o.optLong("priceObservedAfter", 0))) } })
-            }
-            root.optJSONArray("cashbackRules")?.let { cb ->
-                saveCashbackRules(buildList { for (i in 0 until cb.length()) { val o = cb.getJSONObject(i); add(CashbackRule(o.optLong("id"), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0))) } })
-            }
-            root.optJSONArray("autoCategoryRules")?.let { ar ->
-                saveAutoCategoryRules(buildList { for (i in 0 until ar.length()) { val o = ar.getJSONObject(i); add(AutoCategoryRule(o.optLong("id"), o.optString("keyword"), o.optString("category"), o.optBoolean("income", false))) } })
-            }
-            writeEntityRaw("auto_cat_changes", (root.optJSONArray("autoCategoryChanges") ?: JSONArray()).toString())
-            root.optJSONArray("shoppingItems")?.let { si ->
-                saveShoppingItems(buildList { for (i in 0 until si.length()) { val o = si.getJSONObject(i); add(ShoppingItem(o.optLong("id"), o.optString("name"), o.optDouble("estimatedPrice", 0.0), o.optBoolean("checked", false), o.optString("category", "Продукты"))) } })
-            }
-            root.optJSONArray("projects")?.let { pr ->
-                saveProjects(buildList { for (i in 0 until pr.length()) { val o = pr.getJSONObject(i); add(FinanceProject(o.optLong("id"), o.optString("name"), o.optDouble("budget", 0.0), o.optString("currency", "RUB"), o.optString("tag"), o.optBoolean("active", true), o.optLong("createdAt", System.currentTimeMillis()))) } })
-            }
-            root.optJSONObject("settings")?.let { q ->
-                saveCurrency(q.optString("currency", "RUB")); saveAutoConversion(q.optBoolean("autoConversion", true))
-                saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", VipStyles.GOLD))
-                HomeChartMode.fromKey(q.optString("homeChartMode"))?.let { saveHomeChartMode(it) }
-                if (q.has("compactHistory")) saveCompactHistory(q.optBoolean("compactHistory", false))
-                for (kind in listOf("expense", "income")) {
-                    // Older backups have no default and must not keep stale names from another ledger.
-                    saveQuickEntryAccount(kind, q.optString(if (kind == "income") "quickEntryIncomeAccount" else "quickEntryExpenseAccount").takeIf { it.isNotBlank() })
+            // A truncated wrapper containing only the format marker must never erase the ledger.
+            require(root.optJSONArray("accounts") != null && root.optJSONArray("transactions") != null)
+            importInProgress.set(true)
+            try {
+                db.inWriteTransaction {
+                    val incomingReceipts = (root.optJSONArray("smartReceipts") ?: JSONArray()).let { a -> (0 until a.length()).map { receiptFromJson(a.getJSONObject(it)) } }
+                    require(incomingReceipts.all(::receiptValid))
+                    val a = root.optJSONArray("accounts") ?: JSONArray()
+                    saveAccounts(buildList { for (i in 0 until a.length()) { val o = a.getJSONObject(i); add(Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#D9B86C"))) } })
+                    val t = root.optJSONArray("transactions") ?: JSONArray()
+                    saveTransactions(buildList { for (i in 0 until t.length()) { val o = t.getJSONObject(i); add(Transaction(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optBoolean("income"), o.optString("accountName"), o.optString("category", "Без категории"), o.optLong("timestamp", System.currentTimeMillis()), o.optString("currency", "RUB"), o.optString("operationType", if (o.optBoolean("income")) "income" else "expense"), o.optString("toAccountName", ""), o.optString("note", ""), o.optString("repeat", "Не повторять"), o.optString("tags", ""), if (o.has("transferTargetAmount") && !o.isNull("transferTargetAmount")) o.optDouble("transferTargetAmount") else null, if (o.has("recurringId") && !o.isNull("recurringId")) o.optLong("recurringId") else null, o.optBoolean("balanceApplied", true), o.optString("receiptUri", ""), if (o.has("roundUpGoalId") && !o.isNull("roundUpGoalId")) o.optLong("roundUpGoalId") else null, if (o.has("roundUpDebit") && !o.isNull("roundUpDebit")) o.optDouble("roundUpDebit") else null, if (o.has("roundUpCredit") && !o.isNull("roundUpCredit")) o.optDouble("roundUpCredit") else null, if (o.has("splitTotal") && !o.isNull("splitTotal")) o.optDouble("splitTotal") else null, if (o.has("reimbursementDebtId") && !o.isNull("reimbursementDebtId")) o.optLong("reimbursementDebtId") else null)) } })
+                    val c = root.optJSONArray("categories") ?: JSONArray()
+                    saveCategories(buildList { for (i in 0 until c.length()) { val o = c.getJSONObject(i); add(Category(o.optLong("id"), o.optString("name"), o.optString("kind", "expense"), o.optString("icon", "category"), o.optString("color", "#D9B86C"))) } })
+                    val b = root.optJSONArray("budgets") ?: JSONArray()
+                    saveBudgets(buildList { for (i in 0 until b.length()) { val o = b.getJSONObject(i); add(Budget(o.optLong("id"), o.optString("name"), o.optString("category"), o.optString("accountName"), o.optDouble("limit"), o.optString("currency", "RUB"), o.optString("period", "Месяц"), o.optString("matchingMode", BUDGET_MATCH_LEGACY), o.optInt("rolloverStartMonth", 0), o.optString("rolloverLimits", ""), o.optString("monthlyAllocationChanges", ""))) } })
+                    val d = root.optJSONArray("debts") ?: JSONArray()
+                    saveDebts(buildList { for (i in 0 until d.length()) { val o = d.getJSONObject(i); add(Debt(o.optLong("id"), o.optString("person"), o.optDouble("amount"), o.optBoolean("mine"), o.optBoolean("interest"), o.optDouble("interestRate"), o.optString("dueDate"), o.optString("note"), o.optDouble("paid", 0.0), o.optString("currency", "RUB"), if (o.has("splitTransactionId") && !o.isNull("splitTransactionId")) o.optLong("splitTransactionId") else null)) } })
+                    val g = root.optJSONArray("goals") ?: JSONArray()
+                    saveGoals(buildList { for (i in 0 until g.length()) { val o = g.getJSONObject(i); add(Goal(o.optLong("id"), o.optString("name"), o.optDouble("target"), o.optDouble("saved"), o.optString("currency", "RUB"), o.optString("deadline"))) } })
+                    val rr = root.optJSONArray("reminders") ?: JSONArray()
+                    saveReminders(buildList { for (i in 0 until rr.length()) { val o = rr.getJSONObject(i); add(Reminder(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("date"), o.optString("repeat", "Один раз"), o.optBoolean("done"))) } })
+                    root.optJSONArray("quickTemplates")?.let { qt ->
+                        saveTemplates(buildList { for (i in 0 until qt.length()) { val o = qt.getJSONObject(i); add(QuickTemplate(o.optLong("id"), o.optString("title"), o.optDouble("amount"), o.optString("category", "Продукты"), o.optString("accountName", ""), o.optBoolean("income", false), o.optString("currency", "RUB"))) } })
+                    }
+                    root.optJSONArray("subscriptions")?.let { subs ->
+                        saveSubscriptions(buildList { for (i in 0 until subs.length()) { val o = subs.getJSONObject(i); add(Subscription(o.optLong("id"), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31), o.optString("priceHistory", ""), o.optString("priceReviewed", ""), o.optString("priceNotified", ""), o.optLong("priceObservedAfter", 0))) } })
+                    }
+                    root.optJSONArray("cashbackRules")?.let { cb ->
+                        saveCashbackRules(buildList { for (i in 0 until cb.length()) { val o = cb.getJSONObject(i); add(CashbackRule(o.optLong("id"), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0), if (o.has("monthlyCap") && !o.isNull("monthlyCap")) o.optDouble("monthlyCap") else null, o.optLong("validFrom", 0), o.optLong("validUntil", Long.MAX_VALUE))) } })
+                    }
+                    root.optJSONArray("autoCategoryRules")?.let { ar ->
+                        saveAutoCategoryRules(buildList { for (i in 0 until ar.length()) { val o = ar.getJSONObject(i); add(AutoCategoryRule(o.optLong("id"), o.optString("keyword"), o.optString("category"), o.optBoolean("income", false))) } })
+                    }
+                    writeEntityRaw("auto_cat_changes", (root.optJSONArray("autoCategoryChanges") ?: JSONArray()).toString())
+                    root.optJSONArray("shoppingItems")?.let { si ->
+                        saveShoppingItems(buildList { for (i in 0 until si.length()) { val o = si.getJSONObject(i); add(ShoppingItem(o.optLong("id"), o.optString("name"), o.optDouble("estimatedPrice", 0.0), o.optBoolean("checked", false), o.optString("category", "Продукты"))) } })
+                    }
+                    root.optJSONArray("projects")?.let { pr ->
+                        saveProjects(buildList { for (i in 0 until pr.length()) { val o = pr.getJSONObject(i); add(FinanceProject(o.optLong("id"), o.optString("name"), o.optDouble("budget", 0.0), o.optString("currency", "RUB"), o.optString("tag"), o.optBoolean("active", true), o.optLong("createdAt", System.currentTimeMillis()))) } })
+                    }
+                    root.optJSONObject("settings")?.let { q ->
+                        saveCurrency(q.optString("currency", "RUB")); saveAutoConversion(q.optBoolean("autoConversion", true))
+                        saveTheme(q.optString("theme", "system")); saveStyle(q.optString("style", VipStyles.GOLD))
+                        HomeChartMode.fromKey(q.optString("homeChartMode"))?.let { saveHomeChartMode(it) }
+                        if (q.has("compactHistory")) saveCompactHistory(q.optBoolean("compactHistory", false))
+                        for (kind in listOf("expense", "income")) {
+                            // Older backups have no default and must not keep stale names from another ledger.
+                            saveQuickEntryAccount(kind, q.optString(if (kind == "income") "quickEntryIncomeAccount" else "quickEntryExpenseAccount").takeIf { it.isNotBlank() })
+                        }
+                        saveBackgroundStyle(q.optString("bgStyle", "gold_glow")); saveHideBalances(q.optBoolean("hideBalances", false))
+                        saveBiometricEnabled(q.optBoolean("biometricEnabled", false)); saveRoundUpStep(q.optInt("roundUpStep", 0))
+                        saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))
+                        saveShakeToHide(q.optBoolean("shakeToHide", true)); saveScreenSecurity(q.optBoolean("screenSecurity", false))
+                        savePushAutoAdd(q.optBoolean("pushAutoAdd", false)); saveAutoBackupEnabled(q.optBoolean("autoBackupEnabled", true))
+                        q.optJSONArray("menu")?.let { arr ->
+                            val menu = buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }
+                            val layoutVersion = q.optInt("menuLayoutVersion", 1)
+                            val restored = if (layoutVersion >= 2) menu else migrateLegacyMenu(menu)
+                            saveMenu(if (layoutVersion < 3) cleanMenuOrder(restored + "Общие финансы") else restored)
+                        }
+                        q.optJSONArray("homeBlocks")?.let { arr -> saveHomeBlocks(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
+                        q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
+                        if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
+                    }
+                    saveSmartReceipts(incomingReceipts)
+                    true
                 }
-                saveBackgroundStyle(q.optString("bgStyle", "gold_glow")); saveHideBalances(q.optBoolean("hideBalances", false))
-                saveBiometricEnabled(q.optBoolean("biometricEnabled", false)); saveRoundUpStep(q.optInt("roundUpStep", 0))
-                saveRoundUpGoalId(q.optLong("roundUpGoalId", 0L)); saveNotificationsEnabled(q.optBoolean("notificationsEnabled", true))
-                saveShakeToHide(q.optBoolean("shakeToHide", true)); saveScreenSecurity(q.optBoolean("screenSecurity", false))
-                savePushAutoAdd(q.optBoolean("pushAutoAdd", false)); saveAutoBackupEnabled(q.optBoolean("autoBackupEnabled", true))
-                q.optJSONArray("menu")?.let { arr ->
-                    val menu = buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }
-                    val layoutVersion = q.optInt("menuLayoutVersion", 1)
-                    val restored = if (layoutVersion >= 2) menu else migrateLegacyMenu(menu)
-                    saveMenu(if (layoutVersion < 3) cleanMenuOrder(restored + "Общие финансы") else restored)
-                }
-                q.optJSONArray("homeBlocks")?.let { arr -> saveHomeBlocks(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
-                q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
-                if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
-            }
-            saveSmartReceipts(incomingReceipts)
-            true
+            } finally { importInProgress.remove() }
         }
         if (result.isFailure) restorePreferences(before)
         return result.getOrDefault(false)

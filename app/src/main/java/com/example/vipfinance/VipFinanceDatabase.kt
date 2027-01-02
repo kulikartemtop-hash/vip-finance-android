@@ -70,6 +70,26 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
         }
     }
 
+    /** Both the transaction rows and the account/goal balances commit together. */
+    internal fun persistCoreLedger(items: List<Transaction>, entities: Map<String, String>): Boolean = runCatching {
+        inWriteTransaction {
+            replaceAllTransactions(items, strict = true)
+            entities.forEach { (key, json) -> putEntityJson(key, json, strict = true) }
+        }
+        true
+    }.getOrDefault(false)
+
+    /** Import may call several ordinary writers; an invalid later record rolls back all canonical rows. */
+    internal fun <T> inWriteTransaction(block: () -> T): T {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            val value = block()
+            database.setTransactionSuccessful()
+            return value
+        } finally { database.endTransaction() }
+    }
+
     fun persistSplitLedger(items: List<Transaction>, accountsJson: String, debtsJson: String): Boolean = runCatching {
         val database = writableDatabase
         database.beginTransaction()
@@ -123,7 +143,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
         }.getOrNull()
     }
 
-    fun putEntityJson(key: String, json: String) {
+    fun putEntityJson(key: String, json: String, strict: Boolean = false) {
         runCatching {
             val db = writableDatabase
             val cv = ContentValues().apply {
@@ -131,8 +151,8 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
                 put("payload", json)
                 put("updated_at", System.currentTimeMillis())
             }
-            db.insertWithOnConflict("entity_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        }
+            check(db.insertWithOnConflict("entity_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+        }.onFailure { if (strict) throw it }
     }
 
     fun loadAllTransactions(): List<Transaction>? {
@@ -181,6 +201,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
     fun replaceAllTransactions(items: List<Transaction>, strict: Boolean = false) {
         runCatching {
             val db = writableDatabase
+            if (strict) require(items.map { it.id }.distinct().size == items.size)
             db.beginTransaction()
             try {
                 db.delete("tx_records", null, null)

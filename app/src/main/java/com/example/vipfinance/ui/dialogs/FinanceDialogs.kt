@@ -565,8 +565,9 @@ internal fun GoalProgressDialog(goal: Goal?, accounts: List<Account>, rates: Map
     val source = accounts.firstOrNull { it.name == accountName && !it.hidden }
     val value = amount.replace(',', '.').toDoubleOrNull() ?: 0.0
     val remaining = (goal.target - goal.saved).coerceAtLeast(0.0)
-    val debit = source?.let { ExchangeRates.convert(value, goal.currency, it.currency, rates) } ?: Double.POSITIVE_INFINITY
-    val enough = source != null && debit <= source.balance + 0.000001
+    val factor = source?.let { rateFactor(goal.currency, it.currency, rates) }
+    val debit = factor?.let { value * it } ?: Double.POSITIVE_INFINITY
+    val enough = source != null && debit.isFinite() && debit > 0.0 && debit <= source.balance + 0.000001
     val newSaved = goal.saved + value
 
     VipModalDialog(
@@ -605,7 +606,8 @@ internal fun GoalProgressDialog(goal: Goal?, accounts: List<Account>, rates: Map
                 )
             }
             if (value > remaining && value > 0) Text("Сумма больше остатка цели.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
-            if (!enough && value > 0) Text("На выбранном счёте недостаточно средств.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
+            if (factor == null && source != null) Text("Нет актуального курса для пополнения между валютами.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
+            else if (!enough && value > 0) Text("На выбранном счёте недостаточно средств.", color = ObsidianTokens.Coral, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

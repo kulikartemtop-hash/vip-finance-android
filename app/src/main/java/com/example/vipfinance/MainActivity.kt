@@ -474,18 +474,35 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         return false
     }
 
-    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true, allowAutoCategory: Boolean = true) {
-        if (rawT.splitTotal != null || rawT.reimbursementDebtId != null) return
-        if (!canRecord(rawT)) return
+    fun commitCoreLedger(next: CoreLedger): Boolean {
+        if (!s.saveCoreLedger(next.accounts, next.transactions, next.goals)) {
+            uiScope.launch { snackbarHostState.showSnackbar("Не удалось сохранить операцию. Балансы не изменены.") }
+            return false
+        }
+        accounts = next.accounts
+        tx = next.transactions
+        goals = next.goals
+        if (!guestMode) BalanceWidget.updateAll(context)
+        return true
+    }
+
+    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true, allowAutoCategory: Boolean = true,
+        replacing: Transaction? = null, directGoal: Goal? = null): Boolean {
+        if (rawT.splitTotal != null || rawT.reimbursementDebtId != null) return false
+        if (!canRecord(rawT)) return false
+        val base = if (replacing == null) CoreLedger(accounts, tx, goals)
+            else reverseCoreTransaction(CoreLedger(accounts, tx, goals), replacing.id, rates) ?: return false
+        var nextAccounts = base.accounts
+        var nextGoals = base.goals
         val categoryRule = if (!restoreAllocation && allowAutoCategory) autoCategorySuggestion(rawT, autoRules, categories) else null
         val t = categoryRule?.let { rawT.copy(category = it.category) } ?: rawT
-        val id = if (tx.any { it.id == t.id }) {
-            var candidate = maxOf(System.currentTimeMillis(), (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
-            while (tx.any { it.id == candidate }) candidate++
+        val id = if (base.transactions.any { it.id == t.id }) {
+            var candidate = maxOf(System.currentTimeMillis(), (base.transactions.maxOfOrNull { it.id } ?: 0L) + 1L)
+            while (base.transactions.any { it.id == candidate }) candidate++
             candidate
         } else t.id
-        val source = accounts.single { it.name == t.accountName }
-        val target = if (t.operationType == "transfer") accounts.single { it.name == t.toAccountName } else null
+        val source = nextAccounts.single { it.name == t.accountName }
+        val target = if (t.operationType == "transfer") nextAccounts.single { it.name == t.toAccountName } else null
         val normalized = t.copy(
             id = id, balanceApplied = if (restoreAllocation) t.balanceApplied else t.timestamp <= System.currentTimeMillis(),
             roundUpGoalId = null, roundUpDebit = null, roundUpCredit = null
@@ -494,9 +511,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             normalized.copy(transferTargetAmount = normalized.transferTargetAmount ?: ExchangeRates.convert(normalized.amount, source.currency, target.currency, rates))
         else normalized
         if (stored.repeat != "Не повторять" && stored.recurringId == null) stored = stored.copy(recurringId = stored.id)
+        var roundUpMessage: String? = null
         if (stored.balanceApplied && stored.operationType == "transfer" && target != null) {
             val converted = stored.transferTargetAmount!!
-            accounts = accounts.map {
+            nextAccounts = nextAccounts.map {
                 when (it.name) {
                     source.name -> it.copy(balance = it.balance - stored.amount)
                     target.name -> it.copy(balance = it.balance + converted)
@@ -505,11 +523,26 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             }
         } else if (stored.balanceApplied) {
             val delta = if (stored.income) stored.amount else -stored.amount
-            accounts = accounts.map { if (it.name == source.name) it.copy(balance = it.balance + delta) else it }
-            if (applyRoundUp && !stored.income && stored.operationType == "expense" && stored.category != "Цели") {
-                val current = accounts.single { it.name == source.name }
-                val goal = if (restoreAllocation) goals.firstOrNull { it.id == t.roundUpGoalId }
-                    else goals.firstOrNull { it.id == roundUpGoalId } ?: goals.firstOrNull()
+            nextAccounts = nextAccounts.map { if (it.name == source.name) it.copy(balance = it.balance + delta) else it }
+            // Goal deposits use the existing exact goal-allocation metadata; zero extra debit
+            // distinguishes the normal expense amount from the extra automatic round-up.
+            val direct = directGoal ?: if (restoreAllocation && t.roundUpDebit == 0.0 && t.roundUpGoalId != null) {
+                val current = nextGoals.singleOrNull { it.id == t.roundUpGoalId } ?: return false
+                val credit = t.roundUpCredit ?: return false
+                current.copy(saved = current.saved + credit)
+            } else null
+            if (direct != null) {
+                val current = nextGoals.singleOrNull { it.id == direct.id } ?: return false
+                val credit = direct.saved - current.saved
+                if (stored.income || stored.operationType != "expense" || stored.category != "Цели" ||
+                    !credit.isFinite() || credit <= 0.0 || direct.saved > current.target + 0.000001 ||
+                    nextAccounts.single { it.name == source.name }.balance < -0.000001) return false
+                nextGoals = nextGoals.map { if (it.id == current.id) current.copy(saved = direct.saved) else it }
+                stored = stored.copy(roundUpGoalId = current.id, roundUpDebit = 0.0, roundUpCredit = credit)
+            } else if (applyRoundUp && !stored.income && stored.operationType == "expense" && stored.category != "Цели") {
+                val current = nextAccounts.single { it.name == source.name }
+                val goal = if (restoreAllocation) nextGoals.firstOrNull { it.id == t.roundUpGoalId }
+                    else nextGoals.firstOrNull { it.id == roundUpGoalId } ?: nextGoals.firstOrNull()
                 val originalDebit = t.roundUpDebit
                 val originalCredit = t.roundUpCredit
                 val allocation = if (restoreAllocation) {
@@ -518,28 +551,34 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         current.balance >= originalDebit && goal.target - goal.saved + 0.000001 >= originalCredit
                     ) RoundUpAllocation(goal.id, originalDebit, originalCredit) else null
                 } else goal?.let { calculateRoundUp(stored.amount, roundUpStep, current.balance, current.currency, it, rates) }
+                if (restoreAllocation && originalDebit != null && originalDebit > 0.0 && allocation == null) {
+                    // Undo is exact or doesn't happen; do not silently drop automatic savings.
+                    uiScope.launch { snackbarHostState.showSnackbar("Не удалось восстановить исходное пополнение копилки") }
+                    return false
+                }
                 if (goal != null && allocation != null) {
-                    accounts = accounts.map { if (it.name == current.name) it.copy(balance = it.balance - allocation.debit) else it }
-                    goals = goals.map { if (it.id == goal.id) it.copy(saved = it.saved + allocation.credit) else it }
+                    nextAccounts = nextAccounts.map { if (it.name == current.name) it.copy(balance = it.balance - allocation.debit) else it }
+                    nextGoals = nextGoals.map { if (it.id == goal.id) it.copy(saved = it.saved + allocation.credit) else it }
                     stored = stored.copy(roundUpGoalId = allocation.goalId, roundUpDebit = allocation.debit, roundUpCredit = allocation.credit)
-                    s.saveGoals(goals)
-                    uiScope.launch {
-                        snackbarHostState.showSnackbar("Копилка: +${money(allocation.credit, goal.currency)} → «${goal.name}»")
-                    }
+                    roundUpMessage = "Копилка: +${money(allocation.credit, goal.currency)} → «${goal.name}»"
                 }
             }
         }
-        // Journal first, so an applied automatic category always has recoverable evidence.
-        if (categoryRule != null) {
-            saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id } + categoryChange(rawT, stored, categoryRule))
+        // Write undo evidence before an automatic category; stale evidence is pruned on startup.
+        val priorCategoryHistory = categoryChanges
+        if (categoryRule != null) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id } + categoryChange(rawT, stored, categoryRule))
+        if (!commitCoreLedger(CoreLedger(nextAccounts, base.transactions + stored, nextGoals))) {
+            if (categoryRule != null) saveCategoryHistory(priorCategoryHistory)
+            return false
         }
-        tx = tx + stored
-        s.saveTransactions(tx)
-        s.saveAccounts(accounts)
-        if (!guestMode) BalanceWidget.updateAll(context)
+        if (categoryRule == null && replacing != null && categoryChanges.any { it.txId == replacing.id }) {
+            saveCategoryHistory(categoryChanges.filterNot { it.txId == replacing.id })
+        }
+        roundUpMessage?.let { message -> uiScope.launch { snackbarHostState.showSnackbar(message) } }
+        return true
     }
 
-    fun add(rawT: Transaction) = record(rawT, false)
+    fun add(rawT: Transaction) { record(rawT, false) }
 
     // Remember the account only after a new operation is actually recorded.
     // Preview/cancel and edits never write these preferences.
@@ -568,59 +607,34 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         if (!guestMode) BalanceWidget.updateAll(context)
         return true
     }
-    fun remove(t: Transaction) {
-        if (t.splitTotal != null || t.reimbursementDebtId != null) {
-            persistSplit(SplitLedger(accounts, tx, debts).remove(t.id))
-            return
+    fun removeCore(t: Transaction): Boolean {
+        if (t.splitTotal != null || t.reimbursementDebtId != null)
+            return persistSplit(SplitLedger(accounts, tx, debts).remove(t.id))
+        val next = reverseCoreTransaction(CoreLedger(accounts, tx, goals), t.id, rates)
+        if (next == null) {
+            uiScope.launch { snackbarHostState.showSnackbar("Невозможно безопасно отменить эту операцию. Балансы не изменены.") }
+            return false
         }
-        // Use the canonical persisted transaction, including any automatic savings metadata.
-        val stored = tx.firstOrNull { it.id == t.id } ?: return
-        val source = accounts.firstOrNull { it.name == stored.accountName }
-        if (stored.balanceApplied && stored.operationType == "transfer") {
-            val target = accounts.firstOrNull { it.name == stored.toAccountName }
-            if (source != null && target != null) {
-                val converted = stored.transferTargetAmount ?: ExchangeRates.convert(stored.amount, source.currency, target.currency, rates)
-                accounts = accounts.map {
-                    when (it.name) {
-                        source.name -> it.copy(balance = it.balance + stored.amount)
-                        target.name -> it.copy(balance = it.balance - converted)
-                        else -> it
-                    }
-                }
-            }
-        } else if (stored.balanceApplied && source != null) {
-            val validRoundUp = !stored.income && stored.roundUpGoalId != null &&
-                stored.roundUpDebit?.let { it.isFinite() && it > 0.0 } == true &&
-                stored.roundUpCredit?.let { it.isFinite() && it > 0.0 } == true
-            val roundDebit = if (validRoundUp) stored.roundUpDebit!! else 0.0
-            val roundCredit = if (validRoundUp) stored.roundUpCredit!! else 0.0
-            val delta = if (stored.income) -stored.amount else stored.amount
-            accounts = accounts.map { if (it.name == stored.accountName) it.copy(balance = it.balance + delta + roundDebit) else it }
-            if (roundDebit > 0.0 && roundCredit > 0.0 && stored.roundUpGoalId != null) {
-                goals = goals.map { if (it.id == stored.roundUpGoalId) it.copy(saved = (it.saved - roundCredit).coerceAtLeast(0.0)) else it }
-                s.saveGoals(goals)
-            }
-        }
-        // Invalidate before any manual deletion or edit. Reusing an id cannot resurrect an undo.
-        if (categoryChanges.any { it.txId == stored.id }) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id })
-        tx = tx.filterNot { it.id == stored.id }
-        s.saveTransactions(tx)
-        s.saveAccounts(accounts)
-        if (!guestMode) BalanceWidget.updateAll(context)
+        if (!commitCoreLedger(next)) return false
+        if (categoryChanges.any { it.txId == t.id }) saveCategoryHistory(categoryChanges.filterNot { it.txId == t.id })
+        return true
     }
+
+    fun remove(t: Transaction) { removeCore(t) }
 
     fun removeWithUndo(t: Transaction) {
         if (t.splitTotal != null || t.reimbursementDebtId != null) { remove(t); return }
-        remove(t)
+        val stored = tx.singleOrNull { it.id == t.id } ?: return
+        if (!removeCore(stored)) return
         uiScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             val res = snackbarHostState.showSnackbar(
-                message = "Удалено: ${t.title}",
+                message = "Удалено: ${stored.title}",
                 actionLabel = "Отменить",
                 duration = SnackbarDuration.Short
             )
             if (res == SnackbarResult.ActionPerformed) {
-                record(t, true)
+                record(stored, true)
             }
         }
     }
@@ -642,7 +656,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             currency = targetAcc.currency,
             operationType = if (tpl.income) "income" else "expense"
         )
-        add(created)
+        val existingIds = tx.mapTo(mutableSetOf()) { it.id }
+        if (!record(created, false)) return
+        val recorded = tx.singleOrNull { it.id !in existingIds } ?: return
         val sign = if (tpl.income) "+" else "−"
         uiScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -652,7 +668,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 duration = SnackbarDuration.Short
             )
             if (res == SnackbarResult.ActionPerformed) {
-                remove(created)
+                remove(recorded)
             }
         }
     }
@@ -660,41 +676,18 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     fun replaceTransaction(old: Transaction, updated: Transaction) {
         if (old.splitTotal != null || old.reimbursementDebtId != null) return
         if (!canRecord(updated)) return
-        remove(old)
-        val seriesId = if (updated.repeat == "Не повторять") null else (old.recurringId ?: old.id)
-        record(updated.copy(id = old.id, recurringId = seriesId), false, allowAutoCategory = false)
+        // Direct goal deposits are linked to an exact contribution, not an ordinary editable expense.
+        if (old.roundUpDebit == 0.0 && old.roundUpGoalId != null) {
+            uiScope.launch { snackbarHostState.showSnackbar("Пополнение цели можно отменить и создать заново") }
+            return
+        }
+        val seriesId = if (updated.repeat == "Не повторять") old.recurringId else (old.recurringId ?: old.id)
+        record(updated.copy(id = old.id, recurringId = seriesId), false, allowAutoCategory = false, replacing = old)
     }
 
     fun postDueTransactions(): Boolean {
-        val dueTransactions = tx.filter { transaction ->
-            !transaction.balanceApplied && transaction.timestamp <= System.currentTimeMillis() &&
-                transactionValidationError(transaction, accounts, rates) == null
-        }
-        if (dueTransactions.isEmpty()) return false
-        val dueIds = dueTransactions.mapTo(mutableSetOf()) { it.id }
-        tx = tx.map { if (it.id in dueIds) it.copy(balanceApplied = true) else it }
-        s.saveTransactions(tx)
-        dueTransactions.forEach { due ->
-            val source = accounts.firstOrNull { it.name == due.accountName }
-            if (due.operationType == "transfer") {
-                val target = accounts.firstOrNull { it.name == due.toAccountName }
-                if (source != null && target != null) {
-                    val converted = due.transferTargetAmount ?: ExchangeRates.convert(due.amount, source.currency, target.currency, rates)
-                    accounts = accounts.map { account ->
-                        when (account.name) {
-                            source.name -> account.copy(balance = account.balance - due.amount)
-                            target.name -> account.copy(balance = account.balance + converted)
-                            else -> account
-                        }
-                    }
-                }
-            } else if (source != null) {
-                val delta = if (due.income) due.amount else -due.amount
-                accounts = accounts.map { if (it.name == due.accountName) it.copy(balance = it.balance + delta) else it }
-            }
-        }
-        s.saveAccounts(accounts)
-        return true
+        val next = postDueCoreTransactions(CoreLedger(accounts, tx, goals), rates, System.currentTimeMillis()) ?: return false
+        return commitCoreLedger(next)
     }
 
     LaunchedEffect(s) {
@@ -720,8 +713,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             var updatedAccounts = accounts
             var generatedAny = false
             var nextTransactionId = maxOf(now, (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
-            recurring.groupBy { it.recurringId!! }.forEach { (seriesId, entries) ->
-                var latest = entries.maxByOrNull { it.timestamp } ?: return@forEach
+            tx.filter { it.operationType != "transfer" && it.recurringId != null }.groupBy { it.recurringId!! }.forEach { (seriesId, entries) ->
+                var latest = entries.maxWithOrNull(compareBy<Transaction> { it.timestamp }.thenBy { it.id }) ?: return@forEach
+                if (latest.repeat == "Не повторять" || latest.splitTotal != null || latest.reimbursementDebtId != null ||
+                    transactionValidationError(latest, updatedAccounts, rates) != null) return@forEach
                 var next = nextRecurringTimestamp(latest.timestamp, latest.repeat)
                 var count = 0
                 while (next <= now && count < 12) {
@@ -739,10 +734,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             }
             if (generatedAny) {
-                tx = updatedTransactions
-                s.saveTransactions(updatedTransactions)
-                accounts = updatedAccounts
-                s.saveAccounts(updatedAccounts)
+                commitCoreLedger(CoreLedger(updatedAccounts, updatedTransactions, goals))
             }
         }
     }
@@ -1298,25 +1290,37 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                     uiScope.launch { snackbarHostState.showSnackbar("Счёт с таким названием уже существует или баланс некорректен") }
                     return@AccountDialog
                 }
+                if (original != null && original.currency != updatedAccount.currency && linkedAccount(original.name)) {
+                    uiScope.launch { snackbarHostState.showSnackbar("Нельзя менять валюту счёта со связанными операциями и правилами. Создайте отдельный счёт.") }
+                    return@AccountDialog
+                }
                 if (original == null) {
                     accounts = accounts + updatedAccount
+                    s.saveAccounts(accounts)
                 } else {
-                    accounts = accounts.map { if (it.name == original.name) updatedAccount else it }
+                    val nextAccounts = accounts.map { if (it.name == original.name) updatedAccount else it }
                     if (original.name != updatedAccount.name) {
-                        tx = tx.map { item -> item.copy(accountName = if (item.accountName == original.name) updatedAccount.name else item.accountName, toAccountName = if (item.toAccountName == original.name) updatedAccount.name else item.toAccountName) }
-                        budgets = budgets.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
-                        templates = templates.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
-                        subscriptions = subscriptions.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
-                        cashbackRules = cashbackRules.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
-                        s.saveTransactions(tx); s.saveBudgets(budgets); s.saveTemplates(templates)
-                        s.saveSubscriptions(subscriptions); s.saveCashbackRules(cashbackRules)
+                        val nextTx = tx.map { item -> item.copy(accountName = if (item.accountName == original.name) updatedAccount.name else item.accountName, toAccountName = if (item.toAccountName == original.name) updatedAccount.name else item.toAccountName) }
+                        val nextBudgets = budgets.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
+                        val nextTemplates = templates.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
+                        val nextSubscriptions = subscriptions.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
+                        val nextCashbackRules = cashbackRules.map { if (it.accountName == original.name) it.copy(accountName = updatedAccount.name) else it }
+                        if (!s.saveAccountAndLinkedRecords(nextAccounts, nextTx, nextBudgets, nextTemplates, nextSubscriptions, nextCashbackRules)) {
+                            uiScope.launch { snackbarHostState.showSnackbar("Не удалось переименовать счёт. Данные не изменены.") }
+                            return@AccountDialog
+                        }
+                        accounts = nextAccounts; tx = nextTx; budgets = nextBudgets; templates = nextTemplates
+                        subscriptions = nextSubscriptions; cashbackRules = nextCashbackRules
                         if (selected == original.name) selected = updatedAccount.name
                         for (kind in listOf("expense", "income")) {
                             if (s.loadQuickEntryAccount(kind) == original.name) s.saveQuickEntryAccount(kind, updatedAccount.name)
                         }
+                    } else {
+                        accounts = nextAccounts
+                        s.saveAccounts(accounts)
                     }
                 }
-                s.saveAccounts(accounts); if (!guestMode) BalanceWidget.updateAll(context); dialog = ""; editingAccount = null
+                if (!guestMode) BalanceWidget.updateAll(context); dialog = ""; editingAccount = null
             }
             "category" -> CategoryDialog(editingCategory, newCategoryKind, { dialog = ""; editingCategory = null }) { category ->
                 categories = if (categories.any { it.id == category.id }) categories.map { if (it.id == category.id) category else it } else categories + category
@@ -1366,9 +1370,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 editingGoalDetails = null
             }
             "goalProgress" -> GoalProgressDialog(editingGoal, accounts, rates, { dialog = ""; editingGoal = null }) { updated, sourceAccount, debit ->
-                goals = goals.map { if (it.id == updated.id) updated else it }
-                s.saveGoals(goals)
-                add(Transaction(
+                val goalRecorded = record(Transaction(
                     title = "Пополнение цели: ${updated.name}",
                     amount = debit,
                     income = false,
@@ -1378,7 +1380,8 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                     currency = sourceAccount.currency,
                     operationType = "expense",
                     note = "Пополнение цели «${updated.name}»"
-                ))
+                ), false, applyRoundUp = false, allowAutoCategory = false, directGoal = updated)
+                if (!goalRecorded) return@GoalProgressDialog
                 if (updated.saved >= updated.target - 0.01 && updated.target > 0.0) {
                     celebrationState = "Цель достигнута!" to "«${updated.name}» — накоплено ${money(updated.saved, updated.currency)}"
                 }
@@ -1451,8 +1454,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         val candidate = Transaction(title = a.title, amount = amount, income = a.income,
                             accountName = account.name, category = category, timestamp = a.timestamp,
                             currency = a.currency, note = "Банковская сверка: ${a.id}")
-                        if (canRecord(candidate)) {
-                            record(candidate, false, applyRoundUp = false, allowAutoCategory = false)
+                        if (record(candidate, false, applyRoundUp = false, allowAutoCategory = false)) {
                             BankReviewRepository.resolve(context, a.id, true)
                             noteBankDecision(BankDecision.RECORDED)
                             bankAlerts = BankReviewRepository.visible(context)
