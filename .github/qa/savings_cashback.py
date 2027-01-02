@@ -28,6 +28,9 @@ def widget_and_preview():
     tap(visible("Скрыть данные виджета"))
     raw=adb("shell","run-as",PKG,"cat","shared_prefs/cashback_widget_private.xml")
     assert 'name="enabled" value="false"' in raw,raw
+    for _ in range(5):
+        adb("shell","input","swipe",540,760,540,1640,450)
+        time.sleep(.35)
     tap(visible("Ввести текст"))
     seek("Предпросмотр кэшбэка")
     seek("Распознанный текст")
