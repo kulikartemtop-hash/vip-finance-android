@@ -9,7 +9,7 @@ def read():
     root=ET.fromstring(adb("shell","run-as",PKG,"cat","shared_prefs/vip_finance.xml"))
     return [json.loads(root.find("string[@name='"+key+"']").text) for key in ("accounts","transactions","subscriptions")]
 
-def seed(currency):
+def seed(currency, active=True):
     adb("install","-g",APK,timeout=120)
     adb("shell","pm","clear",PKG)
     first=(device_day().replace(day=28)+timedelta(days=4)).replace(day=5)
@@ -17,7 +17,7 @@ def seed(currency):
     root=ET.Element("map")
     for key,val in dict(accounts=[dict(name="QACard",balance=1000,currency="RUB",type="Карта")],
                         transactions=[],subscriptions=[dict(id=11,name="QAService",amount=125,currency=currency,
-                           accountName="QACard",period="Месяц",nextDate=first.strftime("%d.%m.%Y"),active=True)]).items():
+                           accountName="QACard",period="Месяц",nextDate=first.strftime("%d.%m.%Y"),active=active)]).items():
         ET.SubElement(root,"string",name=key).text=json.dumps(val,ensure_ascii=False)
     for k,v in (("style","graphite_gold"),("theme","dark"),("currency","RUB")):
         ET.SubElement(root,"string",name=k).text=v
@@ -43,21 +43,21 @@ def mismatch():
     assert before[0][0]["balance"]==1000 and not before[1] and before[2][0]["nextDate"]==due,before
     return "Named RUB account cannot debit a USD-denominated subscription; no money or date changes."
 
-def charge():
-    due,next_due=seed("RUB")
+def charge(paused=False):
+    due,next_due=seed("RUB", active=not paused)
     open_charge()
     for _ in range(10):
         a,t,s=read()
         if len(t)==1 and a[0]["balance"]==875 and s[0]["nextDate"]==next_due: break
         time.sleep(.5)
     assert a[0]["balance"]==875 and len(t)==1 and t[0]["amount"]==125 and t[0]["accountName"]=="QACard" and t[0]["currency"]=="RUB", (a,t,s)
-    assert s[0]["nextDate"]==next_due and s[0]["id"]==11,s
+    assert s[0]["nextDate"]==next_due and s[0]["id"]==11 and s[0]["active"] is (not paused),s
     adb("shell","am","force-stop",PKG)
     start()
     assert read()==[a,t,s],read()
-    assert_amount("charge_restart",875)
-    return "125 RUB manual charge and next monthly due date commit atomically; restart preserves the exact ledger."
+    assert_amount("charge_paused_restart" if paused else "charge_restart",875)
+    return "Paused explicit charge debits 125, advances the next date and remains paused after restart." if paused else "125 RUB manual charge and next monthly due date commit atomically; restart preserves the exact ledger."
 
 if __name__=="__main__":
-    for name,fn in [("charge_currency_guard",mismatch),("charge_date_ledger",charge)]:
+    for name,fn in [("charge_currency_guard",mismatch),("charge_date_ledger",charge),("charge_paused_manual",lambda: charge(paused=True))]:
         if not test(name,fn): raise SystemExit(1)
