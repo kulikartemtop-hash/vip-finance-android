@@ -86,6 +86,22 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
         true
     }.getOrDefault(false)
 
+    internal fun persistReceiptLedger(items: List<Transaction>, accountsJson: String, receiptsJson: String): Boolean = runCatching {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            replaceAllTransactions(items, strict = true)
+            mapOf("accounts" to accountsJson, "smart_receipts" to receiptsJson).forEach { (key, json) ->
+                val values = ContentValues().apply {
+                    put("entity_key", key); put("payload", json); put("updated_at", System.currentTimeMillis())
+                }
+                check(database.insertWithOnConflict("entity_store", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+            }
+            database.setTransactionSuccessful()
+        } finally { database.endTransaction() }
+        true
+    }.getOrDefault(false)
+
     fun getEntityJson(key: String): String? {
         return runCatching {
             readableDatabase.query(

@@ -139,7 +139,7 @@ internal fun SmartReceiptPanel(accounts:List<Account>,categories:List<Category>,
                 if(matches.isNotEmpty()){
                     Text("Возможные совпадения: выберите существующую операцию",fontWeight=FontWeight.Bold)
                     matches.forEach{t->FilterChip(t.id==selectedLink,{selectedLink=t.id},label={Text(t.title+" • "+t.accountName+" • "+receiptDateString(t.timestamp))})}
-                    Button(onClick={confirm="link"},enabled=valid&&matches.any{it.id==selectedLink}){Text("Связать с операцией")}
+                    Button(onClick={confirm="link"},enabled=valid&&account!=null&&matches.any{it.id==selectedLink}){Text("Связать с операцией")}
                 }
                 Button(onClick={confirm="save"},enabled=valid,modifier=Modifier.fillMaxWidth()){Text("Сохранить чек без списания")}
                 OutlinedButton(onClick={confirm="new"},enabled=valid&&account!=null&&matches.isEmpty()&&!alreadyLinked,modifier=Modifier.fillMaxWidth()){Text("Создать новый расход")}
@@ -157,7 +157,7 @@ internal fun SmartReceiptPanel(accounts:List<Account>,categories:List<Category>,
             if(receipts.isEmpty())Text("Пока нет чеков.")
             receipts.sortedByDescending{it.timestamp}.take(30).forEach{r->
                 Text(r.merchant+" • "+receiptDateString(r.timestamp),fontWeight=FontWeight.Bold)
-                Text((if(hideBalances)"••••" else money(r.total,r.currency))+" • "+r.items.size+" товаров"+(if(r.transactionId!=null)" • связан с операцией" else ""))
+                Text((if(hideBalances)"••••" else money(r.total,r.currency))+" • "+r.items.size+" товаров"+(if(r.transactionId!=null&&tx.any{it.id==r.transactionId})" • связан с операцией" else ""))
                 r.items.forEach{x->Text(x.name+" · "+x.quantity+" "+x.unit+(if(hideBalances)"" else " · "+money(x.lineTotal,r.currency)))}
                 HorizontalDivider()
             }

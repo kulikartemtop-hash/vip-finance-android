@@ -567,6 +567,15 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         writeEntityRaw("smart_receipts", JSONArray().apply { items.forEach { put(receiptJson(it)) } }.toString())
     }
 
+    internal fun saveReceiptLedger(receipts: List<SavedReceipt>, accounts: List<Account>, transactions: List<Transaction>): Boolean {
+        val accountPayload = accountsJson(accounts)
+        val txPayload = transactionsJson(transactions)
+        val receiptPayload = JSONArray().apply { receipts.forEach { put(receiptJson(it)) } }.toString()
+        if (!db.persistReceiptLedger(transactions, accountPayload, receiptPayload)) return false
+        prefs.edit().putString("accounts", accountPayload).putString("transactions", txPayload).putString("smart_receipts", receiptPayload).apply()
+        return true
+    }
+
     fun importBackupJson(json: String): Boolean {
         val before = prefs.all.toMap()
         val result = runCatching {

@@ -1150,22 +1150,31 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                             val candidates = receiptMatches(draft, acc, tx, savedReceipts)
                                             var stored = draft.copy(id = maxOf(System.currentTimeMillis(), (savedReceipts.maxOfOrNull { it.id } ?: 0L) + 1L))
                                             var ok = true
+                                            var newAccounts = accounts
+                                            var newTransactions = tx
                                             if (link != null) {
                                                 if (candidates.none { it.id == link }) ok = false
                                                 else stored = stored.copy(transactionId = link)
                                             } else if (create) {
                                                 if (acc == null || receiptMatches(draft, acc, tx, emptyList()).isNotEmpty() || draft.timestamp > System.currentTimeMillis()) ok = false
                                                 else {
-                                                    val prior = tx.map { it.id }.toSet()
                                                     val category = draft.items.map { it.category }.distinct().singleOrNull() ?: "Без категории"
-                                                    record(Transaction(title = draft.merchant, amount = draft.total, income = false, accountName = acc.name,
-                                                        category = category, currency = draft.currency, timestamp = draft.timestamp, note = "Добавлено из чека"), false, applyRoundUp = false, allowAutoCategory = false)
-                                                    val added = tx.singleOrNull { it.id !in prior }
-                                                    if (added == null) ok = false else stored = stored.copy(transactionId = added.id)
+                                                    val operation = Transaction(id = maxOf(System.currentTimeMillis(), (tx.maxOfOrNull { it.id } ?: 0L) + 1L), title = draft.merchant, amount = draft.total, income = false, accountName = acc.name,
+                                                        category = category, currency = draft.currency, timestamp = draft.timestamp, note = "Добавлено из чека")
+                                                    if (!canRecord(operation)) ok = false
+                                                    else {
+                                                        newAccounts = accounts.map { if(it.name==acc.name) it.copy(balance=it.balance-draft.total) else it }
+                                                        newTransactions = tx + operation
+                                                        stored = stored.copy(transactionId = operation.id)
+                                                    }
                                                 }
                                             }
-                                            if (ok) { savedReceipts = savedReceipts + stored; s.saveSmartReceipts(savedReceipts) }
-                                            ok
+                                            if (ok && s.saveReceiptLedger(savedReceipts + stored, newAccounts, newTransactions)) {
+                                                savedReceipts = savedReceipts + stored
+                                                accounts = newAccounts; tx = newTransactions
+                                                if (!guestMode) BalanceWidget.updateAll(context)
+                                                true
+                                            } else false
                                         }
                                     }) { imported -> statementImportDraft = imported }
                                 "VIP Центр" -> SmartCenter(accounts, tx, debts, goals, budgets, categories, currency, auto, rates, { add(it) }, { imported -> imported.forEach { add(it) } }, { s.exportBackupJson() }, guestMode = guestMode)
