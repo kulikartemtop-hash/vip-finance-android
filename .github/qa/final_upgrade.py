@@ -61,15 +61,55 @@ def verify_menu():
     home()
 
 
+def receipt_input(label,value):
+    from savings_receipts import to_top, move_down, move_up
+    import shlex
+    to_top()
+    for _ in range(25):
+        _,nodes=dump()
+        fields=[n for n in nodes if n.get("class","").endswith("EditText")]
+        labels=[n for n in nodes if n.get("text")==label or n.get("content-desc")==label]
+        direct=[n for n in fields if n.get("text")==label or n.get("content-desc")==label]
+        found=direct[0] if direct else None
+        if found is None:
+            for n in labels:
+                x,y,x2,y2=bounds(n)
+                # OutlinedTextField label sits at the TOP of its own edit bounds;
+                # a preceding multiline field can overlap the label's top by a few px.
+                candidates=[f for f in fields if bounds(f)[0]<=x<=bounds(f)[2] and
+                    abs(bounds(f)[1]-y)<80 and bounds(f)[3]-bounds(f)[1]>70]
+                if candidates:
+                    found=min(candidates,key=lambda f:abs(bounds(f)[1]-y))
+                    break
+        if found is not None and 250<center(found)[1]<1580:
+            print("SIGNED RECEIPT FIELD",label,found.attrib,flush=True)
+            tap(found)
+            adb("shell","input","keyevent","KEYCODE_MOVE_END")
+            adb("shell","input","keyevent",*[67]*120)
+            adb("shell","input","text",shlex.quote(value.replace(" ","%s")))
+            time.sleep(.6)
+            if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",adb("shell","dumpsys","input_method")):
+                adb("shell","input","keyevent","4")
+            time.sleep(.45)
+            _,actual=dump()
+            assert any(n.get("class","").endswith("EditText") and n.get("text")==value for n in actual), ("Incorrect field",label,values(actual))
+            return
+        if found is not None and center(found)[1]<=250:move_up()
+        else:move_down()
+    raise AssertionError("Signed receipt field was not reachable: "+label+" "+str(values(nodes)))
+
 def seed_existing_receipt(day):
     # Build the fixture through the signed 18.6.0 UI (not run-as or injected prefs).
-    from savings_receipts import field, visible as receipt_visible
+    # Fiscal QR text supplies the timestamp and exact total without typing into
+    # a partially visible date/amount text field.
+    from savings_receipts import visible as receipt_visible
     click_menu_tile("Чеки и выписки")
-    field("Текст чека или ручной ввод строк","QAUpgradeMilk 2 x 60.00 120.00")
+    receipt_input("Текст фискального QR","t="+day.strftime("%Y%m%d")+"T1200&s=120.00&fn=999000111&i=43&fp=12345678&n=1")
+    tap(receipt_visible("Прочитать QR"))
+    seek("Список товаров не содержится в QR")
+    receipt_input("Текст чека или ручной ввод строк","QAUpgradeMilk 2 x 60.00 120.00")
     tap(receipt_visible("Распознать строки"))
-    field("Магазин","QAUpgradeStore")
-    field("Дата и время (дд.мм.гггг чч:мм)",day.strftime("%d.%m.%Y")+" 12:00")
-    field("Итог чека","120")
+    receipt_input("Магазин","QAUpgradeStore")
     tap(receipt_visible("QAExpense"))
     tap(receipt_visible("Связать с операцией"))
     seek("Подтвердите сохранение")
