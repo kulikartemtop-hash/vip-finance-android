@@ -284,15 +284,23 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         writeEntityRaw("auto_cat_rules", a.toString())
     }
 
-    fun resolveCategoryWithRules(text: String, income: Boolean, categories: List<Category>): String? {
-        val low = text.lowercase(Locale.getDefault()).replace('ё', 'е')
-        val rules = loadAutoCategoryRules()
-        val matched = rules.firstOrNull { r ->
-            r.income == income && r.keyword.isNotBlank() && low.contains(r.keyword.lowercase(Locale.getDefault()).replace('ё', 'е'))
-        } ?: rules.firstOrNull { r ->
-            r.keyword.isNotBlank() && low.contains(r.keyword.lowercase(Locale.getDefault()).replace('ё', 'е'))
-        }
-        return matched?.category?.takeIf { cName -> categories.isEmpty() || categories.any { it.name.equals(cName, true) } || cName.isNotBlank() }
+    fun resolveCategoryWithRules(text: String, income: Boolean, categories: List<Category>): String? =
+        matchingCategoryRule(text, income, loadAutoCategoryRules(), categories)?.category
+
+    internal fun loadCategoryChanges(): List<CategoryChange> = loadList("auto_cat_changes") { o ->
+        CategoryChange(o.getLong("txId"), o.getString("from"), o.getString("to"),
+            o.getLong("ruleId"), o.getString("keyword"), o.getString("fingerprint"), o.getLong("appliedAt"))
+    }
+
+    private fun categoryChangesJson(items: List<CategoryChange>): JSONArray = JSONArray().also { a ->
+        items.forEach { x -> a.put(JSONObject().apply {
+            put("txId", x.txId); put("from", x.from); put("to", x.to); put("ruleId", x.ruleId)
+            put("keyword", x.keyword); put("fingerprint", x.fingerprint); put("appliedAt", x.appliedAt)
+        }) }
+    }
+
+    internal fun saveCategoryChanges(items: List<CategoryChange>) {
+        writeEntityRaw("auto_cat_changes", categoryChangesJson(items).toString())
     }
 
     fun loadShoppingItems(): List<ShoppingItem> = loadList("shopping_items") { o ->
@@ -568,6 +576,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             root.optJSONArray("autoCategoryRules")?.let { ar ->
                 saveAutoCategoryRules(buildList { for (i in 0 until ar.length()) { val o = ar.getJSONObject(i); add(AutoCategoryRule(o.optLong("id"), o.optString("keyword"), o.optString("category"), o.optBoolean("income", false))) } })
             }
+            writeEntityRaw("auto_cat_changes", (root.optJSONArray("autoCategoryChanges") ?: JSONArray()).toString())
             root.optJSONArray("shoppingItems")?.let { si ->
                 saveShoppingItems(buildList { for (i in 0 until si.length()) { val o = si.getJSONObject(i); add(ShoppingItem(o.optLong("id"), o.optString("name"), o.optDouble("estimatedPrice", 0.0), o.optBoolean("checked", false), o.optString("category", "Продукты"))) } })
             }
@@ -621,6 +630,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) } })
         root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) } })
         root.put("autoCategoryRules", arr { a -> loadAutoCategoryRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("keyword", x.keyword); put("category", x.category); put("income", x.income) }) } })
+        root.put("autoCategoryChanges", categoryChangesJson(loadCategoryChanges()))
         root.put("shoppingItems", arr { a -> loadShoppingItems().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) } })
         root.put("projects", arr { a -> loadProjects().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("budget", x.budget); put("currency", x.currency); put("tag", x.tag); put("active", x.active); put("createdAt", x.createdAt) }) } })
         root.put("settings", JSONObject().apply {

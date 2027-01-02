@@ -198,6 +198,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
     fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
+    var categoryChanges by remember(s) { mutableStateOf(s.loadCategoryChanges()) }
     var shoppingItems by remember(s) { mutableStateOf(s.loadShoppingItems()) }
     var projects by remember(s) { mutableStateOf(s.loadProjects()) }
     var bankAlerts by remember(s) { mutableStateOf(emptyList<BankAlert>()) }
@@ -406,10 +407,41 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         loading = false
     }
 
-    fun applyRulesToTx(t: Transaction): Transaction {
-        if (t.operationType == "transfer") return t
-        val matched = s.resolveCategoryWithRules(t.title, t.income, categories)
-        return if (!matched.isNullOrBlank()) t.copy(category = matched) else t
+    fun saveCategoryHistory(value: List<CategoryChange>) {
+        categoryChanges = value
+        s.saveCategoryChanges(value)
+    }
+
+    fun applyCategoryPreview(preview: List<CategoryPreview>) {
+        val changes = mutableListOf<CategoryChange>()
+        val byId = preview.associateBy { it.operation.id }
+        val updated = tx.map { t ->
+            val item = byId[t.id]
+            val rule = autoCategorySuggestion(t, autoRules, categories)
+            if (item != null && rule != null && item.operation == t && rule == item.rule) {
+                val after = t.copy(category = rule.category)
+                changes.add(categoryChange(t, after, rule))
+                after
+            } else t
+        }
+        if (changes.isNotEmpty()) {
+            tx = updated
+            s.saveTransactions(tx)
+            saveCategoryHistory(categoryChanges.filterNot { previous -> changes.any { it.txId == previous.txId } } + changes)
+        }
+        uiScope.launch { snackbarHostState.showSnackbar("Изменено категорий: ${changes.size}") }
+    }
+
+    fun undoCategory(change: CategoryChange) {
+        val t = tx.firstOrNull { it.id == change.txId }
+        if (!canUndoCategoryChange(t, change, categories) || change !in categoryChanges) {
+            uiScope.launch { snackbarHostState.showSnackbar("Операция уже изменена; отмена недоступна") }
+            return
+        }
+        tx = tx.map { if (it.id == change.txId) it.copy(category = change.from) else it }
+        s.saveTransactions(tx)
+        saveCategoryHistory(categoryChanges.filterNot { it == change })
+        uiScope.launch { snackbarHostState.showSnackbar("Категория восстановлена") }
     }
 
     fun canRecord(t: Transaction): Boolean {
@@ -418,9 +450,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         return false
     }
 
-    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true) {
+    fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true, allowAutoCategory: Boolean = true) {
         if (!canRecord(rawT)) return
-        val t = if (rawT.category == "Без категории" || rawT.category == "Другое" || rawT.category == "Покупки" || rawT.category == "Продукты") applyRulesToTx(rawT) else rawT
+        val categoryRule = if (!restoreAllocation && allowAutoCategory) autoCategorySuggestion(rawT, autoRules, categories) else null
+        val t = categoryRule?.let { rawT.copy(category = it.category) } ?: rawT
         val id = if (tx.any { it.id == t.id }) {
             var candidate = maxOf(System.currentTimeMillis(), (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
             while (tx.any { it.id == candidate }) candidate++
@@ -473,6 +506,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         }
         tx = tx + stored
         s.saveTransactions(tx)
+        if (categoryRule != null) {
+            saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id } + categoryChange(rawT, stored, categoryRule))
+        }
         s.saveAccounts(accounts)
         if (!guestMode) BalanceWidget.updateAll(context)
     }
@@ -481,16 +517,16 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
 
     // Remember the account only after a new operation is actually recorded.
     // Preview/cancel and edits never write these preferences.
-    fun addFromEntry(rawT: Transaction) {
+    fun addFromEntry(rawT: Transaction, allowRule: Boolean = true) {
         val count = tx.size
-        add(rawT)
+        record(rawT, false, allowAutoCategory = allowRule)
         if (tx.size > count && rawT.operationType in setOf("income", "expense")) {
             s.saveQuickEntryAccount(rawT.operationType, rawT.accountName)
         }
     }
 
     fun dailyEntryPreview(draft: Transaction): DailyExpensePreview {
-        val normalized = if (draft.category in setOf("Без категории", "Другое", "Покупки", "Продукты")) applyRulesToTx(draft) else draft
+        val normalized = draft
         return previewDailyExpense(normalized, accounts, tx, budgets, reminders, debts, subscriptions, currency,
             auto, rates, roundUpStep, goals.firstOrNull { it.id == roundUpGoalId } ?: goals.firstOrNull())
     }
@@ -526,6 +562,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         }
         tx = tx.filterNot { it.id == stored.id }
         s.saveTransactions(tx)
+        if (categoryChanges.any { it.txId == stored.id }) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id })
         s.saveAccounts(accounts)
         if (!guestMode) BalanceWidget.updateAll(context)
     }
@@ -581,7 +618,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         if (!canRecord(updated)) return
         remove(old)
         val seriesId = if (updated.repeat == "Не повторять") null else (old.recurringId ?: old.id)
-        add(updated.copy(id = old.id, recurringId = seriesId))
+        record(updated.copy(id = old.id, recurringId = seriesId), false, allowAutoCategory = false)
     }
 
     fun postDueTransactions(): Boolean {
@@ -952,9 +989,17 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     onOpenSettings = { dialog = "settings" },
                                     autoRules = autoRules,
                                     categories = categories,
+                                    transactions = tx,
+                                    categoryChanges = categoryChanges,
+                                    onApplyPreview = ::applyCategoryPreview,
+                                    onUndoCategory = ::undoCategory,
                                     onOpenBankReview = ::openBankReview,
                                     onRefreshPushes = ::refreshBankReview,
-                                    onAddRule = { rule -> autoRules = autoRules + rule; s.saveAutoCategoryRules(autoRules) },
+                                    onAddRule = { rule ->
+                                        if (autoRules.none { it.keyword.equals(rule.keyword, true) && it.income == rule.income }) {
+                                            autoRules = autoRules + rule; s.saveAutoCategoryRules(autoRules)
+                                        }
+                                    },
                                     onDeleteRule = { rule -> autoRules = autoRules.filterNot { it.id == rule.id }; s.saveAutoCategoryRules(autoRules) }
                                 )
                                 "Конверты" -> EnvelopesScreen(
@@ -1191,7 +1236,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 // A local function reference alone is not a cache key for changing rates/ledger.
                 previewRevision = listOf(accounts, tx, budgets, reminders, debts, subscriptions,
                     currency, auto, rates, roundUpStep, roundUpGoalId, goals, autoRules),
-                hideBalances = hideBalances
+                hideBalances = hideBalances,
+                autoCategoryRules = autoRules,
+                saveWithRule = { value, allow -> addFromEntry(value, allow); dialog = ""; repeatSource = null }
             ) { addFromEntry(it); dialog = ""; repeatSource = null }
             "editTransaction" -> editingTransaction?.let { original ->
                 TransactionDialog(accounts, categories, rates, original.income, original, { dialog = ""; editingTransaction = null }) { updated ->
@@ -1246,7 +1293,9 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 // A local function reference alone is not a cache key for changing rates/ledger.
                 previewRevision = listOf(accounts, tx, budgets, reminders, debts, subscriptions,
                     currency, auto, rates, roundUpStep, roundUpGoalId, goals, autoRules),
-                hideBalances = hideBalances
+                hideBalances = hideBalances,
+                autoCategoryRules = autoRules,
+                saveWithRule = { value, allow -> addFromEntry(value, allow); dialog = ""; receiptDraft = null }
             ) { addFromEntry(it); dialog = ""; receiptDraft = null }
             "settings" -> SettingsDialog(
                 guestMode = guestMode,
@@ -1300,7 +1349,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                             accountName = account.name, category = category, timestamp = a.timestamp,
                             currency = a.currency, note = "Банковская сверка: ${a.id}")
                         if (canRecord(candidate)) {
-                            record(candidate, false, applyRoundUp = false)
+                            record(candidate, false, applyRoundUp = false, allowAutoCategory = false)
                             BankReviewRepository.resolve(context, a.id, true)
                             noteBankDecision(BankDecision.RECORDED)
                             bankAlerts = BankReviewRepository.visible(context)
