@@ -3,8 +3,6 @@ from functional import *
 from signed_candidate_upgrade import start
 from accuracy_categorization import visible
 def setup():
-    adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
-    adb("shell","pm","clear",PKG)
     now=int(time.time()*1000)
     root=ET.Element("map")
     data={"accounts":[dict(name="QACap",balance=10000,currency="RUB"),dict(name="QAOpen",balance=10000,currency="RUB")],
@@ -16,7 +14,7 @@ def setup():
     adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
     start()
-    click_menu_tile("Кэшбэк")
+    click_menu_tile("Кэшбэк-помощник")
     seek("КЭШБЭК ЗА ТЕКУЩИЙ МЕСЯЦ")
     seek("50,00")
     seek("QAOpen",scroll=True)
@@ -46,5 +44,13 @@ def actual_local_ocr():
     assert "Продукты" in raw and "5%" in raw,raw
     return "Exact production OCR reads Cyrillic text and rate from locally rendered screenshot; no network upload."
 if __name__=="__main__":
-    for name,fn in [("cashback_ranking",setup),("cashback_widget_preview",widget_and_preview),("cashback_actual_local_ocr",actual_local_ocr)]:
-        if not test(name,fn): raise SystemExit(1)
+    adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
+    adb("shell","pm","clear",PKG)
+    # Start first to clear stopped-package state and then independently exercise OCR.
+    start()
+    ocr_ok=test("cashback_actual_local_ocr",actual_local_ocr)
+    adb("shell","am","force-stop",PKG)
+    adb("shell","pm","clear",PKG)
+    ui_ok=test("cashback_ranking",setup)
+    widget_ok=test("cashback_widget_preview",widget_and_preview) if ui_ok else False
+    if not (ocr_ok and ui_ok and widget_ok): raise SystemExit(1)

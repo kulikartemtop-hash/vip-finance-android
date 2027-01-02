@@ -35,7 +35,7 @@ internal fun parseFiscalReceipt(raw:String):FiscalReceipt? = runCatching {
 internal fun parseReceiptItems(text:String,categories:List<Category>):List<ReceiptItem> {
     val explicit=Regex("""^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(кг|г|л|шт|мл)?\s*[xх×*]\s*(\d+[.,]\d{2})\s+[=]?\s*(\d+[.,]\d{2})\s*(?:₽|руб\.?)?$""",RegexOption.IGNORE_CASE)
     val single=Regex("""^(.+?)\s+(\d+[.,]\d{2})\s*(?:₽|руб\.?)?$""",RegexOption.IGNORE_CASE)
-    val ignored=Regex("""(?i)^(итог|итого|всего|сумма|оплат|безнал|налич|сдача|ндс|налог|касс|фи[сc]к|фн\b|фд\b|фп\b|инн\b|скид|дата|время|чек|приход|продавец|адрес|телефон|смена|номер|qr\b)""")
+    val ignored=Regex("""^(итог|итого|всего|сумма|оплат|безнал|налич|сдача|ндс|налог|касс|фи[сc]к|фн\b|фд\b|фп\b|инн\b|скид|дата|время|чек|приход|продавец|адрес|телефон|смена|номер|qr\b)""", RegexOption.IGNORE_CASE)
     fun category(name:String):String {
         val n=name.lowercase(Locale.ROOT)
         val hints=when {
