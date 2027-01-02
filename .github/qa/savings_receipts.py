@@ -72,6 +72,9 @@ def run():
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
     start();home();click_menu_tile("Чеки и выписки")
     before=ledger()
+    print("LEDGER BEFORE RECEIPT",json.dumps(before,ensure_ascii=False),flush=True)
+    assert len(before[0])==1 and before[0][0]["balance"]==820.2
+    assert len(before[1])==1 and before[1][0]["id"]==101 and before[1][0]["amount"]==179.8
     # Real synthetic PNG, generated from fixed fiscal QR payload (no user imagery).
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
         f.write(base64.b64decode(QR_PNG));f.flush()
@@ -101,7 +104,10 @@ def run():
     tap(visible("QABankPurchase"));tap(visible("Связать с операцией"))
     seek("Подтвердите сохранение");assert ledger()==before
     click("Подтвердить",bottom=True);time.sleep(1)
-    assert ledger()==before,"Receipt altered real ledger"
+    after=ledger()
+    print("LEDGER AFTER RECEIPT",json.dumps(after,ensure_ascii=False),flush=True)
+    assert after==before, "Receipt altered real ledger: before="+str(before)+" after="+str(after)
+    assert len(after[0])==1 and after[0][0]["balance"]==820.2 and len(after[1])==1 and after[1][0]["amount"]==179.8
     rows=json.loads(prefs().get("smart_receipts","[]"))
     assert len(rows)==1 and rows[0]["transactionId"]==101 and rows[0]["items"][0]["quantity"]==2
     adb("shell","am","force-stop",PKG);start()

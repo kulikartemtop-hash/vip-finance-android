@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 12
       matrix:
         suite: [design, monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout, roadmap-home, quick-entry, compact-history, analytics-sankey, analytics-drilldown, budget-dark, budget-light, budget-privacy, budget-home, family-ui, family-backup, accuracy-budgets, accuracy-split, accuracy-categorization, accuracy-bank, savings-cashback, savings-subscriptions, savings-receipts, savings-prices]
     steps:

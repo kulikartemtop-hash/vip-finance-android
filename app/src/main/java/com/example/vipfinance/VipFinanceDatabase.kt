@@ -86,6 +86,13 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
         true
     }.getOrDefault(false)
 
+    internal fun persistReceiptOnly(receiptsJson: String): Boolean = runCatching {
+        val values = ContentValues().apply {
+            put("entity_key", "smart_receipts"); put("payload", receiptsJson); put("updated_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict("entity_store", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+    }.getOrDefault(false)
+
     internal fun persistReceiptLedger(items: List<Transaction>, accountsJson: String, receiptsJson: String): Boolean = runCatching {
         val database = writableDatabase
         database.beginTransaction()
