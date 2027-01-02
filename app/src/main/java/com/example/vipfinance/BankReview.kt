@@ -37,11 +37,14 @@ internal object BankReview {
     // Do not match the tail of an ambiguous thousands/decimal token (e.g. 1.234 ₽),
     // or a currency abbreviation at the beginning of a longer ordinary word.
     private val money = Regex("(?<![\\d.,+\\-])($number)$space*$units(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+    private val currencyMarkedToken = Regex("\\d(?:[\\d.,]|$space)*$units(?![\\p{L}\\p{N}])",RegexOption.IGNORE_CASE)
     private fun findMoney(text: String, start: Int = 0): MatchResult? =
         money.find(text, start)?.takeIf { match ->
             // The regex must not recover a suffix after a malformed grouped number, e.g. 1 2345 ₽.
             val preceding = text.substring(start, match.range.first)
-            preceding.lastOrNull()?.isWhitespace() != true || preceding.trimEnd().lastOrNull()?.isDigit() != true
+            // A malformed first amount is not permission to turn a later fee into the payment.
+            !currencyMarkedToken.containsMatchIn(preceding) &&
+                (preceding.lastOrNull()?.isWhitespace() != true || preceding.trimEnd().lastOrNull()?.isDigit() != true)
         }
     private val balanceLabel = Regex("(?<![\\p{L}])(?:баланс|остаток|доступно|доступный остаток|доступные средства|available balance|balance)(?![\\p{L}])\\s*[:=]?\\s*", RegexOption.IGNORE_CASE)
     private val cardLabel = Regex("(?iu)(?:(?:карт[аыуе]?|card|сч[её]т|мир|mir|visa|mastercard)\\s*(?:[№:*xх•·-]+\\s*)*|[*xх•·]{2,}\\s*)(\\d{4})(?!\\d)")
