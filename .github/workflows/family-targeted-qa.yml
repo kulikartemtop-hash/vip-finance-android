@@ -1,0 +1,116 @@
+name: VIP Finance 18.4.0 targeted backup QA
+on:
+  push:
+    branches: [feature/v18-4-family]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        suite: [family-backup]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vip-18-40-debug
+          github-token: ${{ github.token }}
+          run-id: 53221470836
+          path: app/build/outputs/apk/debug
+      - name: Build synthetic bank fixture
+        if: matrix.suite == 'bank'
+        run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/bank-fixture.apk"
+      - name: Build T-Bank synthetic QA fixture
+        if: matrix.suite == 'reconnect'
+        run: bash .github/qa/bank-fixture/build.sh "$RUNNER_TEMP/tbank-fixture.apk" tbank
+      - name: Boot emulator
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          gradle --stop || true
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+          df -h /; free -m
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swangle -feature -Vulkan -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          adb shell settings put global animator_duration_scale 1
+      - name: Real Android suite
+        env:
+          BANK_FIXTURE_APK: ${{ runner.temp }}/bank-fixture.apk
+          TBANK_FIXTURE_APK: ${{ runner.temp }}/tbank-fixture.apk
+          SUITE: ${{ matrix.suite }}
+        run: |
+          case "$SUITE" in
+            design) python3 -u .github/qa/premium_design.py ;;
+            monthly) python3 -u .github/qa/monthly_report.py ;;
+            pulse) python3 -u .github/qa/financial_pulse.py ;;
+            charts) python3 -u .github/qa/chart_choice.py ;;
+            bank) python3 -u .github/qa/bank_center.py ;;
+            dialogs) python3 -u .github/qa/premium_dialogs.py ;;
+            reconnect) python3 -u .github/qa/push_reconnect.py ;;
+            subscription[1-4]) VIP_SUBSCRIPTION_STAGE="${SUITE#subscription}" python3 -u .github/qa/subscription_stages.py ;;
+            calendar-day) python3 -u .github/qa/calendar_day.py ;;
+            home-accounts) python3 -u .github/qa/home_accounts.py ;;
+            menu-layout) python3 -u .github/qa/menu_layout.py ;;
+            roadmap-home) python3 -u .github/qa/roadmap_home.py ;;
+            quick-entry) python3 -u .github/qa/quick_entry.py ;;
+            compact-history) python3 -u .github/qa/compact_history.py ;;
+            analytics-sankey) VIP_INTEGRATED_ANALYTICS=1 python3 -u .github/qa/analytics_sankey.py ;;
+            analytics-drilldown) python3 -u .github/qa/analytics_drilldown.py ;;
+            budget-dark|budget-light|budget-privacy|budget-home) VIP_BUDGET_QA="${SUITE#budget-}" python3 -u .github/qa/budget_indicators.py ;;
+            family-ui) python3 -u .github/qa/family_ui.py ;;
+            family-backup) python3 -u .github/qa/family_backup_runner.py ;;
+            *) exit 2 ;;
+          esac
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p qa-results
+          adb devices -l || true
+          free -m
+          df -h /
+          ps -p "$(cat qa-results/emulator.pid)" -o pid,etime,stat,pcpu,rss || true
+          sudo dmesg | grep -Ei 'killed process|oom-kill|segfault|qemu' | tail -n 16 || true
+          timeout 15 adb logcat -d -v brief > qa-results/full-logcat.txt || true
+          timeout 15 adb exec-out screencap -p > qa-results/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-18-40-qa-${{ matrix.suite }}
+          path: |
+            qa-results/
+            app/build/test-results/testDebugUnitTest/
+          retention-days: 14
+          if-no-files-found: warn

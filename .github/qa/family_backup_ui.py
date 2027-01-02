@@ -13,6 +13,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from functional import adb, bounds, center, dump, match, tap, PKG, OUT, new_account, click_menu_tile, home, assert_amount
+from signed_candidate_upgrade import start
 
 def display():
     sizes=re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))
@@ -160,13 +161,9 @@ def main():
     wrong=secrets.token_hex(16)
     if wrong==passphrase: raise AssertionError("Synthetic passwords unexpectedly identical")
 
-    adb("shell","am","force-stop",PKG)
-    adb("shell","am","start","-W","-n",PKG+"/.SplashActivity")
-    time.sleep(8)
-    _,nodes=dump()
-    for label in ("Allow","Разрешить","Позже"):
-        if match(nodes,label):
-            tap(match(nodes,label)[0]);break
+    adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
+    adb("shell","pm","clear",PKG)
+    start()
     find("ОБЩИЙ БАЛАНС",timeout=35,scrolling=False)
     new_account("BackupQA",1234.56)
     go_home_and_check(["BackupQA"],1234.56,"backup_seed")
