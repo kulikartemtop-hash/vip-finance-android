@@ -170,7 +170,7 @@ internal fun SplitRepaymentDialog(debt: Debt, accounts: List<Account>, transacti
             if (valid.isEmpty()) Text("Создайте счёт в валюте долга.")
         }
         if (eligible.isNotEmpty()) DialogGroup("Возврат уже записан?") {
-            ObsidianChip("Новое поступление", selected = existingId == null, onClick = { existingId = null; newConfirmed = false })
+            ObsidianChip("Новое поступление", selected = newConfirmed, onClick = { existingId = null; newConfirmed = true })
             eligible.sortedByDescending { it.timestamp }.take(30).forEach { receipt ->
                 ObsidianChip("${receipt.title} • ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(receipt.timestamp))}",
                     selected = existingId == receipt.id, onClick = { existingId = receipt.id; newConfirmed = false })
