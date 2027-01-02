@@ -41,18 +41,23 @@ private fun subDay(time: Long): Long = startOfDay(Calendar.getInstance().apply {
 
 /** Only a real, booked, same-title/currency/account purchase on an exact billing
  * date can suggest a price increase. Ambiguous bill or subscription matches are withheld. */
-private fun possibleSubscriptionPayment(sub: Subscription, t: Transaction, now: Long): Boolean {
-    if (!sub.active || t.timestamp > now || t.timestamp < now - 45L * 86400000L || t.timestamp <= sub.priceObservedAfter ||
+private fun possibleSubscriptionPayment(sub: Subscription, t: Transaction, now: Long, ignoreBaseline: Boolean = false): Boolean {
+    if (!sub.active || t.timestamp > now || t.timestamp < now - 45L * 86400000L || (!ignoreBaseline && t.timestamp <= sub.priceObservedAfter) ||
         !t.balanceApplied || t.income || t.operationType != "expense" || t.splitTotal != null || t.reimbursementDebtId != null ||
         t.amount <= 0 || !t.amount.isFinite() || sub.currency != t.currency ||
         normalizedSubscriptionName(sub.name) != normalizedSubscriptionName(t.title) ||
         (sub.accountName.isNotBlank() && sub.accountName != t.accountName)) return false
     val first = subscriptionDate(sub.nextDate) ?: return false
     val day = subDay(t.timestamp)
-    // 45 recent daily charges plus a limited overdue schedule, never a guess at merchant identity.
-    val deltaDays = (day - first) / 86400000L
-    if (abs(deltaDays) > 400L) return false
-    return (-405..405).any { n -> runCatching { subscriptionOccurrence(sub, first, n) == day }.getOrDefault(false) }
+    // Estimate both earlier and later occurrences using local calendar dates.
+    // Probe neighboring indexes to handle DST and month-end anchoring, without a long scan.
+    val a = Calendar.getInstance().apply { timeInMillis=first }
+    val b = Calendar.getInstance().apply { timeInMillis=day }
+    val monthDiff = ((b.get(Calendar.YEAR)-a.get(Calendar.YEAR))*12 + b.get(Calendar.MONTH)-a.get(Calendar.MONTH)).toLong()
+    val days = (day-first)/86400000L
+    val diff = when(sub.period) { "День" -> days; "Неделя" -> days/7; "Год" -> monthDiff/12; else -> monthDiff }
+    val estimated = (diff / subscriptionInterval(sub)).coerceIn(-100000,100000).toInt()
+    return (estimated-2..estimated+2).any { n -> runCatching { subscriptionOccurrence(sub,first,n)==day }.getOrDefault(false) }
 }
 
 internal fun subscriptionIncreases(subscriptions: List<Subscription>, transactions: List<Transaction>, now: Long): List<SubscriptionIncrease> {
@@ -64,7 +69,7 @@ internal fun subscriptionIncreases(subscriptions: List<Subscription>, transactio
             t.amount - sub.amount >= .005 &&
             t.id !in subscriptionEvidenceIds(sub.priceReviewed) &&
             matching.count { subDay(it.timestamp) == subDay(t.timestamp) } == 1 &&
-            subscriptions.count { possibleSubscriptionPayment(it,t,now) } == 1
+            subscriptions.count { possibleSubscriptionPayment(it,t,now,ignoreBaseline=true) } == 1
         }
         // Only newest uniquely matched charge; don't resurrect a stale higher bill after a newer bill.
         val latest = matching.maxByOrNull { it.timestamp } ?: return@mapNotNull null
