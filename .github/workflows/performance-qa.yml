@@ -1,7 +1,7 @@
 name: VIP Finance 18.7 performance comparison
 on:
   push:
-    branches: [feature/v18-7-performance]
+    branches: [feature/v18-7-performance-compare]
   workflow_dispatch:
 permissions:
   contents: read

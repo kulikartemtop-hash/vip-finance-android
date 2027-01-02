@@ -34,10 +34,15 @@ def seed(apk,name):
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],
                    input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True,timeout=45)
 
-def wait_board(timeout=60):
+def wait_board(timeout=90,allow_baseline_anr=False):
     end=monotonic()+timeout
     while monotonic()<end:
         _,ns=dump()
+        if match(ns,"VIP Finance isn't responding"):
+            if not allow_baseline_anr: raise AssertionError("Candidate app ANR: "+str(values(ns)))
+            print("Baseline legacy migration ANR observed; wait only to collect independent canonical metrics.",flush=True)
+            tap(match(ns,"Wait")[0])
+            continue
         # Dismiss normal OS notification prompt or an available release prompt.
         for label in ("Позже","Allow"):
             hits=match(ns,label)
@@ -49,13 +54,17 @@ def wait_board(timeout=60):
         time.sleep(.25)
     raise AssertionError("home did not become ready with exact synthetic balance: "+str(values(ns)))
 
-def cold(name):
-    adb("shell","am","force-stop",PKG)
+def clear_logs():
     adb("logcat","-c")
+    adb("logcat","-b","events","-c")
+
+def cold(name,allow_baseline_anr=False):
+    adb("shell","am","force-stop",PKG)
+    clear_logs()
     begin=monotonic()
     raw=adb("shell","am","start","-W","-n",ACT,timeout=45)
     wait_until(lambda:top_is("MainActivity"),45,"Cold splash did not reach MainActivity")
-    wait_board()
+    wait_board(allow_baseline_anr=allow_baseline_anr)
     took=round((monotonic()-begin)*1000)
     logs=update_splash_log()
     m=re.search(r"timeline-finish elapsedMs=(\d+)",logs)
@@ -66,8 +75,8 @@ def cold(name):
     dm=re.search(r"startup-data-ready elapsedMs=(\d+)",data)
     (OUT/f"{name}_cold.txt").write_text(raw+"\n"+logs+"\n"+data,encoding="utf-8")
     print(f"PERF_COLD {name}: home_with_splash={took}ms splash={ms}ms data_load={dm.group(1) if dm else 'not instrumented'}",flush=True)
-    process_checks()
-    return dict(home_with_splash_ms=took,splash_ms=ms,startup_data_ms=int(dm.group(1)) if dm else None)
+    observed_anr=process_checks(allow_baseline_anr)
+    return dict(home_with_splash_ms=took,splash_ms=ms,startup_data_ms=int(dm.group(1)) if dm else None,legacy_anr=observed_anr)
 
 def visible_ids(nodes):
     return set(re.findall(r"QAPerf\d{5}", " ".join(values(nodes))))
@@ -76,7 +85,7 @@ def warm(name,expect_fast):
     process_checks()
     adb("shell","input","keyevent","KEYCODE_HOME")
     time.sleep(.8)
-    adb("logcat","-c")
+    clear_logs()
     begin=monotonic()
     adb("shell","am","start","-W","-n",ACT,timeout=45)
     wait_until(lambda:top_is("MainActivity"),25,"Warm launcher did not return to activity")
@@ -87,8 +96,11 @@ def warm(name,expect_fast):
         assert ms<5500, ms
         _,ns=dump()
         assert match(ns,"ИСТОРИЯ ДВИЖЕНИЯ") and visible_ids(ns), values(ns)
-    print(f"PERF_WARM {name}: {ms}ms; splash_replayed={'timeline-start' in splash}",flush=True)
-    return dict(ms=ms,splash_replayed="timeline-start" in splash)
+    else:
+        wait_board()
+    ready_ms=round((monotonic()-begin)*1000)
+    print(f"PERF_WARM {name}: activity={ms}ms ready_UI={ready_ms}ms; splash_replayed={'timeline-start' in splash}",flush=True)
+    return dict(ms=ms,ready_ui_ms=ready_ms,splash_replayed="timeline-start" in splash)
 
 def scrolling(name):
     navigate_dock("Операции","ИСТОРИЯ ДВИЖЕНИЯ")
@@ -116,15 +128,27 @@ def scrolling(name):
     print(f"PERF_SCROLL {name}: "+json.dumps(frame),flush=True)
     return frame
 
-def process_checks():
+def process_checks(allow_baseline_anr=False):
     crashes=adb("logcat","-d","-b","crash")
     anr=adb("logcat","-d","-b","events","-s","am_anr:I","*:S")
     assert PKG not in crashes,crashes[-4000:]
-    assert PKG not in anr,anr[-4000:]
+    if PKG in anr:
+        if not allow_baseline_anr: raise AssertionError(anr[-4000:])
+        print("BASELINE only migration ANR (not a passing startup): "+anr[-4000:],flush=True)
+        return True
+    return False
 
 def case(apk,name,expect_fast):
     seed(apk,name)
-    first=cold(name+"_migration")
+    if expect_fast:
+        first=cold(name+"_migration")
+    else:
+        try:
+            first=cold(name+"_migration",allow_baseline_anr=True)
+        except Exception as exc:
+            traceback.print_exc()
+            first={"error":str(exc)}
+            print("Baseline migration incomplete; still attempt independent canonical start.",flush=True)
     second=cold(name+"_canonical")
     scroll=scrolling(name)
     resume=warm(name,expect_fast)
