@@ -87,6 +87,12 @@ class CloudPersonalBackupTest {
         assertEquals("Local item",store.loadTransactions().single().title)
         assertFalse(safety.exists())
 
+        val prepared=prepareEncryptedPersonalRestore(store,envelope,secret)
+        store.saveAccounts(listOf(Account("Concurrent change",500.0)))
+        assertTrue(runCatching { commitPersonalRestore(store,safety,prepared) }.isFailure)
+        assertEquals("Concurrent change",store.loadAccounts().single().name)
+        assertFalse(safety.exists())
+        store.saveAccounts(listOf(Account("Local account",300.0)))
         restoreEncryptedPersonalData(store,safety,envelope,secret)
         assertEquals("Remote account",store.loadAccounts().single().name)
         assertEquals(1234.56,store.loadAccounts().single().balance,0.001)

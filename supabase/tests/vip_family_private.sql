@@ -62,8 +62,8 @@ begin
  begin
   perform public.vip_family('join',jsonb_build_object('code',token,'nickname','Outsider')); raise exception 'consumed invite reused';
  exception when invalid_parameter_value then null; end;
- perform public.vip_family('create',jsonb_build_object('space_id',f2,'name','Other','currency','RUB','nickname','Other'));
- perform public.vip_family('resource_save',jsonb_build_object('space_id',f2,'id',a2,'kind','account','name','Other account','amount_minor',200000,'version',0));
+ perform public.vip_family('create',jsonb_build_object('space_id',f2,'name','Other','currency','RUB','nickname','Other','space_type','business'));
+ if public.vip_family('snapshot',jsonb_build_object('space_id',f2))->>'space_type'<>'business' then raise exception 'business type wrong'; end if; perform public.vip_family('resource_save',jsonb_build_object('space_id',f2,'id',a2,'kind','account','name','Other account','amount_minor',200000,'version',0));
  perform set_config('request.jwt.claim.sub',editor::text,true);
  begin
   perform public.vip_family('entry_add',payload||jsonb_build_object('id',gen_random_uuid(),'account_id',a2)); raise exception 'cross-family linked';

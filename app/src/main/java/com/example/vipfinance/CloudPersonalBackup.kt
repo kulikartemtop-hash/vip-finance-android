@@ -73,16 +73,28 @@ internal class LocalBackupSafety(context:Context) {
  * The only entry point which mutates the local ledger. Wrong passphrases,
  * malformed backups and unsuccessful safety writes return before import.
  */
-internal fun restoreEncryptedPersonalData(store:FinanceStore,safety:LocalBackupSafety,envelope:JSONObject,
-                                          passphrase:String,fromLocal:Boolean=false) {
+internal data class PreparedPersonalRestore(val expectedLocal:String,val data:String,val safetyEnvelope:JSONObject)
+
+internal fun prepareEncryptedPersonalRestore(store:FinanceStore,envelope:JSONObject,
+                                             passphrase:String,fromLocal:Boolean=false):PreparedPersonalRestore {
     val plain=CloudBackupCrypto.decrypt(envelope,passphrase) ?: error("backup_wrong_passphrase")
     val current=store.exportBackupJson()
     val prepared=runCatching { CloudBackupCrypto.prepareRestore(plain,current,fromLocal) }
         .getOrElse { error("backup_invalid_envelope") }
-    val localSafety=CloudBackupCrypto.encrypt(current,passphrase)
-    safety.write(localSafety)
-    if(!store.importBackupJson(prepared)) error("backup_restore_failed")
+    return PreparedPersonalRestore(current,prepared,CloudBackupCrypto.encrypt(current,passphrase))
 }
+
+internal fun commitPersonalRestore(store:FinanceStore,safety:LocalBackupSafety,prepared:PreparedPersonalRestore) {
+    // A bank event or another action might have changed local data while we were
+    // deriving keys. Never overwrite that newer state with an old safety copy.
+    if(store.exportBackupJson()!=prepared.expectedLocal) error("backup_local_conflict")
+    safety.write(prepared.safetyEnvelope)
+    if(!store.importBackupJson(prepared.data)) error("backup_restore_failed")
+}
+
+internal fun restoreEncryptedPersonalData(store:FinanceStore,safety:LocalBackupSafety,envelope:JSONObject,
+                                          passphrase:String,fromLocal:Boolean=false) =
+    commitPersonalRestore(store,safety,prepareEncryptedPersonalRestore(store,envelope,passphrase,fromLocal))
 
 /**
  * The user's existing local budget remains the source of truth. This screen
@@ -106,6 +118,7 @@ internal fun CloudPersonalBackup(client:FamilyClient, store:FinanceStore, onRest
     }
     fun reason(e:Exception):String = when(e.message) {
         "backup_conflict" -> "Копия изменилась на другом устройстве. Проверьте дату и повторите действие."
+        "backup_local_conflict" -> "Личные данные изменились во время восстановления. Ничего не заменено; повторите действие."
         "backup_wrong_passphrase" -> "Не удалось расшифровать копию. Проверьте пароль. Личные данные не изменены."
         "backup_too_large" -> "Копия больше 2 МБ. Используйте локальный экспорт; данные не изменены."
         "backup_invalid_envelope", "backup_invalid_response", "backup_invalid_payload" -> "Формат копии не поддерживается. Данные не изменены."
@@ -166,9 +179,13 @@ internal fun CloudPersonalBackup(client:FamilyClient, store:FinanceStore, onRest
                         }
                         // Decrypt and validate before touching the local store. A safety copy
                         // must be committed successfully before importing any new data.
-                        withContext(Dispatchers.IO) {
-                            restoreEncryptedPersonalData(store,safety,envelope,passphrase,fromLocal)
+                        val prepared=withContext(Dispatchers.IO) {
+                            prepareEncryptedPersonalRestore(store,envelope,passphrase,fromLocal)
                         }
+                        // Returning to the composition is cancellation-aware. If the screen was
+                        // closed during crypto work, no local mutation is made. Commit and
+                        // callback happen on the same thread, without a suspension in between.
+                        commitPersonalRestore(store,safety,prepared)
                         localExists=true
                         notice="Личные данные восстановлены."
                         restored=true
