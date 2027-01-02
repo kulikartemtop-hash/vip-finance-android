@@ -104,7 +104,10 @@ data class CashbackRule(
     val id: Long = System.currentTimeMillis(),
     val accountName: String,
     val category: String,
-    val percent: Double
+    val percent: Double,
+    val monthlyCap: Double? = null,
+    val validFrom: Long = 0L,
+    val validUntil: Long = Long.MAX_VALUE
 )
 
 data class Subscription(

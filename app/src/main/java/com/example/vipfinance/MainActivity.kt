@@ -382,6 +382,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 "expense" -> { repeatSource = null; dialog = "expense" }
                 "income" -> { repeatSource = null; dialog = "income" }
                 "receipt" -> page = "Чеки"
+                "cashback" -> page = "Кэшбэк"
             }
             onConsumeQuickAction()
         }
@@ -1105,7 +1106,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                         }
                                     }
                                 )
-                                "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules) })
+                                "Кэшбэк" -> CashbackScreen(cashbackRules, accounts, categories, tx, currency, auto, rates, { r0 -> cashbackRules = cashbackRules + r0; s.saveCashbackRules(cashbackRules); if(!guestMode) CashbackWidget.updateAll(context) }, { r0 -> cashbackRules = cashbackRules.filterNot { it.id == r0.id }; s.saveCashbackRules(cashbackRules); if(!guestMode) CashbackWidget.updateAll(context) }, privateMode = guestMode || hideBalances, onWidgetPreference = { cat,amount,enabled -> if(!guestMode) CashbackWidget.configure(context,cat,amount,enabled) })
                                 "Операции" -> Operations(shown, accounts, filter, { filter = it }, { repeatSource = null; dialog = "expense" }, ::removeWithUndo, { if (it.splitTotal == null && it.reimbursementDebtId == null) { editingTransaction = it; dialog = "editTransaction" } else uiScope.launch { snackbarHostState.showSnackbar("Связанные операции изменяются через разделение чека и возвраты") } }, currency, auto, rates, search, { search = it }, tagSearch, { tagSearch = it }, newest, { newest = it }, typeFilter, { typeFilter = it }, categoryFilter, { categoryFilter = it }, fromDate, { fromDate = it }, toDate, { toDate = it }, categories.map { it.name }, { original -> if (original.splitTotal == null && original.reimbursementDebtId == null) { repeatSource = original; dialog = if (original.income) "income" else "expense" } }, compact = compactHistory, setCompact = { compactHistory = it; s.saveCompactHistory(it) }, hideBalances = hideBalances, drilldownCaption = operationDrilldown?.caption, onClearDrilldown = { clearChartOperations(false) }, onBackToChart = { clearChartOperations(true) })
                                 "Счета" -> Accounts(accounts, tx, currency, auto, rates, { editingAccount = null; dialog = "account" }, { editingAccount = it; dialog = "account" }, { deletingAccount = it }, { selected = it }, { n -> val updated = accounts.map { if (it.name == n) it.copy(hidden = !it.hidden) else it }; accounts = updated; s.saveAccounts(updated) }, { account -> repeatSource = Transaction(title = "Перевод между счетами", amount = 0.0, income = false, accountName = account.name, currency = account.currency, operationType = "transfer", toAccountName = accounts.firstOrNull { it.name != account.name }?.name.orEmpty()); dialog = "expense" }, canRemove = { !linkedAccount(it.name) })
                                 "Категории" -> Categories(

@@ -271,12 +271,12 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
     }
 
     fun loadCashbackRules(): List<CashbackRule> = loadList("cashback_rules") { o ->
-        CashbackRule(o.optLong("id", System.currentTimeMillis()), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0))
+        CashbackRule(o.optLong("id", System.currentTimeMillis()), o.optString("accountName"), o.optString("category"), o.optDouble("percent", 1.0), if (o.has("monthlyCap") && !o.isNull("monthlyCap")) o.optDouble("monthlyCap") else null, o.optLong("validFrom", 0), o.optLong("validUntil", Long.MAX_VALUE))
     }
 
     fun saveCashbackRules(items: List<CashbackRule>) {
         val a = JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) }
+        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent); x.monthlyCap?.let { put("monthlyCap", it) }; put("validFrom", x.validFrom); put("validUntil", x.validUntil) }) }
         writeEntityRaw("cashback_rules", a.toString())
     }
 
@@ -645,7 +645,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("reminders", arr { a -> loadReminders().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("date", x.date); put("repeat", x.repeat); put("done", x.done) }) } })
         root.put("quickTemplates", arr { a -> loadTemplates().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("title", x.title); put("amount", x.amount); put("category", x.category); put("accountName", x.accountName); put("income", x.income); put("currency", x.currency) }) } })
         root.put("subscriptions", arr { a -> loadSubscriptions().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) } })
-        root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) } })
+        root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent); x.monthlyCap?.let { put("monthlyCap", it) }; put("validFrom", x.validFrom); put("validUntil", x.validUntil) }) } })
         root.put("autoCategoryRules", arr { a -> loadAutoCategoryRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("keyword", x.keyword); put("category", x.category); put("income", x.income) }) } })
         root.put("autoCategoryChanges", categoryChangesJson(loadCategoryChanges()))
         root.put("shoppingItems", arr { a -> loadShoppingItems().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) } })
