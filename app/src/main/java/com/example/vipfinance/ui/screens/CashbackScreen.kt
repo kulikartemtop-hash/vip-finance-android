@@ -258,7 +258,7 @@ internal fun CashbackScreen(
     }
 
     if (showAddDialog) {
-        var acc by remember { mutableStateOf(accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
+        var acc by remember { mutableStateOf(if(importChoice!=null) "" else accounts.firstOrNull { !it.hidden }?.name ?: accounts.firstOrNull()?.name.orEmpty()) }
         var cat by remember { mutableStateOf(importChoice?.category ?: expenseCategories.firstOrNull() ?: "Продукты") }
         var pctText by remember { mutableStateOf(importChoice?.percent?.toString() ?: "5") }
         var capText by remember {mutableStateOf(importChoice?.cap?.toString().orEmpty())}
@@ -297,7 +297,7 @@ internal fun CashbackScreen(
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(accounts) { a ->
-                            ObsidianChip(a.name, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { acc = a.name })
+                            ObsidianChip(a.name+" • "+a.currency, selected = acc == a.name, icon = vipIconVector(a.icon), onClick = { if(importChoice?.cap!=null && a.currency!="RUB" && acc!=a.name) capText=""; acc = a.name })
                         }
                     }
                 }
