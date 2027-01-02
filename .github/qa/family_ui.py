@@ -36,22 +36,71 @@ def register():
 def rpc(token,action,**payload):
     return http("/rest/v1/rpc/vip_family",{"p_action":action,"p_payload":payload},token)
 
-def secret_field(label,index,text):
-    # No password or invite data in stdout, exceptions, snapshots or test results.
-    _,nodes=dump()
-    fields=sorted([n for n in nodes if n.get("class","").endswith("EditText") and bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]],key=lambda n:center(n)[1])
-    target=(match(fields,label) or [fields[index]])[0]
-    tap(target)
-    try:
-        adb("shell","input","keyevent","KEYCODE_MOVE_END")
-        adb("shell","input","keyevent",*[67]*80)
-        time.sleep(.5)
-        adb("shell","input","text",text)
-    except Exception:raise RuntimeError("credential entry failed") from None
-    time.sleep(.5)
+
+def family_field(label,index):
+    # Compose exposes the entered text directly on its EditText node.
+    for _ in range(5):
+        _,nodes=dump()
+        fields=sorted([n for n in nodes if n.get("class","").endswith("EditText")
+                       and bounds(n)[2]>bounds(n)[0] and bounds(n)[3]>bounds(n)[1]],key=lambda n:center(n)[1])
+        direct=[n for n in fields if label in (n.get("text"),n.get("content-desc"))]
+        if direct:return direct[0]
+        if len(fields)>index:return fields[index]
+        time.sleep(.8)
+    raise AssertionError("Required family input field unavailable: "+label)
+
+def close_family_keyboard():
     ime=adb("shell","dumpsys","input_method")
-    if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",ime):adb("shell","input","keyevent",4)
-    time.sleep(.4)
+    if re.search(r"mInputShown=true|mIsInputViewShown=true|mShowRequested=true",ime):
+        adb("shell","input","keyevent",4)
+        time.sleep(.6)
+
+def verified_edt(label,index,text):
+    # A previous emulator silently lost the last character of a real space
+    # name. Do not submit a mutated fixture; verify the actual input text.
+    for attempt in range(3):
+        target=family_field(label,index)
+        tap(target);time.sleep(.6)
+        adb("shell","input","keyevent","KEYCODE_MOVE_END")
+        adb("shell","input","keyevent",*[67]*max(24,len(text)+6,len(target.get("text",""))+6))
+        time.sleep(.5)
+        for char in text:
+            adb("shell","input","text",char.replace(" ","%s"))
+            time.sleep(.20+attempt*.12)
+        time.sleep(.7)
+        close_family_keyboard()
+        if family_field(label,index).get("text")==text:
+            print("VERIFIED INPUT "+label,flush=True)
+            return
+    raise AssertionError("Verified input remains different for field "+label)
+
+def create_private_account():
+    sheet("Счёт / карта")
+    seek("Новый счёт")
+    verified_edt("Название",0,"QAPrivateOnly")
+    verified_edt("Начальный баланс",1,"4321")
+    save()
+
+def secret_field(label,index,text):
+    # Never echo credential values or include them in an exception. Slow paced
+    # input avoids dropped keyboard events on software-rendered emulators.
+    for attempt in range(3):
+        target=family_field(label,index)
+        tap(target);time.sleep(.6)
+        try:
+            adb("shell","input","keyevent","KEYCODE_MOVE_END")
+            adb("shell","input","keyevent",*[67]*80)
+            time.sleep(.5)
+            for char in text:
+                adb("shell","input","text",char)
+                time.sleep(.20+attempt*.12)
+        except Exception:raise RuntimeError("credential entry failed") from None
+        time.sleep(.5)
+        close_family_keyboard()
+        if label=="Ваш ID" and family_field(label,index).get("text")!=text:
+            continue
+        return
+    raise AssertionError("Could not verify synthetic login ID input")
 
 def click_visible(label,exact=True):
     tap(find_visible(label,exact))
@@ -112,15 +161,15 @@ def run():
     adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
     adb("shell","pm","clear",PKG)
     start()
-    new_account("QAPrivateOnly",4321)
+    create_private_account()
     assert_amount("family_personal_before",4321)
     open_family()
     login(owner_id,owner_pw)
     click_visible("Создать")
     wait_label("Новое пространство")
-    edt("Ваше имя в пространстве",0,"QAOwner")
+    verified_edt("Ваше имя в пространстве",0,"QAOwner")
     tag="QA-FAMILY-"+str(os.environ.get("GITHUB_RUN_ID","local"))
-    edt("Название",1,tag)
+    verified_edt("Название",1,tag)
     click("Создать",bottom=True,scroll=True)
     secs=time.time()+35
     families=[]
@@ -128,13 +177,20 @@ def run():
         families=rpc(owner,"list")
         if any(f["name"]==tag for f in families):break
         time.sleep(.6)
-    space=next(f["id"] for f in families if f["name"]==tag)
+    # Fresh fixture owner cannot have real spaces. Preserve the exact synthetic
+    # ID for cleanup even if a future test discovers a title mismatch, without
+    # weakening the expected server name assertion.
+    created=[f for f in families if f.get("role")=="owner" and f["name"].startswith("QA-FAMILY-")]
+    if len(created)==1:(OUT/"synthetic-space-id.txt").write_text(created[0]["id"])
+    exact=[f for f in families if f["name"]==tag]
+    assert len(exact)==1,"Exact verified family space name was not persisted"
+    space=exact[0]["id"]
     (OUT/"synthetic-space-id.txt").write_text(space)
     find_visible("Совместные счета",True)
     click_visible("Добавить Счёт")
     wait_label("Добавить: Счёт")
-    edt("Название",0,"SharedQA")
-    edt("Начальный баланс",1,"10000")
+    verified_edt("Название",0,"SharedQA")
+    verified_edt("Начальный баланс",1,"10000")
     click("Сохранить",bottom=True,scroll=True)
     deadline=time.time()+35
     while True:
