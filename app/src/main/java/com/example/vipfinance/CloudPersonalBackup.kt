@@ -70,6 +70,21 @@ internal class LocalBackupSafety(context:Context) {
 }
 
 /**
+ * The only entry point which mutates the local ledger. Wrong passphrases,
+ * malformed backups and unsuccessful safety writes return before import.
+ */
+internal fun restoreEncryptedPersonalData(store:FinanceStore,safety:LocalBackupSafety,envelope:JSONObject,
+                                          passphrase:String,fromLocal:Boolean=false) {
+    val plain=CloudBackupCrypto.decrypt(envelope,passphrase) ?: error("backup_wrong_passphrase")
+    val current=store.exportBackupJson()
+    val prepared=runCatching { CloudBackupCrypto.prepareRestore(plain,current,fromLocal) }
+        .getOrElse { error("backup_invalid_envelope") }
+    val localSafety=CloudBackupCrypto.encrypt(current,passphrase)
+    safety.write(localSafety)
+    if(!store.importBackupJson(prepared)) error("backup_restore_failed")
+}
+
+/**
  * The user's existing local budget remains the source of truth. This screen
  * only queries backup metadata on entry. Upload/replace/delete require a
  * deliberate confirmation; personal data never enters the shared ledger.
@@ -152,13 +167,7 @@ internal fun CloudPersonalBackup(client:FamilyClient, store:FinanceStore, onRest
                         // Decrypt and validate before touching the local store. A safety copy
                         // must be committed successfully before importing any new data.
                         withContext(Dispatchers.IO) {
-                            val plain=CloudBackupCrypto.decrypt(envelope,passphrase) ?: error("backup_wrong_passphrase")
-                            val current=store.exportBackupJson()
-                            val prepared=runCatching { CloudBackupCrypto.prepareRestore(plain,current,fromLocal) }
-                                .getOrElse { error("backup_invalid_envelope") }
-                            val localSafety=CloudBackupCrypto.encrypt(current,passphrase)
-                            safety.write(localSafety)
-                            if(!store.importBackupJson(prepared)) error("backup_restore_failed")
+                            restoreEncryptedPersonalData(store,safety,envelope,passphrase,fromLocal)
                         }
                         localExists=true
                         notice="Личные данные восстановлены."
