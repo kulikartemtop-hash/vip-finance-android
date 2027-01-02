@@ -22,9 +22,12 @@ internal data class BankAlert(
     val aliases: Set<String> = setOf(id),
     val operationResolved: Boolean = amount == null,
     val balanceResolved: Boolean = balance == null,
-    val sources: Set<String> = setOf(source)
+    val sources: Set<String> = setOf(source),
+    // Operation time is the earliest matched alert; balance belongs to its own observation.
+    val balanceObservedAt: Long? = balance?.let { timestamp }
 ) {
     val pending: Boolean get() = !operationResolved || !balanceResolved
+    val balanceTime: Long get() = balanceObservedAt ?: timestamp
 }
 
 internal object BankReview {
@@ -135,9 +138,11 @@ internal object BankReview {
         if (a.sources.intersect(b.sources).isNotEmpty() || a.bank != b.bank || a.card.isBlank() || a.card != b.card ||
             a.currency != b.currency || a.amount == null || b.amount == null || a.income != b.income ||
             abs(a.amount - b.amount) >= 0.005 || abs(a.timestamp - b.timestamp) > 120_000) return false
-        val sameBalance = a.balance != null && b.balance != null && abs(a.balance - b.balance) < 0.005
+        // A conflicting known balance is positive evidence of separate transactions,
+        // even for the same merchant, card and amount.
+        if (a.balance != null && b.balance != null) return abs(a.balance - b.balance) < 0.005
         val sameMerchant = norm(a.title) == norm(b.title) && a.title !in listOf("Покупка", "Поступление", "Перевод", "Электронный чек")
-        return sameBalance || sameMerchant
+        return sameMerchant
     }
 
     fun merge(previous: List<BankAlert>, new: BankAlert): List<BankAlert> {
@@ -145,13 +150,18 @@ internal object BankReview {
         val matches = previous.filter { crossSourceMatch(it, new) }
         if (matches.size != 1) return previous + new
         val old = matches.single()
-        val updatedBalance = if (new.balance != null && (old.balance == null || new.timestamp >= old.timestamp)) new.balance else old.balance
+        val useNewBalance = new.balance != null && (old.balance == null || new.balanceTime >= old.balanceTime)
+        val updatedBalance = if (useNewBalance) new.balance else old.balance
         return previous.map {
             if (it.id != old.id) it else old.copy(
-                aliases = old.aliases + new.id,
+                aliases = old.aliases + new.aliases,
+                operationResolved = old.operationResolved || new.operationResolved,
                 sources = old.sources + new.sources,
                 balance = updatedBalance,
-                balanceResolved = old.balanceResolved && (updatedBalance == old.balance || updatedBalance == null),
+                balanceObservedAt = if (useNewBalance) new.balanceTime else old.balanceObservedAt,
+                balanceResolved = updatedBalance == null ||
+                    (old.balanceResolved && old.balance != null && abs(updatedBalance - old.balance) < 0.005) ||
+                    (new.balanceResolved && new.balance != null && abs(updatedBalance - new.balance) < 0.005),
                 timestamp = minOf(old.timestamp, new.timestamp)
             )
         }
@@ -159,12 +169,18 @@ internal object BankReview {
 
     fun visible(alerts: List<BankAlert>, now: Long, hours: Int): List<BankAlert> {
         val cutoff = now - hours * BANK_HOUR
-        val recent = alerts.filter { it.timestamp in cutoff..(now + 60_000) }
-        val latest = recent.filter { it.balance != null && it.card.isNotBlank() }
+        val window = cutoff..(now + 60_000)
+        val recent = alerts.map { a ->
+            a.copy(
+                operationResolved = a.operationResolved || a.timestamp !in window,
+                balanceResolved = a.balanceResolved || a.balanceTime !in window
+            )
+        }.filter { it.timestamp in window || (it.balance != null && it.balanceTime in window) }
+        val latest = recent.filter { it.balance != null && it.balanceTime in window && it.card.isNotBlank() }
             .groupBy { Triple(it.bank, it.card, it.currency) }
-            .mapValues { (_, group) -> group.maxByOrNull { it.timestamp }!!.id }
+            .mapValues { (_, group) -> group.maxByOrNull { it.balanceTime }!!.id }
         return recent.map { a ->
             if (a.card.isNotBlank() && a.balance != null && latest[Triple(a.bank, a.card, a.currency)] != a.id) a.copy(balanceResolved = true) else a
-        }.filter { it.pending }.sortedBy { it.timestamp }
+        }.filter { it.pending }.sortedBy { if (!it.operationResolved) it.timestamp else it.balanceTime }
     }
 }

@@ -37,7 +37,8 @@ internal object BankReviewRepository {
                     o.getString("currency"), o.getLong("timestamp"), o.getString("source"),
                     (0 until aliases.length()).map { aliases.getString(it) }.toSet() + o.getString("id"),
                     o.optBoolean("operationResolved"), o.optBoolean("balanceResolved"),
-                    o.optJSONArray("sources")?.let { sources -> (0 until sources.length()).map { sources.getString(it) }.toSet() } ?: setOf(o.getString("source")))
+                    o.optJSONArray("sources")?.let { sources -> (0 until sources.length()).map { sources.getString(it) }.toSet() } ?: setOf(o.getString("source")),
+                    if (o.isNull("balance")) null else o.optLong("balanceObservedAt", o.getLong("timestamp")))
             }
         }.getOrDefault(emptyList())
     }
@@ -50,6 +51,7 @@ internal object BankReviewRepository {
                     put("amount", a.amount ?: JSONObject.NULL); put("income", a.income ?: JSONObject.NULL)
                     put("balance", a.balance ?: JSONObject.NULL); put("currency", a.currency)
                     put("timestamp", a.timestamp); put("source", a.source); put("aliases", JSONArray(a.aliases.toList()))
+                    put("balanceObservedAt", a.balanceObservedAt ?: JSONObject.NULL)
                     put("operationResolved", a.operationResolved); put("balanceResolved", a.balanceResolved); put("sources", JSONArray(a.sources.toList()))
                 })
             }

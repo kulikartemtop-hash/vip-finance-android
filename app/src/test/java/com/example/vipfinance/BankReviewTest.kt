@@ -101,4 +101,49 @@ class BankReviewTest {
         assertEquals(listOf(tx),BankReview.similarTransactions(a,account,listOf(tx,tx.copy(accountName="Сбер 4582"), tx.copy(timestamp=now-3*BANK_HOUR))))
         assertEquals(emptyList<Transaction>(), BankReview.similarTransactions(a,account,listOf(tx.copy(income=true))))
     }
+
+    @Test fun conflictingBalancesNeverHideSecondSameMerchantPurchase() {
+        val first = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽", now, "Push", "first")!!
+        val second = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 800 ₽", now + 60_000, "SMS", "second")!!
+        val confirmed = first.copy(operationResolved = true, balanceResolved = true)
+        val forward = BankReview.merge(listOf(confirmed), second)
+        val backward = BankReview.merge(listOf(second), confirmed)
+        for (alerts in listOf(forward, backward)) {
+            assertEquals(2, alerts.size)
+            val pending = BankReview.visible(alerts, now + 60_000, 24).single()
+            assertEquals(second.id, pending.id)
+            assertFalse(pending.operationResolved)
+            assertFalse(pending.balanceResolved)
+            assertEquals(800.0, pending.balance!!, 0.001)
+        }
+        // Actual duplication through both channels still collapses and keeps decisions.
+        val duplicate = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽", now + 30_000, "SMS", "duplicate")!!
+        assertEquals(1, BankReview.merge(listOf(confirmed), duplicate).size)
+        assertTrue(BankReview.visible(BankReview.merge(listOf(confirmed), duplicate), now + 60_000, 24).isEmpty())
+    }
+
+    @Test fun balanceObservationTimeIsNotOperationTimeAndSurvivesReverseIngest() {
+        val early = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽", now - 60_000, "Push", "first")!!
+        val late = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽", now + 60_000, "SMS", "duplicate")!!
+        val between = parse("Покупка карта 4582 200 ₽ в Пятёрочка. Баланс 1100 ₽", now, "Push", "between")!!
+        for (pair in listOf(listOf(early, late), listOf(late, early))) {
+            val merged = pair.fold(emptyList<BankAlert>(), BankReview::merge).single()
+            assertEquals(early.timestamp, merged.timestamp)
+            assertEquals(late.timestamp, merged.balanceTime)
+            val visible = BankReview.visible(listOf(merged, between), now + 60_000, 24)
+            assertFalse(visible.single { it.id == merged.id }.balanceResolved)
+            assertTrue(visible.single { it.id == between.id }.balanceResolved)
+        }
+    }
+
+    @Test fun balanceWindowIsIndependentOfMergedOperationWindow() {
+        val cutoff = now - 24 * BANK_HOUR
+        val early = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽", cutoff - 1000, "Push", "first")!!
+        val late = parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽", cutoff + 1000, "SMS", "duplicate")!!
+        val merged = BankReview.merge(listOf(early), late)
+        val visible = BankReview.visible(merged, now, 24).single()
+        assertTrue(visible.operationResolved)
+        assertFalse(visible.balanceResolved)
+        assertEquals(late.timestamp, visible.balanceTime)
+    }
 }

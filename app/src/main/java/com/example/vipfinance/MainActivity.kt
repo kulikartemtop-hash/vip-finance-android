@@ -1293,7 +1293,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         ?: if (a.income == true) "Прочие доходы" else "Покупки"
                 },
                 onRecord = { a, account, category ->
-                    val already = tx.any { it.note == "Банковская сверка: ${a.id}" }
+                    val already = tx.any { t -> a.aliases.any { t.note == "Банковская сверка: $it" } }
                     val amount = a.amount
                     if (!already && amount != null && a.income != null && accounts.any { it.name == account.name && it.currency == a.currency }) {
                         val candidate = Transaction(title = a.title, amount = amount, income = a.income,
@@ -1327,8 +1327,13 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 },
                 onBalance = { a, account ->
                     val value = a.balance
-                    val newer = tx.any { it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.timestamp + 60_000 }
-                    if (value != null && value.isFinite() && !newer && accounts.any { it.name == account.name && it.currency == a.currency }) {
+                    val newer = tx.any { it.balanceApplied && (it.accountName == account.name || it.toAccountName == account.name) && it.timestamp > a.balanceTime }
+                    // A fresh scan/notification may have made this dialog stale while open.
+                    val current = BankReviewRepository.visible(context).singleOrNull { it.id == a.id && !it.balanceResolved }
+                    if (current == null || current.balance != value || current.balanceTime != a.balanceTime) {
+                        bankAlerts = BankReviewRepository.visible(context)
+                        if (bankAlerts.isEmpty()) bankReviewOpen = false
+                    } else if (value != null && value.isFinite() && !newer && accounts.any { it.name == account.name && it.currency == a.currency }) {
                         accounts = accounts.map { if (it.name == account.name) it.copy(balance = value) else it }
                         s.saveAccounts(accounts)
                         BalanceWidget.updateAll(context)
