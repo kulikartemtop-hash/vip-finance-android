@@ -1,7 +1,7 @@
-name: VIP Finance 18.6.0 targeted Android retry
+name: VIP Finance 18.6.0 final receipt verification
 on:
   push:
-    branches: [feature/v18-6-savings-retry]
+    branches: [feature/v18-6-receipt-final]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
         with:
           name: vip-18-60-debug
           github-token: ${{ github.token }}
-          run-id: 53284189320
+          run-id: 53292584384
           path: app/build/outputs/apk/debug
       - name: Build synthetic bank fixture
         if: matrix.suite == 'bank'
