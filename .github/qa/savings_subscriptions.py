@@ -2,7 +2,17 @@
 from functional import *
 from signed_candidate_upgrade import start, device_day
 from subscription_stages import visible
+from compact_history import navigate_dock
+from menu_layout import menu_nodes
 from datetime import timedelta
+
+def open_subscriptions():
+    navigate_dock("Меню","Настроить меню")
+    tap(menu_nodes("Радар подписок")[0])
+    seek("РАДАР ПОДПИСОК • В МЕСЯЦ")
+
+def home():
+    navigate_dock("Главная","ОБЩИЙ БАЛАНС")
 
 def scenario():
     adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
@@ -21,7 +31,7 @@ def scenario():
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
     start()
     assert_amount("price_before",850)
-    click_menu_tile("Радар подписок")
+    open_subscriptions()
     visible("Обнаружено подорожание")
     visible("переплата за год")
     assert "200,00" in " | ".join(values(snap("subscription_price_increase")))
@@ -37,7 +47,7 @@ def scenario():
     home()
     assert_amount("price_after_confirmation",850)
     adb("shell","am","force-stop",PKG); start()
-    click_menu_tile("Радар подписок")
+    open_subscriptions()
     tap(visible("История стоимости"))
     seek("Подтверждённый платёж")
     snap("subscription_price_history_restart")
