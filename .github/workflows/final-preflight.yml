@@ -1,0 +1,76 @@
+name: VIP Finance final receipt migration preflight
+on:
+  push:
+    branches: [feature/v18-7-preflight]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  previous-receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name vipqa --package "system-images;android-34;google_apis;x86_64"
+      - name: Download exact signed public prior release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v18.6.0 --pattern VIP-Finance.apk --output prior.apk
+          echo '0ce214a381141f5dd308c96ae6a3b033d62026a4c4eb6fa218ec9e0d0bab3cf8  prior.apk' | sha256sum -c
+      - name: Boot emulator for signed update
+        run: |
+          set -euo pipefail
+          mkdir -p qa-results
+          gradle --stop || true
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+          df -h /; free -m
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vipqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          echo "$!" > qa-results/emulator.pid
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          nohup adb logcat -v threadtime -T 1000 > qa-results/live-device.log 2>&1 &
+          adb shell setprop debug.hwui.renderer skiagl
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          sleep 12
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+      - name: Actual receipt fixture on public APK
+        run: |
+          adb install -g prior.apk
+          PYTHONPATH=.github/qa python3 -u - <<'PY'
+          from final_upgrade import *
+          def preflight():
+              start()
+              time.sleep(8)
+              new_account("QA-Upgrade",1000)
+              day=device_day().replace(day=1)-timedelta(days=1)
+              dated_transaction("Доход",300,"QAIncome",day)
+              dated_transaction("Расход",120,"QAExpense",day)
+              assert_amount("preflight_amount",1180)
+              seed_existing_receipt(day)
+              return "Previous signed APK UI creates a receipt with real items, linked debit, and price without extra debit"
+          if not test("receipt_preflight",preflight): raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vip-18-7-preflight
+          path: qa-results/
+          retention-days: 7
