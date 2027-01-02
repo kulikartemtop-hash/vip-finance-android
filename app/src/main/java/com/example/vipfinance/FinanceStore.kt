@@ -444,14 +444,19 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         } else {
             prefs.getStringSet("menu", null)?.let { old -> defaultMenuOrder.filter { it in old } }
         }
-        if (prefs.getBoolean("menu_layout_v18", false)) cleanMenuOrder(saved ?: defaultMenuOrder)
+        val current = if (prefs.getBoolean("menu_layout_v18", false)) cleanMenuOrder(saved ?: defaultMenuOrder)
         else migrateLegacyMenu(saved)
+        if (!prefs.getBoolean("menu_family_v184", false)) {
+            val upgraded = cleanMenuOrder(current + "Общие финансы")
+            saveMenu(upgraded)
+            upgraded
+        } else current
     }.getOrDefault(defaultMenuOrder)
 
     fun saveMenu(v: List<String>) {
         val clean = cleanMenuOrder(v)
         prefs.edit().putString("menu_order", JSONArray(clean).toString()).putStringSet("menu", clean.toSet())
-            .putBoolean("menu_layout_v18", true).apply()
+            .putBoolean("menu_layout_v18", true).putBoolean("menu_family_v184", true).apply()
     }
 
     fun saveRates(rates: Map<String, Double>) {
@@ -585,7 +590,9 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 savePushAutoAdd(q.optBoolean("pushAutoAdd", false)); saveAutoBackupEnabled(q.optBoolean("autoBackupEnabled", true))
                 q.optJSONArray("menu")?.let { arr ->
                     val menu = buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }
-                    saveMenu(if (q.optInt("menuLayoutVersion", 1) >= 2) menu else migrateLegacyMenu(menu))
+                    val layoutVersion = q.optInt("menuLayoutVersion", 1)
+                    val restored = if (layoutVersion >= 2) menu else migrateLegacyMenu(menu)
+                    saveMenu(if (layoutVersion < 3) cleanMenuOrder(restored + "Общие финансы") else restored)
                 }
                 q.optJSONArray("homeBlocks")?.let { arr -> saveHomeBlocks(buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }) }
                 q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
@@ -628,7 +635,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             put("notificationsEnabled", loadNotificationsEnabled()); put("shakeToHide", loadShakeToHide())
             put("screenSecurity", loadScreenSecurity()); put("pushAutoAdd", loadPushAutoAdd())
             put("autoBackupEnabled", loadAutoBackupEnabled())
-            put("menu", JSONArray(loadMenu().toList())); put("menuLayoutVersion", 2)
+            put("menu", JSONArray(loadMenu().toList())); put("menuLayoutVersion", 3)
             put("homeBlocks", JSONArray(loadHomeBlocks().toList()))
             put("rates", JSONObject().apply { loadRates().forEach { (k, v) -> put(k, v) } })
             put("ratesTime", loadRatesTime())

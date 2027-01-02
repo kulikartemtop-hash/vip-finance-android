@@ -244,6 +244,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var operationDrilldown by remember(s) { mutableStateOf<OperationDrilldown?>(null) }
     val chartPageStates = rememberSaveableStateHolder()
     var quickSheetOpen by remember { mutableStateOf(false) }
+    var sharedQuickAddSignal by remember { mutableIntStateOf(0) }
 
     var currency by remember(s) { mutableStateOf(s.loadCurrency()) }
     var auto by remember(s) { mutableStateOf(s.loadAutoConversion()) }
@@ -827,7 +828,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                         val usedCurrencies = (accounts.filter { !it.hidden }.map { it.currency } + tx.map { it.currency }).toSet()
                         val missingRates = usedCurrencies.filter { it != currency && it !in rates }
                         // Chart totals and their operation selections already exclude unavailable currency conversions.
-                        val strictChartPage = page == "Аналитика" || page == "Итоги месяца" || (page == "Операции" && operationDrilldown != null)
+                        val strictChartPage = page == "Общие финансы" || page == "Аналитика" || page == "Итоги месяца" || (page == "Операции" && operationDrilldown != null)
                         if (!strictChartPage && auto && missingRates.isNotEmpty()) {
                             Text(
                                 "Нет актуального курса для ${missingRates.joinToString()}; суммы показаны без пересчёта.",
@@ -938,6 +939,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                         }
                                     }
                                 )
+                                "Общие финансы" -> FamilyScreen(s, guestMode, hideBalances, sharedQuickAddSignal) { activity?.recreate() }
                                 "Расходы" -> FlowCenter(false, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "expense" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Доходы" -> FlowCenter(true, tx, accounts, categories, currency, auto, rates, { repeatSource = null; dialog = "income" }, { add(it) }, { editingTransaction = it; dialog = "editTransaction" }, ::remove, { old, updated -> replaceTransaction(old, updated) })
                                 "Автопилот" -> AutomationScreen(
@@ -1082,7 +1084,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                     FloatingVipDock(
                         currentPage = page,
                         onSelectTab = { if (it == "Операции" && operationDrilldown != null) clearChartOperations(false); page = it },
-                        onAddClick = { quickSheetOpen = true }
+                        onAddClick = { if (page == "Общие финансы") sharedQuickAddSignal++ else quickSheetOpen = true }
                     )
                 }
             }

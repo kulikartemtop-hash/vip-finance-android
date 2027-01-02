@@ -108,7 +108,8 @@ internal fun HubScreen(
         HubItem("Напоминания", "Напоминания", "$remindersCount активных", Icons.Rounded.NotificationsActive, primary),
         HubItem("Конвертер", "Конвертер", "Курсы валют", Icons.Rounded.CurrencyExchange, primary),
         HubItem("Чеки", "Чеки и выписки", "OCR + импорт", Icons.Rounded.DocumentScanner, primary),
-        HubItem("VIP Центр", "VIP Центр", "Умные функции", Icons.Rounded.AutoAwesome, primary)
+        HubItem("VIP Центр", "VIP Центр", "Умные функции", Icons.Rounded.AutoAwesome, primary),
+        HubItem("Общие финансы", "Общие финансы", "Семья, бизнес, профиль", Icons.Rounded.Groups, primary)
     )
 
     val allItems=(financeItems+planningItems).associateBy { it.page }

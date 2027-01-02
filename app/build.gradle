@@ -12,8 +12,8 @@ android {
         applicationId "com.example.vipfinance"
         minSdk 24
         targetSdk 36
-        versionCode 1830
-        versionName "18.3.0" // Interactive analytics and budget status
+        versionCode 1840
+        versionName "18.4.0" // Shared family and business spaces
     }
     buildTypes {
         release {
