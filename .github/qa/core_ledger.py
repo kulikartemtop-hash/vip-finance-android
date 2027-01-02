@@ -41,8 +41,14 @@ def run():
     wait_core(875,125,1)
     assert_amount("core_goal_after_restart",875)
     click("Операции",bottom=True)
-    tap(slow_find("Действия: Пополнение цели: QAGoal",True))
-    click("Удалить",bottom=True)
+    slow_find("Пополнение цели: QAGoal",True)
+    _,nodes=dump()
+    ordinary=[n for n in match(nodes,"Удалить") if n.get("text")=="Удалить" or n.get("content-desc")=="Удалить"]
+    if ordinary:
+        tap(slow_find("Удалить",True))
+    else:
+        tap(slow_find("Действия: Пополнение цели: QAGoal",True))
+        click("Удалить",bottom=True)
     wait_core(1000,0,0)
     adb("shell","am","force-stop",PKG)
     start()
