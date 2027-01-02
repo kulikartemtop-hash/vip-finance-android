@@ -562,11 +562,18 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         editor.commit()
     }
 
+    internal fun loadSmartReceipts(): List<SavedReceipt> = loadList("smart_receipts", ::receiptFromJson)
+    internal fun saveSmartReceipts(items: List<SavedReceipt>) {
+        writeEntityRaw("smart_receipts", JSONArray().apply { items.forEach { put(receiptJson(it)) } }.toString())
+    }
+
     fun importBackupJson(json: String): Boolean {
         val before = prefs.all.toMap()
         val result = runCatching {
             val root = JSONObject(json)
             require(root.optString("format") == "VIP Finance backup")
+            val incomingReceipts = (root.optJSONArray("smartReceipts") ?: JSONArray()).let { a -> (0 until a.length()).map { receiptFromJson(a.getJSONObject(it)) } }
+            require(incomingReceipts.all(::receiptValid))
             val a = root.optJSONArray("accounts") ?: JSONArray()
             saveAccounts(buildList { for (i in 0 until a.length()) { val o = a.getJSONObject(i); add(Account(o.optString("name"), o.optDouble("balance"), o.optBoolean("hidden"), o.optString("type", "Счёт"), o.optString("currency", "RUB"), o.optString("icon", "account_balance"), o.optString("iconColor", "#D9B86C"))) } })
             val t = root.optJSONArray("transactions") ?: JSONArray()
@@ -624,6 +631,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
                 if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
             }
+            saveSmartReceipts(incomingReceipts)
             true
         }
         if (result.isFailure) restorePreferences(before)
@@ -648,6 +656,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("cashbackRules", arr { a -> loadCashbackRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("accountName", x.accountName); put("category", x.category); put("percent", x.percent) }) } })
         root.put("autoCategoryRules", arr { a -> loadAutoCategoryRules().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("keyword", x.keyword); put("category", x.category); put("income", x.income) }) } })
         root.put("autoCategoryChanges", categoryChangesJson(loadCategoryChanges()))
+        root.put("smartReceipts", JSONArray().apply { loadSmartReceipts().forEach { put(receiptJson(it)) } })
         root.put("shoppingItems", arr { a -> loadShoppingItems().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) } })
         root.put("projects", arr { a -> loadProjects().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("budget", x.budget); put("currency", x.currency); put("tag", x.tag); put("active", x.active); put("createdAt", x.createdAt) }) } })
         root.put("settings", JSONObject().apply {

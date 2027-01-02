@@ -196,6 +196,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var templates by remember(s) { mutableStateOf(s.loadTemplates()) }
     var cashbackRules by remember(s) { mutableStateOf(s.loadCashbackRules()) }
     var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
+    var savedReceipts by remember(s) { mutableStateOf(s.loadSmartReceipts()) }
     fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
     var categoryChanges by remember(s) { mutableStateOf(s.loadCategoryChanges()) }
@@ -1139,7 +1140,34 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                 "Долги" -> Debts(debts, { dialog = "debt" }, { d -> editingDebt = d; dialog = if (d.splitTransactionId != null) "splitRepayment" else "debtProgress" }) { d -> if (d.splitTransactionId == null) { debts = debts.filterNot { it.id == d.id }; s.saveDebts(debts) } }
                                 "Цели" -> Goals(goals, currency, auto, rates, roundUpStep, roundUpGoalId, { st, gId -> roundUpStep = st; roundUpGoalId = gId; s.saveRoundUpStep(st); s.saveRoundUpGoalId(gId) }, { editingGoalDetails = null; dialog = "goal" }, { g -> editingGoal = g; dialog = "goalProgress" }, { g -> editingGoalDetails = g; dialog = "goal" }) { g -> goals = goals.filterNot { it.id == g.id }; s.saveGoals(goals) }
                                 "Напоминания" -> Reminders(reminders, { dialog = "reminder" }, { r -> val upd = r.copy(done = !r.done); reminders = reminders.map { if (it.id == r.id) upd else it }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.scheduleReminder(context, upd) }, { r -> reminders = reminders.filterNot { it.id == r.id }; s.saveReminders(reminders); if (!guestMode) NotificationHelper.cancelReminder(context, r.id) })
-                                "Чеки" -> Receipt(receiptUri, receiptText, { u -> receiptUri = u; receiptText = "" }, { t -> receiptText = t }, accounts.firstOrNull { !it.hidden }, categories, { draft -> receiptDraft = draft; dialog = "receiptExpense" }) { imported -> statementImportDraft = imported }
+                                "Чеки" -> Receipt(accounts, categories, tx, savedReceipts, hideBalances,
+                                    { draft, accountName, link, create ->
+                                        val acc = accounts.firstOrNull { it.name == accountName && !it.hidden && it.currency == draft.currency }
+                                        val same = savedReceipts.any { (draft.fiscalKey.isNotBlank() && it.fiscalKey == draft.fiscalKey) ||
+                                            (draft.fiscalKey.isBlank() && it.merchant == draft.merchant && it.timestamp / 60000 == draft.timestamp / 60000 && it.total == draft.total && it.currency == draft.currency && it.items == draft.items) }
+                                        if (!receiptValid(draft) || same || (link != null && acc == null)) false
+                                        else {
+                                            val candidates = receiptMatches(draft, acc, tx, savedReceipts)
+                                            var stored = draft.copy(id = maxOf(System.currentTimeMillis(), (savedReceipts.maxOfOrNull { it.id } ?: 0L) + 1L))
+                                            var ok = true
+                                            if (link != null) {
+                                                if (candidates.none { it.id == link }) ok = false
+                                                else stored = stored.copy(transactionId = link)
+                                            } else if (create) {
+                                                if (acc == null || receiptMatches(draft, acc, tx, emptyList()).isNotEmpty() || draft.timestamp > System.currentTimeMillis()) ok = false
+                                                else {
+                                                    val prior = tx.map { it.id }.toSet()
+                                                    val category = draft.items.map { it.category }.distinct().singleOrNull() ?: "Без категории"
+                                                    record(Transaction(title = draft.merchant, amount = draft.total, income = false, accountName = acc.name,
+                                                        category = category, currency = draft.currency, timestamp = draft.timestamp, note = "Добавлено из чека"), false, applyRoundUp = false, allowAutoCategory = false)
+                                                    val added = tx.singleOrNull { it.id !in prior }
+                                                    if (added == null) ok = false else stored = stored.copy(transactionId = added.id)
+                                                }
+                                            }
+                                            if (ok) { savedReceipts = savedReceipts + stored; s.saveSmartReceipts(savedReceipts) }
+                                            ok
+                                        }
+                                    }) { imported -> statementImportDraft = imported }
                                 "VIP Центр" -> SmartCenter(accounts, tx, debts, goals, budgets, categories, currency, auto, rates, { add(it) }, { imported -> imported.forEach { add(it) } }, { s.exportBackupJson() }, guestMode = guestMode)
                             }
                         }
@@ -1362,7 +1390,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 save = { c0, a0, t0, st0, bg0, hide0, m0 -> saveSettings(c0, a0, t0, st0, bg0, hide0, m0) },
                 savePin = { s.savePin(it) },
                 backup = { s.exportBackupJson() },
-                importBackup = { json -> s.importBackupJson(json).also { if (it) { homeChartMode = s.loadHomeChartMode(); compactHistory = s.loadCompactHistory() } } },
+                importBackup = { json -> s.importBackupJson(json).also { if (it) { homeChartMode = s.loadHomeChartMode(); compactHistory = s.loadCompactHistory(); savedReceipts = s.loadSmartReceipts() } } },
                 resetData = { s.resetAllData(); dialog = ""; activity?.recreate() },
                 close = { dialog = ""; if (!guestMode) { bankAutoPrompt = true; bankCheckTrigger = BankCheckTrigger.SETTINGS; bankRefresh++ } }
             )
