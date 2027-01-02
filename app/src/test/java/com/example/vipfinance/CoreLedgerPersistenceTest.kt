@@ -97,7 +97,7 @@ class CoreLedgerPersistenceTest {
         val store = FinanceStore(context)
         store.resetAllData()
         val second = transaction.copy(id = 102L, title = "Independent row", timestamp = 6L)
-        val sub = Subscription(id = 99L, name = "QA service", amount = 100.0, accountName = "QA card", nextDate = "15.01.2027")
+        val sub = Subscription(id = 99L, name = "QA service", amount = 100.0, accountName = "QA card", nextDate = "15.01.2027", active = false)
         assertTrue(store.saveCoreLedger(accounts, listOf(transaction, second), goals, listOf(sub)))
         val sqlite = VipFinanceDatabase.getInstance(context).writableDatabase
         // Any whole-table rewrite must fail this guard. A genuine delta touches only the edited row.
@@ -111,6 +111,7 @@ class CoreLedgerPersistenceTest {
             assertEquals(debited, store.loadAccounts())
             assertEquals(listOf(second,changed), store.loadTransactions())
             assertEquals(advanced, store.loadSubscriptions().single())
+            assertFalse(store.loadSubscriptions().single().active)
             assertFalse(store.saveCoreLedger(accounts, listOf(changed, second, second), goals, listOf(sub)))
             assertEquals(debited, store.loadAccounts())
             assertEquals(advanced, store.loadSubscriptions().single())
