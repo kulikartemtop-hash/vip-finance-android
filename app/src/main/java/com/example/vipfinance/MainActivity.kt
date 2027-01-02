@@ -412,6 +412,16 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         s.saveCategoryChanges(value)
     }
 
+    LaunchedEffect(s, tx) {
+        // A prewritten journal entry without a committed operation (e.g. power loss) is harmless.
+        // Prune stale entries on startup/ledger changes; preserve valid undo even after rule deletion.
+        val current = tx.associateBy { it.id }
+        val valid = categoryChanges.filter { change ->
+            current[change.txId]?.let { it.category == change.to && categoryFingerprint(it) == change.fingerprint } == true
+        }
+        if (valid != categoryChanges) saveCategoryHistory(valid)
+    }
+
     fun applyCategoryPreview(preview: List<CategoryPreview>) {
         val changes = mutableListOf<CategoryChange>()
         val byId = preview.associateBy { it.operation.id }

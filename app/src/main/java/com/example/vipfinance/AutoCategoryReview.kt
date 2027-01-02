@@ -37,7 +37,9 @@ internal fun autoCategorySuggestion(t: Transaction, rules: List<AutoCategoryRule
 
 internal fun categoryFingerprint(t: Transaction): String {
     // Includes the complete operation so a stale change can never overwrite a later edit.
-    val bytes = MessageDigest.getInstance("SHA-256").digest(t.toString().toByteArray(Charsets.UTF_8))
+    // Posting a scheduled transaction and assigning a recurrence ID are automatic metadata updates.
+    val stable = t.copy(balanceApplied = true, recurringId = null)
+    val bytes = MessageDigest.getInstance("SHA-256").digest(stable.toString().toByteArray(Charsets.UTF_8))
     return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
 }
 

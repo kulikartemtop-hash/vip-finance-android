@@ -32,6 +32,8 @@ class AutoCategoryReviewTest {
         val after = original.copy(category = "Кафе")
         val change = categoryChange(original, after, rule, 200L)
         assertTrue(canUndoCategoryChange(after, change, categories))
+        assertTrue(canUndoCategoryChange(after.copy(balanceApplied = false, recurringId = 99L), change, categories))
+        assertFalse(canUndoCategoryChange(after.copy(operationType = "transfer"), change, categories))
         assertFalse(canUndoCategoryChange(after.copy(category = "Другое"), change, categories))
         assertFalse(canUndoCategoryChange(after.copy(title = "Ручное изменение"), change, categories))
         assertFalse(canUndoCategoryChange(after.copy(amount = 200.0), change, categories))
