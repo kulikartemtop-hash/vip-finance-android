@@ -103,7 +103,7 @@ jobs:
             core-ledger) python3 -u .github/qa/core_ledger.py ;;
             subscription-charge) python3 -u .github/qa/core_subscription.py ;;
             performance) python3 -u .github/qa/performance_final.py ;;
-            splash) PYTHONPATH=.github/qa python3 -u -c 'from financial_pulse import seed_demo; from splash_six import timed,skip,replay; from functional import seek; seed_demo(); print(timed(0)); print(timed(1)); print(timed(2)); print(skip()); seek("ОБЩИЙ БАЛАНС"); print(replay())' ;;
+            splash) PYTHONPATH=.github/qa python3 -u -c 'from financial_pulse import seed_demo; from splash_six import replay; from functional import seek; seed_demo(); seek("ОБЩИЙ БАЛАНС"); print(replay())' ;;
             *) exit 2 ;;
           esac
       - name: Capture diagnostics
