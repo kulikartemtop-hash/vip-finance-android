@@ -14,7 +14,7 @@ def setup():
     adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
     subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
     start()
-    click_menu_tile("Кэшбэк")
+    click_menu_tile("Кэшбэк-помощник")
     seek("КЭШБЭК ЗА ТЕКУЩИЙ МЕСЯЦ")
     seek("50,00")
     seek("QAOpen",scroll=True)
