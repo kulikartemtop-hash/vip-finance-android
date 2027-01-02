@@ -31,6 +31,8 @@ class CashbackWidget: AppWidgetProvider() {
                 cashbackQuotes(rules,accounts,category,amount,cur,earned.byRule,now,auto,rates).firstOrNull{it.amount>0}?.let { it.rule.accountName to money(it.amount,cur) }
             }.getOrNull() else null
             val views=RemoteViews(c.packageName,R.layout.widget_cashback)
+            val accent=when(s.loadStyle()){"royal_sapphire" -> 0xFF92C7FF.toInt(); "titanium_carbon" -> 0xFFC0C8D1.toInt(); else -> 0xFFD9B86C.toInt()}
+            views.setTextColor(R.id.cashback_widget_title,accent)
             views.setTextViewText(R.id.cashback_widget_name,result?.first ?: "Открыть советник")
             views.setTextViewText(R.id.cashback_widget_detail, result?.let{"$category • возврат ${it.second}"} ?: "Настройте показ в приложении")
             val intent=Intent(c,MainActivity::class.java).apply{flags=Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP;putExtra(BalanceWidget.EXTRA_QUICK_ACTION,"cashback")}

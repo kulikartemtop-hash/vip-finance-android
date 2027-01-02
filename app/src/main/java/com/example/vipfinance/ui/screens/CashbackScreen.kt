@@ -135,7 +135,7 @@ internal fun CashbackScreen(
                     VipSectionHeader(
                         eyebrow = "Умный советник",
                         title = "Чем выгоднее платить?",
-                        subtitle = "Расчёт возврата с учётом остатка лимита"
+                        subtitle = "Оценка возврата с учётом остатка лимита каждого правила"
                     )
                     DialogField("Магазин", "Название магазина", merchant, { merchant=it })
                     if(merchant.isNotBlank()) Text(if(merchantMatches.isEmpty()) "Нет совпадений в ваших операциях. Выберите категорию вручную." else "Категории в вашей истории")
@@ -179,6 +179,7 @@ internal fun CashbackScreen(
                                     Column(Modifier.weight(1f)) {
                                         Text(rule.accountName, fontWeight = FontWeight.ExtraBold)
                                         Text(if (isTop) "Лучший выбор • ${rule.category}" else rule.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if(quote.remaining!=null && !privateMode) Text("Остаток лимита: "+money(quote.remaining,accounts.find{it.name==rule.accountName}?.currency?:currency),style=MaterialTheme.typography.labelSmall)
                                     }
                                     Text(
                                         if(privateMode) "••••" else money(quote.amount,currency),
@@ -318,8 +319,9 @@ internal fun CashbackScreen(
                 }
             }
             if(overlaps) Text("Для карты и категории уже есть правило на этот период. Удалите прежнее или выберите другой срок.",color=MaterialTheme.colorScheme.error)
-            DialogGroup("Лимит возврата в месяц (в валюте карты)") {
-                DialogField("Лимит", "Без ограничения", capText, {capText=it})
+            DialogGroup("Месячный лимит данного правила (валюта карты)") {
+                DialogField("Лимит", "Если не указан — оценка без ограничения", capText, {capText=it})
+                Text("Общий лимит банка по нескольким категориям нужно учитывать отдельно; здесь лимит относится только к правилу.",style=MaterialTheme.typography.labelSmall)
             }
             DialogGroup("Период действия (дд.мм.гггг)") {
                 DialogField("С", "Необязательно", fromText, {fromText=it})
