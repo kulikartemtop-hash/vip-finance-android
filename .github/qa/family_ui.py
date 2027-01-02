@@ -166,6 +166,34 @@ def run():
     find_visible("SecondDeviceExpense",True)
     find_visible("SecondDeviceSaving",True)
     snap("family_history")
+    # Disconnect the emulator only, not the independent API client. A failed manual
+    # refresh must hide stale shared totals and show a useful way to retry.
+    top_scroll()
+    refresh_button=find_visible("Синхронизировать сейчас",True)
+    adb("shell","svc","wifi","disable")
+    adb("shell","svc","data","disable")
+    try:
+        tap(refresh_button)
+        wait_label("Не удалось связаться с сервером.",seconds=55)
+        find_visible("Повторить синхронизацию",True)
+        _,offline_nodes=dump()
+        assert not match(offline_nodes,"SecondDeviceExpense"),"Stale shared operation visible while offline"
+        assert not match(offline_nodes,"Совместные счета"),"Stale shared totals visible while offline"
+    finally:
+        adb("shell","svc","wifi","enable")
+        adb("shell","svc","data","enable")
+    # Periodic foreground refresh can race manual retry; both use the same session vault.
+    deadline=time.time()+70
+    while time.time()<deadline:
+        _,nodes=dump()
+        retry=match(nodes,"Повторить синхронизацию")
+        if retry and retry[0].get("enabled")!="false":
+            tap(retry[0]);time.sleep(2)
+        else:
+            if match(nodes,"Синхронизировать сейчас"):break
+            time.sleep(2)
+    find_visible("Синхронизировать сейчас",True)
+    find_visible("SecondDeviceExpense",True)
     # A separate business workspace is isolated by membership and type.
     b=str(uuid.uuid4())
     rpc(editor,"create",space_id=b,name=tag+"-Business",nickname="QAEditor",currency="RUB",space_type="business")
@@ -198,7 +226,7 @@ def run():
     find_visible(tag+"-Business",True)
     home()
     assert_amount("family_private_unchanged",4321)
-    return "Android unique ID login, shared space/account, second client expense/saving, exact account/budget/goal, business isolation, role revocation, session persistence, unchanged private ledger"
+    return "Android unique ID login, shared space/account, second client expense/saving, exact account/budget/goal, business isolation, role revocation, offline stale-data protection and reconnection, session persistence, unchanged private ledger"
 
 if __name__=="__main__":
     if not test("family_online_two_accounts",run):raise SystemExit(1)

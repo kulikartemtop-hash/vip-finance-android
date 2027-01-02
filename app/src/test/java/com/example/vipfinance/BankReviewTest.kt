@@ -156,4 +156,44 @@ class BankReviewTest {
         assertEquals(listOf(repayment),BankReview.similarTransactions(a.copy(income=true),account,listOf(own,repayment,repayment.copy(reimbursementDebtId=null))))
     }
 
+
+    @Test fun ambiguousMoneyAndNonCompletedAlertsNeverCreateAnOperation() {
+        for (text in listOf(
+            "Покупка 1.234 ₽", "Покупка 1,234 ₽", "Покупка 1 2345 ₽",
+            "Оплата 100 рублейОстаток", "Покупка не совершена 100 ₽",
+            "Платёж не проведён 100 ₽", "Оплатите картой 100 ₽", "Получите кешбэк 100 ₽",
+            "Предстоящий платёж 100 ₽", "Ожидает оплаты 100 ₽"
+        )) assertNull(text,parse(text))
+        assertEquals(1234.56,parse("Покупка 1 234,56 ₽")!!.amount!!,0.001)
+        assertEquals(1234.56,parse("Оплата 1\u202f234.56 руб.")!!.amount!!,0.001)
+        // Do not recover a fabricated balance suffix from malformed decimal text.
+        val validOperation=parse("Покупка 100 ₽. Баланс 1.234 ₽")!!
+        assertEquals(100.0,validOperation.amount!!,0.001)
+        assertNull(validOperation.balance)
+    }
+
+    @Test fun contradictoryMerchantCannotBeMatchedOnlyByEqualBalance() {
+        val first=parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽",now,"Push","first")!!
+        val second=parse("Покупка карта 4582 100 ₽ в Пятёрочка. Баланс 900 ₽",now+60_000,"SMS","second")!!
+        assertEquals(2,BankReview.merge(listOf(first),second).size)
+        assertEquals(2,BankReview.merge(listOf(second),first).size)
+        // Generic purchase text with the same known balance still matches one clear candidate.
+        val generic=parse("Покупка карта 4582 100 ₽. Баланс 900 ₽",now+60_000,"SMS","generic")!!
+        assertEquals(1,BankReview.merge(listOf(first),generic).size)
+    }
+
+    @Test fun equalTimeContradictoryBalancesAreNeverChosenArbitrarily() {
+        val first=parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 900 ₽",now,"SMS","a")!!
+        val second=parse("Покупка карта 4582 100 ₽ в Магнит. Баланс 800 ₽",now,"SMS","b")!!
+        for (alerts in listOf(listOf(first,second),listOf(second,first))) {
+            val recent=BankReview.visible(alerts,now+1L,24)
+            assertEquals(2,recent.size)
+            assertTrue(recent.all{ it.balanceResolved && !it.operationResolved })
+            assertTrue(BankReview.visible(alerts.map{it.copy(operationResolved=true)},now+1L,24).isEmpty())
+        }
+        // Equal time and genuinely equal balances produce at most one correction.
+        val same=second.copy(balance=first.balance)
+        assertEquals(1,BankReview.visible(listOf(first,same),now+1L,24).count{!it.balanceResolved})
+    }
+
 }

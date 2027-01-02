@@ -152,6 +152,65 @@ def delete():
     find("Облачная копия удалена.",exact=False,timeout=60)
     find("В облаке пока нет копии")
 
+
+def seed_latest_metadata():
+    # Genuine app entry point imports migrating debug prefs on an isolated device.
+    now=int(time.time()*1000)-60_000
+    month=time.localtime().tm_year*12+time.localtime().tm_mon-1
+    data={
+        "accounts":[dict(name="BackupQA",balance=1234.56,currency="RUB")],
+        "transactions":[dict(id=101,title="QASplit",amount=30,income=False,accountName="BackupQA",
+            currency="RUB",category="Покупки",timestamp=now,splitTotal=90,balanceApplied=True,
+            note="QANote\nЧек: content://qa.fixture/legacy",receiptUri="content://qa.fixture/photo"),
+            dict(id=102,title="QAReimbursement",amount=20,income=True,accountName="BackupQA",currency="RUB",
+            category="Возврат долга",timestamp=now+1,operationType="transfer",balanceApplied=True,reimbursementDebtId=110)],
+        "debts":[dict(id=110,person="QA Friend",amount=60,mine=False,interest=False,interestRate=0,
+            paid=20,currency="RUB",splitTransactionId=101)],
+        "budgets":[dict(id=201,name="QABudget",category="",accountName="BackupQA",limit=500,currency="RUB",
+            period="Месяц",rolloverStartMonth=month-1,rolloverLimits=f"{month-1}:50000",monthlyAllocationChanges=f"{month}:1200")],
+        "subscriptions":[dict(id=301,name="QASub",amount=150,currency="RUB",category="Подписки",accountName="BackupQA",
+            period="Месяц",intervalCount=3,anchorDay=15,nextDate="15.01.2030",active=True,
+            priceHistory=f"{now}|100.0|150.0|RUB|RUB|111",priceReviewed="111",priceNotified="222",priceObservedAfter=now)],
+        "cashback_rules":[dict(id=401,accountName="BackupQA",category="Продукты",percent=10,monthlyCap=75,
+            validFrom=now-86400000,validUntil=now+86400000)],
+        "smart_receipts":[dict(id=501,merchant="QAStore",timestamp=now,currency="RUB",total=90,transactionId=101,
+            fiscalKey="111:222:333",items=[dict(name="QAMilk",quantity=2,unitPrice=45,lineTotal=90,category="Продукты",unit="л")])]
+    }
+    root=ET.Element("map")
+    for k,v in data.items():ET.SubElement(root,"string",name=k).text=json.dumps(v,ensure_ascii=False)
+    for k,v in (("style","graphite_gold"),("theme","dark"),("currency","RUB")):ET.SubElement(root,"string",name=k).text=v
+    for k,v in (("v12_unified_gold_migrated","true"),("auto_backup_enabled","false"),("sms_import_enabled","false")):
+        ET.SubElement(root,"boolean",name=k,value=v)
+    adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
+    subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > shared_prefs/vip_finance.xml'"],
+        input=ET.tostring(root,encoding="utf-8",xml_declaration=True),check=True)
+    return data
+
+def check_latest_metadata(expected,local_attachment):
+    root=ET.fromstring(adb("shell","run-as",PKG,"cat","shared_prefs/vip_finance.xml"))
+    fields={
+        "transactions":[("splitTotal",101),("reimbursementDebtId",102)],
+        "debts":[("splitTransactionId",110),("paid",110),("currency",110)],
+        "budgets":[("rolloverStartMonth",201),("rolloverLimits",201),("monthlyAllocationChanges",201)],
+        "subscriptions":[("intervalCount",301),("priceHistory",301),("priceReviewed",301),("priceNotified",301),("priceObservedAfter",301)],
+        "cashback_rules":[("monthlyCap",401),("validFrom",401),("validUntil",401)],
+        "smart_receipts":[("merchant",501),("fiscalKey",501),("transactionId",501),("items",501)]
+    }
+    for key,checks in fields.items():
+        rec=root.find("./string[@name='"+key+"']")
+        if rec is None:raise AssertionError("Missing portable financial section "+key)
+        actual={row["id"]:row for row in json.loads(rec.text)}
+        wanted={row["id"]:row for row in expected[key]}
+        for field,rowid in checks:
+            if actual[rowid].get(field)!=wanted[rowid][field]:
+                raise AssertionError("Lost restored financial field "+key+"."+field)
+        if key=="transactions":
+            row=actual[101]
+            if local_attachment:
+                assert row.get("note")==wanted[101]["note"] and row.get("receiptUri")==wanted[101]["receiptUri"]
+            else:
+                assert row.get("note")=="QANote" and not row.get("receiptUri"),"Cloud restore exposed device receipt reference"
+
 def main():
     account_id=os.environ.get("FAMILY_QA_ID","")
     password=os.environ.get("FAMILY_QA_PASSWORD","")
@@ -163,10 +222,11 @@ def main():
 
     adb("install","-g","app/build/outputs/apk/debug/app-debug.apk",timeout=120)
     adb("shell","pm","clear",PKG)
+    metadata=seed_latest_metadata()
     start()
     find("ОБЩИЙ БАЛАНС",timeout=35,scrolling=False)
-    new_account("BackupQA",1234.56)
     go_home_and_check(["BackupQA"],1234.56,"backup_seed")
+    check_latest_metadata(metadata,True)
     login_and_backup(account_id,password)
     find("В облаке пока нет копии",timeout=60)
     print("PASS: Sign-in did not upload the existing personal ledger",flush=True)
@@ -180,16 +240,19 @@ def main():
     restore(wrong,wrong=True)
     home()
     go_home_and_check(["BackupQA","BackupAfterQA"],2000.0,"backup_wrong_password_unchanged")
+    check_latest_metadata(metadata,True)
     print("PASS: Wrong passphrase leaves every account and balance unchanged",flush=True)
 
     open_backup()
     restore(passphrase)
     go_home_and_check(["BackupQA"],1234.56,"backup_restored")
-    print("PASS: Correct passphrase restored the real local ledger",flush=True)
+    check_latest_metadata(metadata,False)
+    print("PASS: Correct passphrase restored full current financial metadata, never photo references",flush=True)
     open_backup()
     restore(passphrase,local=True)
     go_home_and_check(["BackupQA","BackupAfterQA"],2000.0,"backup_local_safety_restored")
-    print("PASS: Actual local encrypted safety copy returned the previous ledger",flush=True)
+    check_latest_metadata(metadata,True)
+    print("PASS: Actual local encrypted safety copy returned full previous ledger and local attachments",flush=True)
 
     open_backup()
     delete()
@@ -202,7 +265,7 @@ def main():
 if __name__=="__main__":
     try:
         main()
-        result={"name":"family_backup_ui","status":"PASS","detail":"Explicit encrypted upload, wrong password safety, real restore/revert, delete and no automatic upload."}
+        result={"name":"family_backup_ui","status":"PASS","detail":"Explicit encrypted upload, wrong password safety, current ledger metadata (split, debts, rollover, cashback limits, subscription/receipt history), local-only attachments, restore/revert, delete, no automatic upload."}
     except Exception as exc:
         # Never dump auth/backup screen, adb command arguments, or full exception
         # on failure: password/account-ID fields may be present.
