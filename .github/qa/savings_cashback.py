@@ -36,6 +36,15 @@ def widget_and_preview():
     snap("cashback_import_preview")
     click("Закрыть",bottom=True)
     return "Widget requires explicit opt-in and may be hidden; preview without automatic mutation."
+def actual_local_ocr():
+    adb("shell","am","broadcast","-n",PKG+"/.CashbackOcrQaReceiver")
+    raw=""
+    for _ in range(40):
+        raw=adb("shell","run-as",PKG,"cat","files/cashback_ocr_qa.txt",check=False)
+        if "Продукты" in raw or "ERROR:" in raw: break
+        time.sleep(1)
+    assert "Продукты" in raw and "5%" in raw,raw
+    return "Exact production OCR reads Cyrillic text and rate from locally rendered screenshot; no network upload."
 if __name__=="__main__":
-    for name,fn in [("cashback_ranking",setup),("cashback_widget_preview",widget_and_preview)]:
+    for name,fn in [("cashback_ranking",setup),("cashback_widget_preview",widget_and_preview),("cashback_actual_local_ocr",actual_local_ocr)]:
         if not test(name,fn): raise SystemExit(1)
