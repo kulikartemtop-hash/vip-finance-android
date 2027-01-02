@@ -43,7 +43,7 @@ internal object BankReview {
             val preceding = text.substring(start, match.range.first)
             preceding.lastOrNull()?.isWhitespace() != true || preceding.trimEnd().lastOrNull()?.isDigit() != true
         }
-    private val balanceLabel = Regex("(?:баланс|остаток|доступно|доступный остаток|доступные средства|available balance|balance)\\s*[:=]?\\s*", RegexOption.IGNORE_CASE)
+    private val balanceLabel = Regex("(?<![\\p{L}])(?:баланс|остаток|доступно|доступный остаток|доступные средства|available balance|balance)(?![\\p{L}])\\s*[:=]?\\s*", RegexOption.IGNORE_CASE)
     private val cardLabel = Regex("(?iu)(?:(?:карт[аыуе]?|card|сч[её]т|мир|mir|visa|mastercard)\\s*(?:[№:*xх•·-]+\\s*)*|[*xх•·]{2,}\\s*)(\\d{4})(?!\\d)")
     private val incomeWords = Regex("(?iu)(?:зачисл|пополн|поступлен|перевод от|возврат|к[эе]шб[эе]к|cashback|credit|refund)")
     private val expenseWords = Regex("(?iu)(?:покупк|оплат|списан|сняти[ея]|выдач[ааи]|перевод (?:на|по|в)|плат[её]ж|purchase|payment|debit|расход)")
