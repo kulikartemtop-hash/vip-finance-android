@@ -56,7 +56,7 @@ def fresh():
     assert bank_balance()==1000
     return "Fresh synthetic account, no network or private data."
 
-def confirmed_first_and_true_duplicate():
+def confirmed_first():
     inject("first")
     restart()
     seek("Добавить операцию?")
@@ -68,17 +68,8 @@ def confirmed_first_and_true_duplicate():
     seek("Остатки совпадают",scroll=True)
     click("Оставить как есть")
     assert bank_balance()==900
-    inject("duplicate")
-    restart()
-    seek("ОБЩИЙ БАЛАНС")
-    assert not match(dump()[1],"Добавить операцию?")
-    alerts=queue()
-    assert len(alerts)==1,alerts
-    assert alerts[0]["operationResolved"] and alerts[0]["balanceResolved"],alerts
-    assert set(alerts[0]["sources"])=={"Push","SMS"},alerts
-    assert alerts[0]["balanceObservedAt"]-alerts[0]["timestamp"]==30000,alerts
-    assert bank_balance()==900
-    return "Actual confirmation debits 100 once; Push and SMS true duplicate retains both decisions."
+    assert len(queue())==1 and queue()[0]["operationResolved"],queue()
+    return "First confirmation debits 100 once."
 
 def conflicting_second():
     inject("second")
@@ -100,7 +91,19 @@ def conflicting_second():
     seek("ОБЩИЙ БАЛАНС")
     assert not match(dump()[1],"Добавить операцию?")
     assert sum(x["decision"]=="RECORDED" for x in decisions())==2
-    return "Distinct same-merchant 100 purchase remains separately confirmable at different balance."
+    inject("duplicate")
+    restart()
+    seek("ОБЩИЙ БАЛАНС")
+    assert not match(dump()[1],"Добавить операцию?")
+    alerts=queue()
+    assert len(alerts)==2,alerts
+    duplicate=next(x for x in alerts if x["balance"]==800)
+    assert duplicate["operationResolved"] and duplicate["balanceResolved"],duplicate
+    assert set(duplicate["sources"])=={"Push","SMS"},duplicate
+    assert duplicate["balanceObservedAt"]-duplicate["timestamp"]==30000,duplicate
+    assert bank_balance()==800
+    assert sum(x["decision"]=="RECORDED" for x in decisions())==2
+    return "Distinct same-merchant purchase with conflicting balance is confirmable, then actual Push/SMS duplicate remains resolved."
 
 def stale_balance():
     inject("third")
@@ -129,7 +132,7 @@ def stale_balance():
 
 if __name__=="__main__":
     try:
-        if test("bank_accuracy_seed",fresh) and test("bank_accuracy_duplicate",confirmed_first_and_true_duplicate):
+        if test("bank_accuracy_seed",fresh) and test("bank_accuracy_first",confirmed_first):
             if test("bank_accuracy_conflicting",conflicting_second): test("bank_accuracy_stale",stale_balance)
     finally:
         (OUT/"results.json").write_text(json.dumps(RESULTS,ensure_ascii=False,indent=2))
