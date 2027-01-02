@@ -47,9 +47,19 @@ def enable_rollover():
     seek("Изменить бюджет")
     label=slow_find("Переносить остаток на следующий месяц")
     _,nodes=dump()
-    switches=[n for n in nodes if n.get("class","").endswith("Switch")]
-    assert switches, values(nodes)
+    # Compose exposes the Material3 switch as android.view.View, not a
+    # native android.widget.Switch. Locate the real checkable control at the
+    # same height and immediately to the right of its visible label.
+    label_node=match(nodes,"Переносить остаток на следующий месяц")[0]
+    lx0,ly0,lx1,ly1=bounds(label_node)
+    switches=[n for n in nodes if n.get("checkable")=="true" and n.get("clickable")=="true"
+              and n.get("enabled")=="true" and bounds(n)[0]>=lx1-5
+              and ly0<=center(n)[1]<=ly1]
+    assert len(switches)==1,(label_node.attrib,[n.attrib for n in switches])
+    assert switches[0].get("checked")=="false",switches[0].attrib
     tap(switches[0])
+    _,nodes=dump()
+    assert any(n.get("checkable")=="true" and n.get("checked")=="true" for n in nodes),values(nodes)
     snap("budget_enable_rollover")
     save()
     a,t,b=data()
