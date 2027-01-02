@@ -99,19 +99,41 @@ internal fun Operations(
         }
         VipCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(if (compact) 10.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp)) {
-                VipSectionHeader(
-                    eyebrow = "История движения",
-                    title = "Операции",
-                    subtitle = if (compact) "${ts.size} записей" else "${ts.size} записей • свайп влево — удалить, вправо — повторить",
-                    action = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(filtersOpen, { filtersOpen = !filtersOpen }, label = { Text(if (filtersOpen) "Скрыть" else "Фильтры") })
-                            Button(onClick = add, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Добавить", modifier = Modifier.size(18.dp))
-                            }
+                val historyActions: @Composable () -> Unit = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(filtersOpen, { filtersOpen = !filtersOpen }, label = { Text(if (filtersOpen) "Скрыть" else "Фильтры") })
+                        Button(onClick = add, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Добавить", modifier = Modifier.size(18.dp))
                         }
                     }
-                )
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 320.dp) {
+                        // On small displays a horizontal header squeezes the title
+                        // into one or two letters per line and leaves no usable list.
+                        // Stack controls and keep the count short so history remains visible.
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("ИСТОРИЯ ДВИЖЕНИЯ", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Операции", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${ts.size} записей", style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            historyActions()
+                        }
+                    } else {
+                        VipSectionHeader(
+                            eyebrow = "История движения",
+                            title = "Операции",
+                            subtitle = if (compact) "${ts.size} записей" else "${ts.size} записей • свайп влево — удалить, вправо — повторить",
+                            action = historyActions
+                        )
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (compact) {
                         CompactTotal("Доходы", incomeText, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))

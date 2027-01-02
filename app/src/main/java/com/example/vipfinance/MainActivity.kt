@@ -524,10 +524,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         if (rawT.splitTotal != null || rawT.reimbursementDebtId != null) return false
         if (!canRecord(rawT)) return false
         val nextSubscriptions = chargedSubscription?.let { charge ->
-            val current = subscriptions.singleOrNull { it.id == charge.id && it == charge && it.active } ?: return false
-            val advanced = subscriptionAfterCharge(current, System.currentTimeMillis())
-            if (advanced.nextDate == current.nextDate) return false
-            subscriptions.map { if (it.id == current.id) advanced else it }
+            advanceManualSubscription(subscriptions, charge, System.currentTimeMillis()) ?: run {
+                uiScope.launch { snackbarHostState.showSnackbar("Подписка изменилась или дата списания некорректна. Проверьте её настройки.") }
+                return false
+            }
         }
         val base = if (replacing == null) CoreLedger(accounts, tx, goals)
             else reverseCoreTransaction(CoreLedger(accounts, tx, goals), replacing.id, rates) ?: return false

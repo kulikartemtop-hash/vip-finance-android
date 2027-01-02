@@ -88,4 +88,18 @@ class CoreLedgerTest {
             listOf(matchingSub,matchingSub.copy(id = 11L)), "RUB", true, emptyMap(), now)
         assertEquals(200.0, pulse.reserved!!, 0.0001)
     }
+    @Test fun explicitManualPaymentMayAdvancePausedSubscriptionWithoutActivatingIt() {
+        val paused = Subscription(id = 10L, name = "QA", amount = 125.0, active = false, nextDate = "15.01.2027")
+        val unrelated = paused.copy(id = 11L, name = "Other")
+        val now = parseDateStart("10.01.2027")!!
+        val old = listOf(paused, unrelated)
+        val advanced = advanceManualSubscription(old, paused, now)!!
+        assertFalse(advanced[0].active)
+        assertEquals("15.02.2027", advanced[0].nextDate)
+        assertEquals(unrelated, advanced[1])
+        assertEquals("15.01.2027", old[0].nextDate)
+        assertNull(advanceManualSubscription(advanced, paused, now)) // stale repeated button callback
+        val invalid = paused.copy(nextDate = "not a date")
+        assertNull(advanceManualSubscription(listOf(invalid), invalid, now))
+    }
 }

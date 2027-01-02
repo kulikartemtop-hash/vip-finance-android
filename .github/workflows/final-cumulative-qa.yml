@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        suite: [design, monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout, roadmap-home, quick-entry, compact-history, analytics-sankey, analytics-drilldown, budget-dark, budget-light, budget-privacy, budget-home, family-ui, family-backup, accuracy-budgets, accuracy-split, accuracy-categorization, accuracy-bank, savings-cashback, savings-subscriptions, savings-receipts, savings-prices, core-ledger, performance, splash]
+        suite: [design, monthly, pulse, charts, bank, dialogs, reconnect, subscription1, subscription2, subscription3, subscription4, calendar-day, home-accounts, menu-layout, roadmap-home, quick-entry, compact-history, analytics-sankey, analytics-drilldown, budget-dark, budget-light, budget-privacy, budget-home, family-ui, family-backup, accuracy-budgets, accuracy-split, accuracy-categorization, accuracy-bank, savings-cashback, savings-subscriptions, savings-receipts, savings-prices, core-ledger, subscription-charge, performance, splash]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -99,6 +99,7 @@ jobs:
             savings-receipts) python3 -u .github/qa/savings_receipts.py ;;
             savings-prices) python3 -u .github/qa/savings_prices.py ;;
             core-ledger) python3 -u .github/qa/core_ledger.py ;;
+            subscription-charge) python3 -u .github/qa/core_subscription.py ;;
             performance) python3 -u .github/qa/performance_final.py ;;
             splash) PYTHONPATH=.github/qa python3 -u -c 'from financial_pulse import seed_demo; from splash_six import timed,skip,replay; from functional import seek; seed_demo(); print(timed(0)); print(timed(1)); print(timed(2)); print(skip()); seek("ОБЩИЙ БАЛАНС"); print(replay())' ;;
             *) exit 2 ;;

@@ -157,3 +157,12 @@ internal fun subscriptionChargeAccount(subscription: Subscription, accounts: Lis
     if (subscription.accountName.isNotBlank())
         accounts.singleOrNull { it.name == subscription.accountName && it.currency == subscription.currency }
     else accounts.firstOrNull { !it.hidden && it.currency == subscription.currency }
+
+/** Pausing controls forecasts, not an explicit owner's manual charge. Only the exact
+ * current subscription can advance; the caller commits this draft together with the debit. */
+internal fun advanceManualSubscription(subscriptions: List<Subscription>, selected: Subscription, now: Long): List<Subscription>? {
+    val current = subscriptions.singleOrNull { it.id == selected.id && it == selected } ?: return null
+    val advanced = subscriptionAfterCharge(current, now)
+    if (advanced.nextDate == current.nextDate) return null
+    return subscriptions.map { if (it.id == current.id) advanced else it }
+}

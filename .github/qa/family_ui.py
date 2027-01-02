@@ -84,6 +84,27 @@ def signout():
 def top_scroll():
     for _ in range(6):adb("shell","input","swipe",540,760,540,1450,300)
 
+def open_invite_dialog():
+    # The 18-second foreground sync can temporarily disable the card after
+    # its text is located. Use a fresh clickable ancestor and verify the actual dialog.
+    for _ in range(8):
+        _,nodes=dump()
+        if match(nodes,"Получить код"):return
+        find_visible("Создать приглашение",True)
+        _,nodes=dump()
+        if match(nodes,"Получить код"):return
+        matches=[n for n in match(nodes,"Создать приглашение") if n.get("text")=="Создать приглашение"]
+        target=next((p for n in matches if (p:=actionable_parent(n,nodes)) is not None and p.get("enabled")!="false"),None)
+        if target is not None and 260<bounds(target)[1]<bounds(target)[3]<dock_top(nodes)-8:
+            tap(target)
+            for _ in range(3):
+                _,nodes=dump()
+                if match(nodes,"Получить код"):return
+                time.sleep(.5)
+        else:
+            time.sleep(.8)
+    raise AssertionError("Invite dialog did not open from the enabled owner control")
+
 def run():
     owner_id,owner_pw,owner=register()
     editor_id,editor_pw,editor=register()
@@ -130,7 +151,7 @@ def run():
         rpc(owner,"resource_save",space_id=space,id=uid,kind=kind,name=name,amount_minor=amt,version=0)
     top_scroll()
     click_visible("Участники")
-    click_visible("Создать приглашение")
+    open_invite_dialog()
     click("Получить код",bottom=True)
     deadline=time.time()+35
     code=None
