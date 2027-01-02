@@ -201,7 +201,7 @@ internal fun AppUpdateDialogHost(activity: Activity?) {
                                 GlassSecondaryButton("Позже", Modifier.weight(1f)) { AppUpdater.dismiss() }
                                 GoldPrimaryButton("Обновить", Icons.Rounded.Download, Modifier.weight(1.25f)) {
                                     activity?.let {
-                                        AppUpdater.startDownload(it, state.version, state.downloadUrl, state.sizeBytes, state.releaseNotes)
+                                        AppUpdater.startDownload(it, state)
                                     }
                                 }
                             }
