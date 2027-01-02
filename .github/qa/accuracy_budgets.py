@@ -82,6 +82,18 @@ def enable_rollover():
     snap("budget_previous_month_carry")
     return "Opt-in via actual edit; original month starts with zero carry, simulated next month carries 600."
 
+def transfer_button():
+    # The TextView label remains enabled even when its clickable parent is
+    # disabled. Assert the real confirmation control (and never its text).
+    _,nodes=dump()
+    labels=[n for n in nodes if n.get("text")=="Перенести"]
+    assert len(labels)==1,values(nodes)
+    parents={child:parent for parent in nodes for child in list(parent)}
+    button=labels[0]
+    while button.get("clickable")!="true" and button in parents: button=parents[button]
+    assert button.get("clickable")=="true",button.attrib
+    return button
+
 def redistribution():
     before=data()
     go_budgets()
@@ -90,11 +102,18 @@ def redistribution():
     seek("Перераспределение бюджета")
     assert "Из: QAFood" in visible_text(dump()[1]),visible_text(dump()[1])
     edt("Сумма (RUB)",0,"2000")
-    assert seek("Перенести",bottom=True).get("enabled")=="false"
+    seek("Укажите сумму в пределах свободного остатка.")
+    invalid=transfer_button()
+    assert invalid.get("enabled")=="false",invalid.attrib
+    tap(invalid)
+    seek("Перераспределение бюджета")
+    assert data()==before,data()
     edt("Сумма (RUB)",0,"250")
     seek("После: QAFood")
     snap("budget_transfer_preview")
-    click("Перенести",bottom=True)
+    valid=transfer_button()
+    assert valid.get("enabled")=="true",valid.attrib
+    tap(valid)
     time.sleep(1)
     a,t,b=data()
     assert a==before[0] and t==before[1],(a,t)
