@@ -153,13 +153,16 @@ internal fun Budgets(
     val uniqueMatched = allMatched.distinctBy { it.id }
     val uniqueSpent = uniqueMatched.sumOf { conv(it.amount, it.currency, c, auto, rates) }
     val totalRemaining = totalLimit - totalSpent
-    val usages = current.associate { (budget, spent) -> budget.id to budgetUsage(spent, allocations.getValue(budget.id).effective) }
+    val usages = current.associate { (budget, spent) -> budget.id to allocationUsage(budget, spent, allocations.getValue(budget.id).effective) }
     val invalid = usages.values.count { !it.valid }
-    val invalidLimits = current.count { (budget, _) -> !allocations.getValue(budget.id).effective.isFinite() || allocations.getValue(budget.id).effective <= 0.0 }
+    val invalidLimits = current.count { (budget, _) -> !budget.limit.isFinite() || budget.limit <= 0.0 }
     val summary = when {
         invalidLimits > 0 -> BudgetUsage.invalid("Есть некорректные лимиты")
         invalid > 0 -> BudgetUsage.invalid("Есть бюджеты без данных")
-        else -> budgetUsage(totalSpent, totalLimit)
+        else -> if (totalLimit <= 0.0 && current.isNotEmpty()) {
+            if (totalSpent == 0.0 && totalLimit == 0.0) BudgetUsage(BudgetLevel.EXHAUSTED, "Лимит исчерпан", "—", 1f)
+            else BudgetUsage(BudgetLevel.EXCEEDED, "Лимит превышен", "—", 1f)
+        } else budgetUsage(totalSpent, totalLimit)
     }
     val exceeded = usages.values.count { it.level == BudgetLevel.EXCEEDED }
     val exhausted = usages.values.count { it.level == BudgetLevel.EXHAUSTED }
@@ -341,7 +344,7 @@ private fun BudgetRedistributionDialog(
             }
         }
         OutlinedTextField(amountText, { amountText = it }, label = { Text("Сумма (${source.currency})") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        if (result == null && amountText.isNotBlank()) Text("Укажите сумму в пределах свободного остатка (оставьте минимум 0,01 лимита).", color = MaterialTheme.colorScheme.error)
+        if (result == null && amountText.isNotBlank()) Text("Укажите сумму в пределах свободного остатка.", color = MaterialTheme.colorScheme.error)
         result?.let { updated ->
             val from = updated.first { it.id == sourceId }
             val to = updated.first { it.id == selected }

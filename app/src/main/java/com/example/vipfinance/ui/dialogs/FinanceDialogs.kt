@@ -296,7 +296,7 @@ internal fun BudgetDialog(
             ObsidianGoldButton(
                 text = if (editing == null) "Создать" else "Сохранить",
                 icon = Icons.Rounded.Check,
-                enabled = n.isNotBlank() && parsedLimit.isFinite() && parsedLimit > 0 && validCriteria && compatibleTransfer && allocation.effective.isFinite() && allocation.effective > 0,
+                enabled = n.isNotBlank() && parsedLimit.isFinite() && parsedLimit > 0 && validCriteria && compatibleTransfer && allocation.effective.isFinite() && allocation.effective >= 0,
                 modifier = Modifier.weight(1.4f),
                 onClick = { save(draft.copy(id = editing?.id ?: System.currentTimeMillis())) }
             )

@@ -98,9 +98,9 @@ internal fun redistributeBudget(budgets: List<Budget>, sourceId: Long, targetId:
     if (!isMonthlyBudget(from) || !isMonthlyBudget(to) || from.currency != to.currency) return null
     val minor = allocationMinor(amount)?.takeIf { it > 0 && kotlin.math.abs(amount - it / 100.0) < .0000001 } ?: return null
     val fromLimit = allocationMinor(budgetEffectiveLimit(from, transactions, auto, rates, now)) ?: return null
-    val toLimit = allocationMinor(budgetEffectiveLimit(to, transactions, auto, rates, now)) ?: return null
+    if (allocationMinor(budgetEffectiveLimit(to, transactions, auto, rates, now)) == null || to.limit <= 0.0) return null
     val spent = budgetMatchingTransactions(from, transactions, now).map { allocationExpenseMinor(it, from, auto, rates) }
-    if (spent.any { it == null } || fromLimit - spent.filterNotNull().sum() < minor || fromLimit - minor < 1 || toLimit < 1) return null
+    if (spent.any { it == null } || fromLimit - spent.filterNotNull().sum() < minor || fromLimit - minor < 0) return null
     val month = allocationMonth(now)
     fun change(b: Budget, d: Long): Budget? {
         val entries = allocationEntries(b.monthlyAllocationChanges).toMutableMap()
@@ -112,4 +112,15 @@ internal fun redistributeBudget(budgets: List<Budget>, sourceId: Long, targetId:
     val changedSource = change(from, -minor) ?: return null
     val changedTarget = change(to, minor) ?: return null
     return budgets.map { if (it.id == sourceId) changedSource else if (it.id == targetId) changedTarget else it }
+}
+
+/** A deliberate zero or late-adjustment shortfall is different from an invalid
+ * imported base limit. No ratio is invented when the denominator is nonpositive. */
+internal fun allocationUsage(budget: Budget, spent: Double, effective: Double): BudgetUsage {
+    if (budget.limit > 0 && budget.limit.isFinite() && spent.isFinite() && spent >= 0.0 && effective.isFinite() && effective <= 0.0 &&
+        (budget.rolloverStartMonth > 0 || budget.monthlyAllocationChanges.isNotBlank())) {
+        return if (spent == 0.0 && effective == 0.0) BudgetUsage(BudgetLevel.EXHAUSTED, "Лимит исчерпан", "—", 1f)
+        else BudgetUsage(BudgetLevel.EXCEEDED, "Лимит превышен", "—", 1f)
+    }
+    return budgetUsage(spent,effective)
 }

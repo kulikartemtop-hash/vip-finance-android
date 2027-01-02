@@ -40,6 +40,19 @@ class BudgetAllocationTest {
         assertNull(redistributeBudget(moved,1,1,5.0,tx,false,emptyMap(),date(1,5)))
         assertNull(redistributeBudget(listOf(a,b.copy(currency="USD")),1,2,5.0,tx,false,emptyMap(),date(1,5)))
     }
+    @Test fun fullTransferAndLateEditsAreNotInventedPercentages() {
+        val a=configureBudgetAllocation(null,budget(1,"Food"),true,date(1))
+        val b=budget(2,"Fuel")
+        val moved=redistributeBudget(listOf(a,b),1,2,1000.0,emptyList(),false,emptyMap(),date(1))!!
+        assertEquals(0.0,budgetEffectiveLimit(moved[0],emptyList(),false,emptyMap(),date(1)),.001)
+        assertEquals(BudgetLevel.EXHAUSTED,allocationUsage(moved[0],0.0,0.0).level)
+        assertEquals(BudgetLevel.EXCEEDED,allocationUsage(moved[0],10.0,0.0).level)
+        assertEquals(BudgetLevel.INVALID,allocationUsage(a.copy(limit=0.0),0.0,0.0).level)
+        val later=redistributeBudget(listOf(a,b),1,2,1500.0,emptyList(),false,emptyMap(),date(2))!!
+        val late=listOf(expense(3,1,1000.0))
+        assertEquals(-500.0,budgetEffectiveLimit(later[0],late,false,emptyMap(),date(2)),.001)
+        assertEquals(BudgetLevel.EXCEEDED,allocationUsage(later[0],0.0,-500.0).level)
+    }
     @Test fun missingRateNeverCreatesCarryAndLegacyBudgetRemainsUnchanged() {
         val initial=budget(1,"Food")
         val b=configureBudgetAllocation(null,initial,true,date(1))

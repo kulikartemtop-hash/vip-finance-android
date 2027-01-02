@@ -172,7 +172,7 @@ internal fun calculateFinancialPulse(
     val budgetRisks = budgets.mapNotNull { b ->
         val effectiveLimit = budgetEffectiveLimit(b, transactions, autoConversion, rates, now)
         if (!effectiveLimit.isFinite()) return@mapNotNull PulseBudgetRisk(b.name, 0.0, 0.0, false)
-        if (effectiveLimit <= 0.0) return@mapNotNull null
+        if (effectiveLimit <= 0.0) return@mapNotNull if (b.limit > 0.0) PulseBudgetRisk(b.name, 0.0, 0.0, false) else null
         val matching = budgetMatchingTransactions(b, transactions, now)
         val converted = matching.map { pulseConversion(it.amount, it.currency, b.currency, autoConversion, rates) }
         if (converted.any { it == null }) return@mapNotNull PulseBudgetRisk(b.name, 0.0, 0.0, false)
