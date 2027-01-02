@@ -73,7 +73,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
     /** Both the transaction rows and the account/goal balances commit together. */
     internal fun persistCoreLedger(items: List<Transaction>, entities: Map<String, String>): Boolean = runCatching {
         inWriteTransaction {
-            replaceAllTransactions(items, strict = true)
+            persistTransactionDelta(items)
             entities.forEach { (key, json) -> putEntityJson(key, json, strict = true) }
         }
         true
@@ -155,7 +155,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
         }.onFailure { if (strict) throw it }
     }
 
-    fun loadAllTransactions(): List<Transaction>? {
+    fun loadAllTransactions(strict: Boolean = false): List<Transaction>? {
         return runCatching {
             val hasRow = readableDatabase.rawQuery("SELECT COUNT(*) FROM entity_store WHERE entity_key = 'tx_migrated'", null).use {
                 it.moveToFirst() && it.getInt(0) > 0
@@ -195,7 +195,54 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
                 }
             }
             list
-        }.getOrNull()
+        }.getOrElse { if (strict) throw it else null }
+    }
+
+    /** The ordinary path updates only touched rows; migration/import still replace the complete table. */
+    private fun persistTransactionDelta(items: List<Transaction>) {
+        require(items.map { it.id }.distinct().size == items.size)
+        val current = loadAllTransactions(strict = true)
+        if (current == null) {
+            replaceAllTransactions(items, strict = true)
+            return
+        }
+        val database = writableDatabase
+        val oldById = current.associateBy { it.id }
+        val newIds = items.mapTo(hashSetOf()) { it.id }
+        current.filterNot { it.id in newIds }.forEach {
+            check(database.delete("tx_records", "id = ?", arrayOf(it.id.toString())) == 1)
+        }
+        val cv = ContentValues()
+        items.filter { oldById[it.id] != it }.forEach { t ->
+            populateTransactionValues(cv, t)
+            check(database.insertWithOnConflict("tx_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+        }
+    }
+
+    private fun populateTransactionValues(cv: ContentValues, t: Transaction) {
+        cv.clear()
+        cv.put("id", t.id)
+        cv.put("title", t.title)
+        cv.put("amount", t.amount)
+        cv.put("income", if (t.income) 1 else 0)
+        cv.put("account_name", t.accountName)
+        cv.put("category", t.category)
+        cv.put("timestamp", t.timestamp)
+        cv.put("currency", t.currency)
+        cv.put("operation_type", t.operationType)
+        cv.put("to_account_name", t.toAccountName)
+        cv.put("note", t.note)
+        cv.put("repeat_rule", t.repeat)
+        cv.put("tags", t.tags)
+        if (t.transferTargetAmount != null) cv.put("transfer_target_amount", t.transferTargetAmount) else cv.putNull("transfer_target_amount")
+        if (t.recurringId != null) cv.put("recurring_id", t.recurringId) else cv.putNull("recurring_id")
+        cv.put("balance_applied", if (t.balanceApplied) 1 else 0)
+        cv.put("receipt_uri", t.receiptUri)
+        if (t.roundUpGoalId != null) cv.put("roundup_goal_id", t.roundUpGoalId) else cv.putNull("roundup_goal_id")
+        if (t.roundUpDebit != null) cv.put("roundup_debit", t.roundUpDebit) else cv.putNull("roundup_debit")
+        if (t.roundUpCredit != null) cv.put("roundup_credit", t.roundUpCredit) else cv.putNull("roundup_credit")
+        if (t.splitTotal != null) cv.put("split_total", t.splitTotal) else cv.putNull("split_total")
+        if (t.reimbursementDebtId != null) cv.put("reimbursement_debt_id", t.reimbursementDebtId) else cv.putNull("reimbursement_debt_id")
     }
 
     fun replaceAllTransactions(items: List<Transaction>, strict: Boolean = false) {
@@ -207,29 +254,7 @@ class VipFinanceDatabase private constructor(context: Context, databaseName: Str
                 db.delete("tx_records", null, null)
                 val cv = ContentValues()
                 items.forEach { t ->
-                    cv.clear()
-                    cv.put("id", t.id)
-                    cv.put("title", t.title)
-                    cv.put("amount", t.amount)
-                    cv.put("income", if (t.income) 1 else 0)
-                    cv.put("account_name", t.accountName)
-                    cv.put("category", t.category)
-                    cv.put("timestamp", t.timestamp)
-                    cv.put("currency", t.currency)
-                    cv.put("operation_type", t.operationType)
-                    cv.put("to_account_name", t.toAccountName)
-                    cv.put("note", t.note)
-                    cv.put("repeat_rule", t.repeat)
-                    cv.put("tags", t.tags)
-                    if (t.transferTargetAmount != null) cv.put("transfer_target_amount", t.transferTargetAmount) else cv.putNull("transfer_target_amount")
-                    if (t.recurringId != null) cv.put("recurring_id", t.recurringId) else cv.putNull("recurring_id")
-                    cv.put("balance_applied", if (t.balanceApplied) 1 else 0)
-                    cv.put("receipt_uri", t.receiptUri)
-                    if (t.roundUpGoalId != null) cv.put("roundup_goal_id", t.roundUpGoalId) else cv.putNull("roundup_goal_id")
-                    if (t.roundUpDebit != null) cv.put("roundup_debit", t.roundUpDebit) else cv.putNull("roundup_debit")
-                    if (t.roundUpCredit != null) cv.put("roundup_credit", t.roundUpCredit) else cv.putNull("roundup_credit")
-                    if (t.splitTotal != null) cv.put("split_total", t.splitTotal) else cv.putNull("split_total")
-                    if (t.reimbursementDebtId != null) cv.put("reimbursement_debt_id", t.reimbursementDebtId) else cv.putNull("reimbursement_debt_id")
+                    populateTransactionValues(cv, t)
                     check(db.insertWithOnConflict("tx_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
                 }
                 val marker = ContentValues().apply {

@@ -173,8 +173,18 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                 reimbursementDebtId = if (o.has("reimbursementDebtId") && !o.isNull("reimbursementDebtId")) o.optLong("reimbursementDebtId") else null
             )
         }
-        db.replaceAllTransactions(legacy)
-        return legacy
+        // Repair duplicate legacy IDs before SQLite's primary key can overwrite one.
+        // Keep the original raw payload as recovery evidence; historical ambiguous links
+        // continue pointing at the first legacy ID instead of guessing.
+        val normalized = normalizeTransactionIds(legacy)
+        if (normalized != legacy) {
+            val raw = prefs.getString("transactions", null) ?: db.getEntityJson("transactions")
+            if (raw != null && !prefs.contains("recovery_duplicate_transactions"))
+                prefs.edit().putString("recovery_duplicate_transactions", raw).commit()
+        }
+        if (runCatching { db.replaceAllTransactions(normalized, strict = true) }.isSuccess && normalized != legacy)
+            prefs.edit().putString("transactions", transactionsJson(normalized)).apply()
+        return normalized
     }
 
     fun saveTransactions(items: List<Transaction>) {
@@ -264,9 +274,13 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         return result.getOrDefault(false)
     }
 
-    internal fun saveCoreLedger(accounts: List<Account>, transactions: List<Transaction>, goals: List<Goal>): Boolean = runCatching {
+    internal fun saveCoreLedger(accounts: List<Account>, transactions: List<Transaction>, goals: List<Goal>,
+        subscriptions: List<Subscription>? = null): Boolean = runCatching {
         require(accounts.map { it.name }.distinct().size == accounts.size)
-        val entities = mapOf("accounts" to accountsJson(accounts), "goals" to goalsJson(goals))
+        val entities = buildMap {
+            put("accounts", accountsJson(accounts)); put("goals", goalsJson(goals))
+            subscriptions?.let { put("subscriptions", subscriptionsJson(it)) }
+        }
         val txPayload = transactionsJson(transactions)
         if (!db.persistCoreLedger(transactions, entities)) return false
         // SQLite is canonical. The preference mirror is updated as one editor only after commit.
@@ -320,11 +334,11 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         Subscription(o.optLong("id", System.currentTimeMillis()), o.optString("name"), o.optDouble("amount"), o.optString("currency", "RUB"), o.optString("category", "Подписки"), o.optString("accountName", ""), o.optString("period", "Месяц"), o.optString("nextDate", ""), o.optBoolean("active", true), o.optString("icon", "subscriptions"), o.optString("color", "#D9B86C"), o.optInt("intervalCount", 1).coerceIn(1, MAX_SUBSCRIPTION_INTERVAL), o.optInt("anchorDay", 0).coerceIn(0, 31), o.optString("priceHistory", ""), o.optString("priceReviewed", ""), o.optString("priceNotified", ""), o.optLong("priceObservedAfter", 0))
     }
 
-    fun saveSubscriptions(items: List<Subscription>) {
-        val a = JSONArray()
-        items.forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("priceHistory", x.priceHistory); put("priceReviewed", x.priceReviewed); put("priceNotified", x.priceNotified); put("priceObservedAfter", x.priceObservedAfter); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) }
-        writeEntityRaw("subscriptions", a.toString())
-    }
+    fun saveSubscriptions(items: List<Subscription>) = writeEntityRaw("subscriptions", subscriptionsJson(items))
+
+    private fun subscriptionsJson(items: List<Subscription>): String = JSONArray().apply {
+        items.forEach { x -> put(JSONObject().apply { put("id", x.id); put("name", x.name); put("amount", x.amount); put("currency", x.currency); put("category", x.category); put("accountName", x.accountName); put("period", x.period); put("intervalCount", subscriptionInterval(x)); put("anchorDay", x.anchorDay); put("priceHistory", x.priceHistory); put("priceReviewed", x.priceReviewed); put("priceNotified", x.priceNotified); put("priceObservedAfter", x.priceObservedAfter); put("nextDate", x.nextDate); put("active", x.active); put("icon", x.icon); put("color", x.color) }) }
+    }.toString()
 
     // --- v13 NEW ENTITIES ---
     fun loadAutoCategoryRules(): List<AutoCategoryRule> = loadList("auto_cat_rules") { o ->
@@ -402,16 +416,15 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         )
     }.getOrDefault(EnvelopeConfig())
 
-    fun saveEnvelopeConfig(cfg: EnvelopeConfig) {
-        val j = JSONObject().apply {
-            put("needsPct", cfg.needsPct)
-            put("wantsPct", cfg.wantsPct)
-            put("savingsPct", cfg.savingsPct)
-            put("needsCategories", JSONArray(cfg.needsCategories.toList()))
-            put("wantsCategories", JSONArray(cfg.wantsCategories.toList()))
-        }.toString()
-        writeEntityRaw("envelope_config", j)
+    private fun envelopeConfigJson(cfg: EnvelopeConfig): JSONObject = JSONObject().apply {
+        put("needsPct", cfg.needsPct)
+        put("wantsPct", cfg.wantsPct)
+        put("savingsPct", cfg.savingsPct)
+        put("needsCategories", JSONArray(cfg.needsCategories.toList()))
+        put("wantsCategories", JSONArray(cfg.wantsCategories.toList()))
     }
+
+    fun saveEnvelopeConfig(cfg: EnvelopeConfig) = writeEntityRaw("envelope_config", envelopeConfigJson(cfg).toString())
 
     // --- SETTINGS ---
     private fun ensureUnifiedPaletteMigration() {
@@ -627,6 +640,11 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
             require(root.optString("format") == "VIP Finance backup")
             // A truncated wrapper containing only the format marker must never erase the ledger.
             require(root.optJSONArray("accounts") != null && root.optJSONArray("transactions") != null)
+            val arrays = listOf("accounts", "transactions", "categories", "budgets", "debts", "goals", "reminders",
+                "quickTemplates", "subscriptions", "cashbackRules", "autoCategoryRules", "autoCategoryChanges",
+                "shoppingItems", "projects", "smartReceipts")
+            require(arrays.all { !root.has(it) || root.optJSONArray(it) != null })
+            require(listOf("settings", "envelopeConfig").all { !root.has(it) || root.optJSONObject(it) != null })
             importInProgress.set(true)
             try {
                 db.inWriteTransaction {
@@ -689,6 +707,14 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
                         q.optJSONObject("rates")?.let { robj -> saveRates(buildMap { robj.keys().forEach { k -> put(k, robj.optDouble(k)) } }) }
                         if (q.has("ratesTime")) prefs.edit().putLong("rates_time", q.optLong("ratesTime")).apply()
                     }
+                    root.optJSONObject("envelopeConfig")?.let { e ->
+                        val needs = e.getInt("needsPct"); val wants = e.getInt("wantsPct"); val savings = e.getInt("savingsPct")
+                        val n = e.getJSONArray("needsCategories"); val w = e.getJSONArray("wantsCategories")
+                        require(needs in 10..80 && wants in 5..80 && savings in 5..80)
+                        saveEnvelopeConfig(EnvelopeConfig(needs, wants, savings,
+                            (0 until n.length()).map { n.getString(it) }.toSet(),
+                            (0 until w.length()).map { w.getString(it) }.toSet()))
+                    }
                     saveSmartReceipts(incomingReceipts)
                     true
                 }
@@ -719,6 +745,7 @@ class FinanceStore(context: Context, private val guestSession: Boolean = false) 
         root.put("smartReceipts", JSONArray().apply { loadSmartReceipts().forEach { put(receiptJson(it)) } })
         root.put("shoppingItems", arr { a -> loadShoppingItems().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("estimatedPrice", x.estimatedPrice); put("checked", x.checked); put("category", x.category) }) } })
         root.put("projects", arr { a -> loadProjects().forEach { x -> a.put(JSONObject().apply { put("id", x.id); put("name", x.name); put("budget", x.budget); put("currency", x.currency); put("tag", x.tag); put("active", x.active); put("createdAt", x.createdAt) }) } })
+        root.put("envelopeConfig", envelopeConfigJson(loadEnvelopeConfig()))
         root.put("settings", JSONObject().apply {
             put("currency", loadCurrency()); put("autoConversion", loadAutoConversion())
             put("theme", loadTheme()); put("style", loadStyle()); put("bgStyle", loadBackgroundStyle())

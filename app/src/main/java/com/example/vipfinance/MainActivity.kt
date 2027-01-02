@@ -474,22 +474,29 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         return false
     }
 
-    fun commitCoreLedger(next: CoreLedger): Boolean {
-        if (!s.saveCoreLedger(next.accounts, next.transactions, next.goals)) {
+    fun commitCoreLedger(next: CoreLedger, nextSubscriptions: List<Subscription>? = null): Boolean {
+        if (!s.saveCoreLedger(next.accounts, next.transactions, next.goals, nextSubscriptions)) {
             uiScope.launch { snackbarHostState.showSnackbar("Не удалось сохранить операцию. Балансы не изменены.") }
             return false
         }
         accounts = next.accounts
         tx = next.transactions
         goals = next.goals
+        nextSubscriptions?.let { subscriptions = it }
         if (!guestMode) BalanceWidget.updateAll(context)
         return true
     }
 
     fun record(rawT: Transaction, restoreAllocation: Boolean, applyRoundUp: Boolean = true, allowAutoCategory: Boolean = true,
-        replacing: Transaction? = null, directGoal: Goal? = null): Boolean {
+        replacing: Transaction? = null, directGoal: Goal? = null, chargedSubscription: Subscription? = null): Boolean {
         if (rawT.splitTotal != null || rawT.reimbursementDebtId != null) return false
         if (!canRecord(rawT)) return false
+        val nextSubscriptions = chargedSubscription?.let { charge ->
+            val current = subscriptions.singleOrNull { it.id == charge.id && it == charge && it.active } ?: return false
+            val advanced = subscriptionAfterCharge(current, System.currentTimeMillis())
+            if (advanced.nextDate == current.nextDate) return false
+            subscriptions.map { if (it.id == current.id) advanced else it }
+        }
         val base = if (replacing == null) CoreLedger(accounts, tx, goals)
             else reverseCoreTransaction(CoreLedger(accounts, tx, goals), replacing.id, rates) ?: return false
         var nextAccounts = base.accounts
@@ -508,7 +515,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             roundUpGoalId = null, roundUpDebit = null, roundUpCredit = null
         )
         var stored = if (normalized.operationType == "transfer" && target != null)
-            normalized.copy(transferTargetAmount = normalized.transferTargetAmount ?: ExchangeRates.convert(normalized.amount, source.currency, target.currency, rates))
+            normalized.copy(transferTargetAmount = normalized.transferTargetAmount ?: (normalized.amount * (rateFactor(source.currency, target.currency, rates) ?: return false)))
         else normalized
         if (stored.repeat != "Не повторять" && stored.recurringId == null) stored = stored.copy(recurringId = stored.id)
         var roundUpMessage: String? = null
@@ -567,7 +574,7 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
         // Write undo evidence before an automatic category; stale evidence is pruned on startup.
         val priorCategoryHistory = categoryChanges
         if (categoryRule != null) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id } + categoryChange(rawT, stored, categoryRule))
-        if (!commitCoreLedger(CoreLedger(nextAccounts, base.transactions + stored, nextGoals))) {
+        if (!commitCoreLedger(CoreLedger(nextAccounts, base.transactions + stored, nextGoals), nextSubscriptions)) {
             if (categoryRule != null) saveCategoryHistory(priorCategoryHistory)
             return false
         }
@@ -713,10 +720,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             var updatedAccounts = accounts
             var generatedAny = false
             var nextTransactionId = maxOf(now, (tx.maxOfOrNull { it.id } ?: 0L) + 1L)
-            tx.filter { it.operationType != "transfer" && it.recurringId != null }.groupBy { it.recurringId!! }.forEach { (seriesId, entries) ->
-                var latest = entries.maxWithOrNull(compareBy<Transaction> { it.timestamp }.thenBy { it.id }) ?: return@forEach
-                if (latest.repeat == "Не повторять" || latest.splitTotal != null || latest.reimbursementDebtId != null ||
-                    transactionValidationError(latest, updatedAccounts, rates) != null) return@forEach
+            activeRecurringSeeds(tx).forEach { seed ->
+                var latest = seed
+                val seriesId = latest.recurringId ?: latest.id
+                if (transactionValidationError(latest, updatedAccounts, rates) != null) return@forEach
                 var next = nextRecurringTimestamp(latest.timestamp, latest.repeat)
                 var count = 0
                 while (next <= now && count < 12) {
@@ -1100,22 +1107,23 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     onToggleActive = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) it.copy(active = !it.active) else it }; s.saveSubscriptions(subscriptions) },
                                     onDelete = { sub -> subscriptions = subscriptions.filterNot { it.id == sub.id }; s.saveSubscriptions(subscriptions) },
                                     onChargeNow = { sub ->
-                                        val targetAcc = accounts.firstOrNull { it.name == sub.accountName } ?: accounts.firstOrNull { !it.hidden } ?: accounts.firstOrNull()
-                                        if (targetAcc != null) {
-                                            add(Transaction(
-                                                id = System.currentTimeMillis(),
-                                                title = sub.name,
-                                                amount = sub.amount,
-                                                income = false,
-                                                accountName = targetAcc.name,
-                                                category = sub.category,
-                                                timestamp = System.currentTimeMillis(),
-                                                currency = targetAcc.currency,
-                                                operationType = "expense",
-                                                note = "Списание подписки (${subscriptionPeriodLabel(sub)})"
-                                            ))
-                                            subscriptions = subscriptions.map { if (it.id == sub.id) subscriptionAfterCharge(it, System.currentTimeMillis()) else it }
-                                            s.saveSubscriptions(subscriptions)
+                                        // The subscription price is denominated in its saved currency;
+                                        // never debit the same number of units from a different currency.
+                                        val targetAcc = subscriptionChargeAccount(sub, accounts)
+                                        if (targetAcc == null) {
+                                            uiScope.launch { snackbarHostState.showSnackbar("Выберите счёт в валюте подписки") }
+                                        } else if (record(Transaction(
+                                            id = System.currentTimeMillis(),
+                                            title = sub.name,
+                                            amount = sub.amount,
+                                            income = false,
+                                            accountName = targetAcc.name,
+                                            category = sub.category,
+                                            timestamp = System.currentTimeMillis(),
+                                            currency = sub.currency,
+                                            operationType = "expense",
+                                            note = "Списание подписки (${subscriptionPeriodLabel(sub)})"
+                                        ), false, allowAutoCategory = false, chargedSubscription = sub)) {
                                             uiScope.launch { snackbarHostState.showSnackbar("Списано: ${sub.name} (−${money(sub.amount, targetAcc.currency)})") }
                                         }
                                     }

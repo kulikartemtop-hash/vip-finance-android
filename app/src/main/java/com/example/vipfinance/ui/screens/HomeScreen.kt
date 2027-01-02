@@ -443,7 +443,7 @@ internal fun Home(
                             } else {
                                 budgets.take(3).forEach { budget ->
                                     val spent = budgetSpent(budget, transactions, auto, r)
-                                    val spentInDisplay = conv(spent, budget.currency, c, auto, r)
+                                    val spentInDisplay = budgetCurrencyAmount(spent, budget.currency, c, auto, r)
                                     val effectiveLimit = budgetEffectiveLimit(budget, transactions, auto, r, pulseNow)
                                     val remaining = effectiveLimit - spent
                                     val usage = allocationUsage(budget, spent, effectiveLimit)
@@ -461,8 +461,8 @@ internal fun Home(
                                             val remainder = when {
                                                 !usage.valid -> null
                                                 usage.level == BudgetLevel.EXHAUSTED -> 0.0
-                                                usage.level == BudgetLevel.EXCEEDED -> conv(-remaining, budget.currency, c, auto, r)
-                                                else -> conv(remaining, budget.currency, c, auto, r)
+                                                usage.level == BudgetLevel.EXCEEDED -> budgetCurrencyAmount(-remaining, budget.currency, c, auto, r)
+                                                else -> budgetCurrencyAmount(remaining, budget.currency, c, auto, r)
                                             }
                                             Text(when {
                                                 hideBalances -> "Остаток ••••••"

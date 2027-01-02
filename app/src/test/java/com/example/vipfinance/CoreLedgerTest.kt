@@ -55,4 +55,37 @@ class CoreLedgerTest {
         val hiddenSplit = base.copy(splitTotal = 300.0, balanceApplied = false)
         assertNull(postDueCoreTransactions(CoreLedger(listOf(a,b), listOf(hiddenSplit), emptyList()), emptyMap(), 11L))
     }
+    @Test fun stoppedRecurringSeriesDoesNotResurrectAndHistoryIsNotMultiplied() {
+        val early = base.copy(recurringId = 50L, repeat = "Ежемесячно", timestamp = 5L)
+        val later = early.copy(id = 2L, timestamp = 10L)
+        assertEquals(listOf(later), activeRecurringSeeds(listOf(early, later)))
+        val stopped = later.copy(repeat = "Не повторять")
+        assertTrue(activeRecurringSeeds(listOf(early, stopped)).isEmpty())
+    }
+
+    @Test fun noUnknownForeignCurrencyMayBeCountedAsNominalBudgetAmount() {
+        val now = parseDateStart("10.01.2027")!!
+        val budget = Budget(name = "Food", category = "Food", limit = 1000.0, currency = "RUB")
+        val t = base.copy(amount = 10.0, category = "Food", timestamp = now, currency = "USD")
+        assertTrue(budgetSpent(budget, listOf(t), false, mapOf("RUB" to 100.0, "USD" to 1.0), now).isNaN())
+        assertTrue(budgetSpent(budget, listOf(t), true, emptyMap(), now).isNaN())
+        assertEquals(1000.0, budgetSpent(budget, listOf(t), true, mapOf("RUB" to 100.0, "USD" to 1.0), now), 0.0001)
+    }
+
+    @Test fun differentSubscriptionCurrencyCannotDebitWrongAccountAndPlannedCoverageIsOneToOne() {
+        val sub = Subscription(id = 10L, name = "Service", amount = 100.0, currency = "RUB", accountName = "B", nextDate = "15.01.2027")
+        assertNull(subscriptionChargeAccount(sub, listOf(a,b)))
+        assertNull(subscriptionChargeAccount(sub.copy(accountName = "Missing"), listOf(a,b)))
+        assertEquals(a, subscriptionChargeAccount(sub.copy(accountName = ""), listOf(b,a)))
+        val first = parseDateStart("15.01.2027")!!
+        val now = parseDateStart("10.01.2027")!!
+        val end = parseDateEnd("31.01.2027")!!
+        val planned = base.copy(title = "Service", amount = 100.0, accountName = "A", timestamp = first, balanceApplied = false)
+        val matchingSub = sub.copy(accountName = "A")
+        assertEquals(2, subscriptionPayments(listOf(matchingSub,matchingSub.copy(id = 11L)), listOf(planned), now, end, now).size)
+        assertEquals(1, subscriptionPayments(listOf(matchingSub,matchingSub.copy(id = 11L)), listOf(planned), now, end, now, coverPlanned = true).size)
+        val pulse = calculateFinancialPulse(listOf(a), listOf(planned), emptyList(), emptyList(), emptyList(),
+            listOf(matchingSub,matchingSub.copy(id = 11L)), "RUB", true, emptyMap(), now)
+        assertEquals(200.0, pulse.reserved!!, 0.0001)
+    }
 }

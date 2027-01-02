@@ -87,15 +87,15 @@ fun FlowCenter(
         else -> monthStart
     }
     val typed = transactions.filter { it.operationType != "transfer" && it.income == incomeMode }
-    val recurring = typed.filter { it.repeat.isNotBlank() && it.repeat != "Не повторять" }
-    val period = typed.filter { it.timestamp >= rangeStart && it.timestamp <= now.timeInMillis }
+    val recurring = activeRecurringSeeds(transactions).filter { it.income == incomeMode }
+    val period = typed.filter { it.balanceApplied && it.timestamp >= rangeStart && it.timestamp <= now.timeInMillis }
     val filtered = (if (showRecurring) recurring else period).filter {
         (search.isBlank() || it.title.contains(search, true) || it.category.contains(search, true) || it.accountName.contains(search, true) || it.note.contains(search, true)) &&
         (categoryFilter == "Все" || it.category == categoryFilter)
     }.sortedByDescending { it.timestamp }
     val total = period.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
     val todayStart = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-    val todayTotal = typed.filter { it.timestamp >= todayStart && it.timestamp <= now.timeInMillis }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
+    val todayTotal = typed.filter { it.balanceApplied && it.timestamp >= todayStart && it.timestamp <= now.timeInMillis }.sumOf { conv(it.amount, it.currency, currency, auto, rates) }
     val categoryTotals = period.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { conv(it.amount, it.currency, currency, auto, rates) } }.toList().sortedByDescending { it.second }
     val peak = categoryTotals.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
     val elapsedDays = now.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)

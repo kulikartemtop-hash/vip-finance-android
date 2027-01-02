@@ -86,9 +86,17 @@ internal fun budgetPeriodBounds(period: String, now: Long = System.currentTimeMi
     return BudgetPeriodBounds(start.timeInMillis, end.timeInMillis)
 }
 
+/** Budget amounts require like currency units; unavailable FX yields an unknown limit usage. */
+internal fun budgetCurrencyAmount(amount: Double, from: String, to: String, auto: Boolean, rates: Map<String, Double>): Double {
+    if (!amount.isFinite()) return Double.NaN
+    if (from == to) return amount
+    if (!auto) return Double.NaN
+    return rateFactor(from, to, rates)?.let { factor -> (amount * factor).takeIf { it.isFinite() } } ?: Double.NaN
+}
+
 internal fun budgetSpent(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double =
     budgetMatchingTransactions(budget, transactions, now)
-        .sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
+        .sumOf { budgetCurrencyAmount(it.amount, it.currency, budget.currency, auto, rates) }
 
 internal fun budgetHistoricalAverage(budget: Budget, transactions: List<Transaction>, auto: Boolean, rates: Map<String, Double>, now: Long = System.currentTimeMillis()): Double {
     val current = budgetPeriodBounds(budget.period, now)
@@ -103,7 +111,7 @@ internal fun budgetHistoricalAverage(budget: Budget, transactions: List<Transact
         else -> historyStart.add(Calendar.MONTH, -periods)
     }
     val total = budgetTransactionsInRange(budget, transactions, historyStart.timeInMillis, current.start, now)
-        .sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
+        .sumOf { budgetCurrencyAmount(it.amount, it.currency, budget.currency, auto, rates) }
     return total / periods
 }
 

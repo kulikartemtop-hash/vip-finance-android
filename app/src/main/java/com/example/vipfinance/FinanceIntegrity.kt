@@ -141,3 +141,19 @@ internal fun postDueCoreTransactions(ledger: CoreLedger, rates: Map<String, Doub
     }
     return if (posted.isEmpty()) null else ledger.copy(accounts = accounts, transactions = transactions)
 }
+
+/** One live seed per series; a latest edited occurrence with repeat disabled stops the series. */
+internal fun activeRecurringSeeds(transactions: List<Transaction>): List<Transaction> =
+    transactions.filter { it.recurringId != null || (it.repeat.isNotBlank() && it.repeat != "Не повторять") }
+        .groupBy { it.recurringId ?: it.id }.values.mapNotNull { entries ->
+            entries.maxWithOrNull(compareBy<Transaction> { it.timestamp }.thenBy { it.id })
+                ?.takeIf { it.operationType != "transfer" && it.repeat.isNotBlank() && it.repeat != "Не повторять" &&
+                    it.splitTotal == null && it.reimbursementDebtId == null }
+        }
+
+/** Subscription amounts are not interchangeable between currencies; if no account
+ * was selected, use a matching visible account rather than another currency. */
+internal fun subscriptionChargeAccount(subscription: Subscription, accounts: List<Account>): Account? =
+    if (subscription.accountName.isNotBlank())
+        accounts.singleOrNull { it.name == subscription.accountName && it.currency == subscription.currency }
+    else accounts.firstOrNull { !it.hidden && it.currency == subscription.currency }

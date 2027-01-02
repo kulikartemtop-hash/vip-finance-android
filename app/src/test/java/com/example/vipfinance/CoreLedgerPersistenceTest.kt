@@ -82,12 +82,63 @@ class CoreLedgerPersistenceTest {
         val funded = goals.map { it.copy(saved = 100.0) }
         assertTrue(store.saveCoreLedger(accounts, listOf(deposit), funded))
         store.saveCashbackRules(listOf(rule))
+        val envelope = EnvelopeConfig(40, 35, 25, setOf("Food"), setOf("Trips"))
+        store.saveEnvelopeConfig(envelope)
         val backup = store.exportBackupJson()
         store.resetAllData()
         assertTrue(store.importBackupJson(backup))
         assertEquals(rule, store.loadCashbackRules().single())
         assertEquals(deposit, store.loadTransactions().single())
         assertEquals(funded, store.loadGoals())
+        assertEquals(envelope, store.loadEnvelopeConfig())
+        store.resetAllData()
+    }
+    @Test fun updatingCoreLedgerDoesNotRewriteUntouchedRowsAndSubscriptionStateSharesCommit() {
+        val store = FinanceStore(context)
+        store.resetAllData()
+        val second = transaction.copy(id = 102L, title = "Independent row", timestamp = 6L)
+        val sub = Subscription(id = 99L, name = "QA service", amount = 100.0, accountName = "QA card", nextDate = "15.01.2027")
+        assertTrue(store.saveCoreLedger(accounts, listOf(transaction, second), goals, listOf(sub)))
+        val sqlite = VipFinanceDatabase.getInstance(context).writableDatabase
+        // Any whole-table rewrite must fail this guard. A genuine delta touches only the edited row.
+        sqlite.execSQL("CREATE TEMP TRIGGER qa_guard_untouched_delete BEFORE DELETE ON tx_records WHEN OLD.id = 102 BEGIN SELECT RAISE(ABORT, 'unrelated row touched'); END")
+        sqlite.execSQL("CREATE TEMP TRIGGER qa_guard_untouched_insert BEFORE INSERT ON tx_records WHEN NEW.id = 102 BEGIN SELECT RAISE(ABORT, 'unrelated row touched'); END")
+        try {
+            val changed = transaction.copy(amount = 125.0, title = "QA service")
+            val debited = accounts.map { if (it.name == "QA card") it.copy(balance = 975.0) else it }
+            val advanced = sub.copy(nextDate = "15.02.2027")
+            assertTrue(store.saveCoreLedger(debited, listOf(changed, second), goals, listOf(advanced)))
+            assertEquals(debited, store.loadAccounts())
+            assertEquals(listOf(second,changed), store.loadTransactions())
+            assertEquals(advanced, store.loadSubscriptions().single())
+            assertFalse(store.saveCoreLedger(accounts, listOf(changed, second, second), goals, listOf(sub)))
+            assertEquals(debited, store.loadAccounts())
+            assertEquals(advanced, store.loadSubscriptions().single())
+        } finally {
+            sqlite.execSQL("DROP TRIGGER IF EXISTS qa_guard_untouched_delete")
+            sqlite.execSQL("DROP TRIGGER IF EXISTS qa_guard_untouched_insert")
+            store.resetAllData()
+        }
+    }
+    @Test fun legacyDuplicateIdsArePreservedBeforeFirstSqliteMigration() {
+        val store = FinanceStore(context)
+        store.resetAllData()
+        val p = context.getSharedPreferences("vip_finance", Context.MODE_PRIVATE)
+        val rows = JSONArray().apply {
+            for ((title, amount) in listOf("First" to 10.0, "Second" to 20.0)) {
+                put(JSONObject().apply {
+                    put("id", 1L); put("title", title); put("amount", amount)
+                    put("accountName", "QA card"); put("timestamp", 10L); put("currency", "RUB")
+                })
+            }
+        }.toString()
+        p.edit().putString("transactions", rows).commit()
+        val migrated = FinanceStore(context).loadTransactions()
+        assertEquals(2, migrated.size)
+        assertEquals(2, migrated.map { it.id }.distinct().size)
+        assertEquals(30.0, migrated.sumOf { it.amount }, 0.0001)
+        assertEquals(rows, p.getString("recovery_duplicate_transactions", null))
+        assertEquals(migrated.toSet(), FinanceStore(context).loadTransactions().toSet())
         store.resetAllData()
     }
 }

@@ -142,23 +142,23 @@ internal fun Budgets(
     val now = System.currentTimeMillis()
     val matched = budgets.associate { it.id to budgetMatchingTransactions(it, transactions, now) }
     val current = budgets.map { budget ->
-        budget to matched[budget.id].orEmpty().sumOf { conv(it.amount, it.currency, budget.currency, auto, rates) }
+        budget to matched[budget.id].orEmpty().sumOf { budgetCurrencyAmount(it.amount, it.currency, budget.currency, auto, rates) }
     }
     val allocations = budgets.associate { it.id to budgetAllocation(it, transactions, auto, rates, now) }
-    val totalLimit = current.sumOf { conv(allocations.getValue(it.first.id).effective, it.first.currency, c, auto, rates) }
+    val totalLimit = current.sumOf { budgetCurrencyAmount(allocations.getValue(it.first.id).effective, it.first.currency, c, auto, rates) }
     // The allocation summary must reconcile with each budget. Also show unique actual
     // expenses separately if several overlapping budgets count the same transaction.
-    val totalSpent = current.sumOf { conv(it.second, it.first.currency, c, auto, rates) }
+    val totalSpent = current.sumOf { budgetCurrencyAmount(it.second, it.first.currency, c, auto, rates) }
     val allMatched = matched.values.flatten()
     val uniqueMatched = allMatched.distinctBy { it.id }
-    val uniqueSpent = uniqueMatched.sumOf { conv(it.amount, it.currency, c, auto, rates) }
+    val uniqueSpent = uniqueMatched.sumOf { budgetCurrencyAmount(it.amount, it.currency, c, auto, rates) }
     val totalRemaining = totalLimit - totalSpent
     val usages = current.associate { (budget, spent) -> budget.id to allocationUsage(budget, spent, allocations.getValue(budget.id).effective) }
     val invalid = usages.values.count { !it.valid }
     val invalidLimits = current.count { (budget, _) -> !budget.limit.isFinite() || budget.limit <= 0.0 }
     val summary = when {
         invalidLimits > 0 -> BudgetUsage.invalid("Есть некорректные лимиты")
-        invalid > 0 -> BudgetUsage.invalid("Есть бюджеты без данных")
+        invalid > 0 || !totalLimit.isFinite() || !totalSpent.isFinite() -> BudgetUsage.invalid("Есть бюджеты без данных")
         else -> if (totalLimit <= 0.0 && current.isNotEmpty()) {
             if (totalSpent == 0.0 && totalLimit == 0.0) BudgetUsage(BudgetLevel.EXHAUSTED, "Лимит исчерпан", "—", 1f)
             else BudgetUsage(BudgetLevel.EXCEEDED, "Лимит превышен", "—", 1f)
