@@ -67,17 +67,18 @@ def skip():
     assert "timeline-finish" not in logs(),"Splash completed naturally instead of being skipped"
     return f"Manual tap skipped within {elapsed:.2f}s"
 def replay():
+    # The replay action is far down the menu. A clipped label can overlap
+    # the floating dock, so use the verified current menu viewport.
     adb("logcat","-c")
-    click("Меню",bottom=True)
-    for _ in range(13):
-        _,nodes=dump()
-        found=match(nodes,"Повторить анимацию запуска")
-        if found:
-            tap(found[0]);break
-        adb("shell","input","swipe",540,1400,540,650,450)
-        time.sleep(.5)
+    for attempt in range(3):
+        click_menu_tile("Повторить анимацию запуска")
+        try:
+            wait_until(lambda:"timeline-start durationMs=6000" in logs(),8,"Replay click did not start splash")
+            break
+        except AssertionError:
+            snap("replay_click_retry_"+str(attempt))
     else:
-        raise AssertionError("Replay menu card not found")
+        raise AssertionError("Replay action never opened the first-drawn timeline")
     time_start()
     screen("replay_initial")
     ms=finish()
