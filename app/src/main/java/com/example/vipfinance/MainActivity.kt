@@ -425,9 +425,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
             } else t
         }
         if (changes.isNotEmpty()) {
+            // Persist undo evidence first. A crash before ledger save leaves only a nonmatching fingerprint.
+            saveCategoryHistory(categoryChanges.filterNot { previous -> changes.any { it.txId == previous.txId } } + changes)
             tx = updated
             s.saveTransactions(tx)
-            saveCategoryHistory(categoryChanges.filterNot { previous -> changes.any { it.txId == previous.txId } } + changes)
         }
         uiScope.launch { snackbarHostState.showSnackbar("Изменено категорий: ${changes.size}") }
     }
@@ -504,11 +505,12 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 }
             }
         }
-        tx = tx + stored
-        s.saveTransactions(tx)
+        // Journal first, so an applied automatic category always has recoverable evidence.
         if (categoryRule != null) {
             saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id } + categoryChange(rawT, stored, categoryRule))
         }
+        tx = tx + stored
+        s.saveTransactions(tx)
         s.saveAccounts(accounts)
         if (!guestMode) BalanceWidget.updateAll(context)
     }
@@ -560,9 +562,10 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                 s.saveGoals(goals)
             }
         }
+        // Invalidate before any manual deletion or edit. Reusing an id cannot resurrect an undo.
+        if (categoryChanges.any { it.txId == stored.id }) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id })
         tx = tx.filterNot { it.id == stored.id }
         s.saveTransactions(tx)
-        if (categoryChanges.any { it.txId == stored.id }) saveCategoryHistory(categoryChanges.filterNot { it.txId == stored.id })
         s.saveAccounts(accounts)
         if (!guestMode) BalanceWidget.updateAll(context)
     }
