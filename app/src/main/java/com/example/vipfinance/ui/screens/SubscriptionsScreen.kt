@@ -39,9 +39,13 @@ internal fun SubscriptionsScreen(
     onEdit: (Subscription) -> Unit,
     onToggleActive: (Subscription) -> Unit,
     onDelete: (Subscription) -> Unit,
-    onChargeNow: (Subscription) -> Unit
+    onChargeNow: (Subscription) -> Unit,
+    priceAlerts: List<SubscriptionIncrease> = emptyList(),
+    onResolvePrice: (SubscriptionIncrease, Boolean) -> Unit = { _, _ -> }
 ) {
     val haptic = LocalHapticFeedback.current
+    var selectedHistory by remember { mutableStateOf<Long?>(null) }
+    var confirmPrice by remember { mutableStateOf<SubscriptionIncrease?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingSubscription by remember { mutableStateOf<Subscription?>(null) }
     fun openNew() { editingSubscription = null; showAddDialog = true }
@@ -156,6 +160,23 @@ internal fun SubscriptionsScreen(
                                 }
                             }
                         }
+                        priceAlerts.firstOrNull { it.subscriptionId == sub.id }?.let { alert ->
+                            Surface(color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .38f), shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Обнаружено подорожание", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("${money(alert.previous, sub.currency)} → ${money(alert.amount, sub.currency)}")
+                                    Text("≈ ${money(alert.yearlyExtra, sub.currency)} переплата за год", style = MaterialTheme.typography.labelMedium)
+                                    Text("По записанному платежу от " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(java.util.Date(alert.paymentDate)), style = MaterialTheme.typography.labelSmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { confirmPrice = alert }) { Text("Проверить цену") }
+                                        TextButton(onClick = { onResolvePrice(alert, false) }) { Text("Не подписка") }
+                                    }
+                                }
+                            }
+                        }
+                        if (subscriptionPriceHistory(sub).isNotEmpty()) {
+                            TextButton(onClick = { selectedHistory = sub.id }) { Text("История стоимости") }
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -184,6 +205,35 @@ internal fun SubscriptionsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    selectedHistory?.let { id ->
+        subscriptions.firstOrNull { it.id == id }?.let { sub ->
+            VipModalDialog(title = "История стоимости", subtitle = sub.name, badge = "ПОДПИСКА", iconVector = Icons.Rounded.History,
+                onDismiss = { selectedHistory = null }, footer = {
+                    ObsidianGoldButton("Закрыть", modifier = Modifier.fillMaxWidth()) { selectedHistory = null }
+                }) {
+                subscriptionPriceHistory(sub).forEach { change ->
+                    DialogGroup(SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(java.util.Date(change.timestamp))) {
+                        Text("${money(change.previous, change.previousCurrency)} → ${money(change.current, change.currentCurrency)}")
+                        Text(if (change.paymentId == null) "Изменено вручную" else "Подтверждённый платёж", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+    confirmPrice?.let { alert ->
+        subscriptions.firstOrNull { it.id == alert.subscriptionId }?.let { sub ->
+            VipModalDialog(title = "Подтвердить новую цену?", subtitle = sub.name, badge = "ПОДПИСКА", iconVector = Icons.Rounded.Subscriptions,
+                onDismiss = { confirmPrice = null }, footer = {
+                    ObsidianGlassButton("Отмена", modifier = Modifier.weight(1f)) { confirmPrice = null }
+                    ObsidianGoldButton("Обновить цену", modifier = Modifier.weight(1.4f)) { onResolvePrice(alert,true); confirmPrice = null }
+                }) {
+                Text("${money(alert.previous,sub.currency)} → ${money(alert.amount,sub.currency)}")
+                Text("Примерная переплата за год: ${money(alert.yearlyExtra,sub.currency)} при текущем интервале.")
+                Text("Платёж уже записан. Баланс и история операций не изменятся.")
             }
         }
     }

@@ -196,6 +196,17 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
     var templates by remember(s) { mutableStateOf(s.loadTemplates()) }
     var cashbackRules by remember(s) { mutableStateOf(s.loadCashbackRules()) }
     var subscriptions by remember(s) { mutableStateOf(s.loadSubscriptions()) }
+    val subscriptionPriceAlerts = remember(s, subscriptions, tx) { subscriptionIncreases(subscriptions, tx, System.currentTimeMillis()) }
+    LaunchedEffect(s, subscriptionPriceAlerts, notificationsEnabled, guestMode) {
+        if (!guestMode && notificationsEnabled && NotificationHelper.hasPermission(context)) {
+            val unseen = subscriptionPriceAlerts.filter { alert -> subscriptions.any { it.id == alert.subscriptionId && alert.paymentId !in subscriptionEvidenceIds(it.priceNotified) } }
+            if (unseen.isNotEmpty()) {
+                subscriptions = subscriptions.map { sub -> unseen.filter { it.subscriptionId == sub.id }.fold(sub) { acc, alert -> acc.copy(priceNotified = subscriptionRememberEvidence(acc.priceNotified,alert.paymentId)) } }
+                s.saveSubscriptions(subscriptions)
+                NotificationHelper.showNotification(context, -186032, "VIP Finance: возможное подорожание", "Проверьте радар подписок: найден новый платёж по другой цене.")
+            }
+        }
+    }
     fun linkedAccount(name: String) = accountHasLinks(name, tx, budgets, templates, subscriptions, cashbackRules)
     var autoRules by remember(s) { mutableStateOf(s.loadAutoCategoryRules()) }
     var categoryChanges by remember(s) { mutableStateOf(s.loadCategoryChanges()) }
@@ -1080,8 +1091,18 @@ fun FinanceApp(authStore: FinanceStore, pendingQuickAction: String = "", onConsu
                                     currency = currency,
                                     auto = auto,
                                     rates = rates,
-                                    onAdd = { sub -> subscriptions = subscriptions + sub; s.saveSubscriptions(subscriptions) },
-                                    onEdit = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) sub else it }; s.saveSubscriptions(subscriptions) },
+                                    onAdd = { sub -> subscriptions = subscriptions + sub.copy(priceObservedAfter = System.currentTimeMillis()); s.saveSubscriptions(subscriptions) },
+                                    onEdit = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) subscriptionEditedPrice(it, sub, System.currentTimeMillis()) else it }; s.saveSubscriptions(subscriptions) },
+                                    priceAlerts = subscriptionPriceAlerts,
+                                    onResolvePrice = { alert, accept ->
+                                        val now = System.currentTimeMillis()
+                                        val current = subscriptionIncreases(subscriptions, tx, now).firstOrNull { it == alert }
+                                        if (current != null) {
+                                            subscriptions = subscriptions.map { if (it.id == current.subscriptionId) resolveSubscriptionIncrease(it,current,accept,now) else it }
+                                            s.saveSubscriptions(subscriptions)
+                                            uiScope.launch { snackbarHostState.showSnackbar(if (accept) "Цена обновлена. Счёт не изменён." else "Предложение скрыто") }
+                                        }
+                                    },
                                     onToggleActive = { sub -> subscriptions = subscriptions.map { if (it.id == sub.id) it.copy(active = !it.active) else it }; s.saveSubscriptions(subscriptions) },
                                     onDelete = { sub -> subscriptions = subscriptions.filterNot { it.id == sub.id }; s.saveSubscriptions(subscriptions) },
                                     onChargeNow = { sub ->

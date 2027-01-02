@@ -1,0 +1,84 @@
+package com.example.vipfinance
+
+import java.util.Calendar
+import kotlin.math.abs
+
+internal data class SubscriptionPriceChange(val timestamp: Long, val previous: Double, val current: Double,
+    val previousCurrency: String, val currentCurrency: String, val paymentId: Long?)
+internal data class SubscriptionIncrease(val subscriptionId: Long, val paymentId: Long,
+    val paymentDate: Long, val amount: Double, val previous: Double, val yearlyExtra: Double)
+
+internal fun subscriptionPriceHistory(sub: Subscription): List<SubscriptionPriceChange> =
+    sub.priceHistory.split(";").mapNotNull { item ->
+        val p = item.split("|")
+        if (p.size != 6) return@mapNotNull null
+        val time = p[0].toLongOrNull() ?: return@mapNotNull null
+        val before = p[1].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return@mapNotNull null
+        val after = p[2].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return@mapNotNull null
+        if (!p[3].matches(Regex("[A-Z]{3}")) || !p[4].matches(Regex("[A-Z]{3}"))) return@mapNotNull null
+        SubscriptionPriceChange(time, before, after, p[3], p[4], p[5].toLongOrNull()?.takeIf { it > 0 })
+    }.sortedByDescending { it.timestamp }
+
+internal fun subscriptionEvidenceIds(raw: String): Set<Long> = raw.split(",").mapNotNull { it.toLongOrNull()?.takeIf { id -> id > 0 } }.toSet()
+internal fun subscriptionRememberEvidence(raw: String, id: Long): String =
+    (subscriptionEvidenceIds(raw) + id).joinToString(",")
+
+private fun subHistoryAppend(old: Subscription, new: Subscription, now: Long, paymentId: Long? = null): String {
+    if (abs(old.amount - new.amount) < .005 && old.currency == new.currency) return old.priceHistory
+    val change = listOf(now,old.amount,new.amount,old.currency,new.currency,paymentId ?: 0L).joinToString("|")
+    return listOf(old.priceHistory, change).filter { it.isNotBlank() }.joinToString(";")
+}
+
+internal fun subscriptionEditedPrice(old: Subscription, new: Subscription, now: Long): Subscription {
+    val criteriaChanged = old.name != new.name || old.accountName != new.accountName || old.currency != new.currency ||
+        old.period != new.period || old.intervalCount != new.intervalCount || old.nextDate != new.nextDate || abs(old.amount-new.amount) >= .005
+    return new.copy(priceHistory = subHistoryAppend(old, new, now),
+        priceReviewed = old.priceReviewed, priceNotified = old.priceNotified,
+        priceObservedAfter = if (criteriaChanged) now else old.priceObservedAfter)
+}
+
+private fun subDay(time: Long): Long = startOfDay(Calendar.getInstance().apply { timeInMillis = time }).timeInMillis
+
+/** Only a real, booked, same-title/currency/account purchase on an exact billing
+ * date can suggest a price increase. Ambiguous bill or subscription matches are withheld. */
+private fun possibleSubscriptionPayment(sub: Subscription, t: Transaction, now: Long): Boolean {
+    if (!sub.active || t.timestamp > now || t.timestamp < now - 45L * 86400000L || t.timestamp <= sub.priceObservedAfter ||
+        !t.balanceApplied || t.income || t.operationType != "expense" || t.splitTotal != null || t.reimbursementDebtId != null ||
+        t.amount <= 0 || !t.amount.isFinite() || sub.currency != t.currency ||
+        normalizedSubscriptionName(sub.name) != normalizedSubscriptionName(t.title) ||
+        (sub.accountName.isNotBlank() && sub.accountName != t.accountName)) return false
+    val first = subscriptionDate(sub.nextDate) ?: return false
+    val day = subDay(t.timestamp)
+    // 45 recent daily charges plus a limited overdue schedule, never a guess at merchant identity.
+    val deltaDays = (day - first) / 86400000L
+    if (abs(deltaDays) > 400L) return false
+    return (-405..405).any { n -> runCatching { subscriptionOccurrence(sub, first, n) == day }.getOrDefault(false) }
+}
+
+internal fun subscriptionIncreases(subscriptions: List<Subscription>, transactions: List<Transaction>, now: Long): List<SubscriptionIncrease> {
+    val booked = transactions.filter { it.balanceApplied && !it.income && it.timestamp <= now && it.timestamp >= now - 45L*86400000L }
+    return subscriptions.mapNotNull { sub ->
+        if (sub.accountName.isBlank() || !sub.amount.isFinite() || sub.amount <= 0) return@mapNotNull null
+        val matching = booked.filter { possibleSubscriptionPayment(sub,it,now) }
+        val candidates = matching.filter { t ->
+            t.amount - sub.amount >= .005 &&
+            t.id !in subscriptionEvidenceIds(sub.priceReviewed) &&
+            matching.count { subDay(it.timestamp) == subDay(t.timestamp) } == 1 &&
+            subscriptions.count { possibleSubscriptionPayment(it,t,now) } == 1
+        }
+        // Only newest uniquely matched charge; don't resurrect a stale higher bill after a newer bill.
+        val latest = matching.maxByOrNull { it.timestamp } ?: return@mapNotNull null
+        val paid = candidates.singleOrNull { it.id == latest.id } ?: return@mapNotNull null
+        SubscriptionIncrease(sub.id,paid.id,paid.timestamp,paid.amount,sub.amount,
+            subscriptionMonthlyEquivalent(sub, paid.amount-sub.amount)*12)
+    }
+}
+
+internal fun resolveSubscriptionIncrease(sub: Subscription, increase: SubscriptionIncrease, accept: Boolean, now: Long): Subscription {
+    val reviewed = subscriptionRememberEvidence(sub.priceReviewed,increase.paymentId)
+    if (!accept) return sub.copy(priceReviewed = reviewed)
+    val updated = sub.copy(amount=increase.amount, priceReviewed=reviewed, priceObservedAfter=now)
+    val first = subscriptionDate(sub.nextDate)
+    val settled = if (first != null && subDay(increase.paymentDate) >= first) subscriptionAfterCharge(updated,increase.paymentDate) else updated
+    return settled.copy(priceHistory=subHistoryAppend(sub,settled,now,increase.paymentId))
+}
